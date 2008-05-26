@@ -908,6 +908,49 @@ The :mod:`subprocess` module exposes the following constants.
    This flag is ignored if :data:`CREATE_NEW_CONSOLE` is specified.
 
 
+.. _subprocess-legacy:
+
+Legacy Shell Invocation Functions
+---------------------------------
+
+This module also provides the following functions of the :mod:`commands`
+module, with the exit status of Python 3.  These operations implicitly invoke
+the system shell and none of the guarantees described above regarding
+security and exception handling consistency are valid for these functions.
+
+.. function:: getstatusoutput(cmd)
+
+   Return ``(exitcode, output)`` of executing *cmd* in a shell.
+
+   Execute the string *cmd* in a shell with :func:`check_output` and
+   return a 2-tuple ``(exitcode, output)``.  Universal newlines mode is used.
+   A trailing newline is stripped from the output.  The exit code for the
+   command can be interpreted as the return code of subprocess.  Example::
+
+      >>> subprocess.getstatusoutput('ls /bin/ls')
+      (0, '/bin/ls')
+      >>> subprocess.getstatusoutput('cat /bin/junk')
+      (1, 'cat: /bin/junk: No such file or directory')
+      >>> subprocess.getstatusoutput('/bin/junk')
+      (127, 'sh: /bin/junk: not found')
+      >>> subprocess.getstatusoutput('/bin/kill $$')
+      (-15, '')
+
+   .. versionadded:: 2.8
+
+.. function:: getoutput(cmd)
+
+   Return output (stdout and stderr) of executing *cmd* in a shell.
+
+   Like :func:`getstatusoutput`, except the exit code is ignored and the return
+   value is a string containing the command's output.  Example::
+
+      >>> subprocess.getoutput('ls /bin/ls')
+      '/bin/ls'
+
+   .. versionadded:: 2.8
+
+
 .. _subprocess-replacements:
 
 Replacing Older Functions with the :mod:`subprocess` Module
