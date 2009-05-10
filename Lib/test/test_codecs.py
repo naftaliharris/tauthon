@@ -667,6 +667,18 @@ class UTF8Test(ReadTest):
             ]
         )
 
+    def test_surrogatepass_handler(self):
+        handler = codecs.lookup_error('surrogatepass')
+        exc = UnicodeEncodeError('utf-16-le', u'a\ud800b', 1, 2, 'x')
+        self.assertEqual(handler(exc), ('\x00\xd8', 2))
+        exc = UnicodeEncodeError('utf-8', u'a\ud800b', 1, 2, 'x')
+        self.assertEqual(handler(exc), ('\xed\xa0\x80', 2))
+        exc = UnicodeDecodeError('utf-32-be', '\x00\x00\xdc\x80', 0, 4, 'x')
+        self.assertEqual(handler(exc), (u'\udc80', 4))
+        # not a surrogate, so the original error is raised
+        exc = UnicodeEncodeError('utf-8', u'a\xe9b', 1, 2, 'x')
+        self.assertRaises(UnicodeEncodeError, handler, exc)
+
 class UTF7Test(ReadTest):
     encoding = "utf-7"
 

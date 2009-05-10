@@ -368,8 +368,15 @@ and implemented by all standard Python codecs:
 | ``'backslashreplace'``  | Replace with backslashed escape sequences     |
 |                         | (only for encoding).                          |
 +-------------------------+-----------------------------------------------+
+| ``'surrogatepass'``     | Allow encoding and decoding of surrogate code |
+|                         | points (only for the UTF codecs).             |
++-------------------------+-----------------------------------------------+
 
 The set of allowed values can be extended via :meth:`register_error`.
+
+.. versionadded:: 2.8
+   ``'surrogatepass'`` from Python 3.  The UTF codecs of Python 2 already let
+   single surrogates through.
 
 
 .. _codec-objects:
