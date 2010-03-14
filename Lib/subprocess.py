@@ -37,7 +37,6 @@ import os
 import types
 import time
 import traceback
-import gc
 import signal
 import errno
 
@@ -113,11 +112,78 @@ else:
         import dummy_threading as threading
     import fcntl
     import pickle
+    # Loaded by the first Popen, as loading the extension takes longer than
+    # the rest of "import subprocess"
+    _posixsubprocess = None
 
     # When select or poll has indicated that the file is writable,
     # we can write up to _PIPE_BUF bytes without risk of blocking.
     # POSIX defines PIPE_BUF as >= 512.
     _PIPE_BUF = getattr(select, 'PIPE_BUF', 512)
+
+    def _fd(fd):
+        # A missing file descriptor is None here and -1 in _posixsubprocess
+        return -1 if fd is None else fd
+
+    def _fs_encode(s):
+        """Encode s for the command line or the environment."""
+        if isinstance(s, unicode):
+            return s.encode(sys.getfilesystemencoding() or
+                            sys.getdefaultencoding())
+        return s
+
+    def _get_exec_path(env):
+        """Return the directories that os.execvpe() searches."""
+        if env is None:
+            env = os.environ
+        return env.get('PATH', os.defpath).split(os.pathsep)
+
+    def _preexec_fn_27(preexec_fn, errpipe_write):
+        """Wrap preexec_fn so that the child sends its exception, with the
+        traceback in child_traceback, pickled to the parent, as Python 2.7
+        did."""
+        def run_preexec_fn():
+            try:
+                preexec_fn()
+            except:
+                try:
+                    exc_type, exc_value, tb = sys.exc_info()
+                    exc_lines = traceback.format_exception(exc_type,
+                                                           exc_value, tb)
+                    exc_value.child_traceback = ''.join(exc_lines)
+                    os.write(errpipe_write, pickle.dumps(exc_value))
+                finally:
+                    # This exitcode won't be reported to applications, so it
+                    # really doesn't matter what we return.
+                    os._exit(255)
+        return run_preexec_fn
+
+    def _child_exception(data, cwd, env):
+        """Return the exception that the child process sent."""
+        if not data.startswith(('OSError:', 'SubprocessError:')):
+            return pickle.loads(data)  # see _preexec_fn_27()
+        exception_name, hex_errno, err_msg = data.split(':', 2)
+        if exception_name != 'OSError':
+            return SubprocessError(err_msg)
+        errno_num = int(hex_errno, 16)
+        if err_msg == 'noexec:chdir':
+            # The same error as from os.chdir()
+            exception = OSError(errno_num, os.strerror(errno_num), cwd)
+            failed = 'os.chdir(cwd)'
+        else:
+            # The same error as from os.execvp(), without the file name
+            exception = OSError(errno_num, os.strerror(errno_num))
+            if err_msg == 'noexec':
+                failed = 'preparing the program'
+            elif env is None:
+                failed = 'os.execvp(executable, args)'
+            else:
+                failed = 'os.execvpe(executable, args, env)'
+        # Python 2.7 ran these steps in Python and sent their traceback.
+        exception.child_traceback = 'In the child process, %s failed:\n%s' % (
+                failed, ''.join(traceback.format_exception_only(OSError,
+                                                                exception)))
+        return exception
 
 
 __all__ = ["Popen", "PIPE", "STDOUT", "call", "check_call",
@@ -390,7 +456,9 @@ class Popen(object):
                  stdin=None, stdout=None, stderr=None,
                  preexec_fn=None, close_fds=False, shell=False,
                  cwd=None, env=None, universal_newlines=False,
-                 startupinfo=None, creationflags=0):
+                 startupinfo=None, creationflags=0,
+                 restore_signals=False, start_new_session=False,
+                 pass_fds=()):
         """Create new Popen instance."""
         _cleanup()
         # Held while anything is calling waitpid before returncode has been
@@ -413,8 +481,16 @@ class Popen(object):
                               stderr is not None):
                 raise ValueError("close_fds is not supported on Windows "
                                  "platforms if you redirect stdin/stdout/stderr")
+            if pass_fds:
+                raise ValueError("pass_fds is not supported on Windows "
+                                 "platforms")
         else:
             # POSIX
+            if pass_fds:
+                # Unlike Python 3, close_fds is False by default, as in
+                # Python 2.7.  Passing file descriptors implies closing the
+                # others.
+                close_fds = True
             if startupinfo is not None:
                 raise ValueError("startupinfo is only supported on Windows "
                                  "platforms")
@@ -423,6 +499,11 @@ class Popen(object):
                                  "platforms")
 
         self.args = args
+        # The options of Python 3 are not arguments of _execute_child(),
+        # so subclasses that override it as in Python 2.7 keep working.
+        self._restore_signals = restore_signals
+        self._start_new_session = start_new_session
+        self._pass_fds = pass_fds
         self.stdin = None
         self.stdout = None
         self.stderr = None
@@ -1049,6 +1130,8 @@ class Popen(object):
             return r, w
 
 
+        # _close_fds() and _disabling_gc_lock are no longer used here.  They
+        # stay for subclasses whose _execute_child() is that of Python 2.7.
         def _close_fds(self, but):
             if hasattr(os, 'closerange'):
                 os.closerange(3, but)
@@ -1076,6 +1159,9 @@ class Popen(object):
                            c2pread, c2pwrite,
                            errread, errwrite):
             """Execute program (POSIX version)"""
+            global _posixsubprocess
+            if _posixsubprocess is None:
+                import _posixsubprocess28 as _posixsubprocess
 
             if isinstance(args, types.StringTypes):
                 args = [args]
@@ -1094,99 +1180,51 @@ class Popen(object):
                 os.close(fd)
                 to_close.remove(fd)
 
-            # For transferring possible exec failure from child to parent
-            # The first char specifies the exception type: 0 means
-            # OSError, 1 means some other error.
+            # For transferring possible exec failure from child to parent.
+            # Data format: "exception name:hex errno:description", or the
+            # pickled exception of preexec_fn, as in Python 2.7.
             errpipe_read, errpipe_write = self.pipe_cloexec()
             try:
                 try:
-                    with self._disabling_gc_lock:
-                        gc_was_enabled = gc.isenabled()
-                        # Disable gc to avoid bug where gc -> file_dealloc ->
-                        # write to stderr -> hang.
-                        # https://bugs.python.org/issue1336
-                        gc.disable()
-                    try:
-                        self.pid = os.fork()
-                    except:
-                        if gc_was_enabled:
-                            gc.enable()
-                        raise
+                    # We must avoid complex work that could involve
+                    # malloc or free in the child process to avoid
+                    # potential deadlocks, thus we do all this here.
+                    # and pass it to fork_exec()
+
+                    args = [_fs_encode(arg) for arg in args]
+                    if env is not None:
+                        env_list = []
+                        for k, v in env.items():
+                            k = _fs_encode(k)
+                            if '=' in k:
+                                raise ValueError(
+                                    "illegal environment variable name")
+                            env_list.append(k + '=' + _fs_encode(v))
+                    else:
+                        env_list = None  # Use execv instead of execve.
+                    if os.path.dirname(executable):
+                        executable_list = (_fs_encode(executable),)
+                    else:
+                        # This matches the behavior of os._execvpe().
+                        executable_list = tuple(
+                            _fs_encode(os.path.join(dir, executable))
+                            for dir in _get_exec_path(env))
+                    fds_to_keep = set(self._pass_fds)
+                    fds_to_keep.add(errpipe_write)
+                    if preexec_fn is not None:
+                        preexec_fn = _preexec_fn_27(preexec_fn, errpipe_write)
+                    self.pid = _posixsubprocess.fork_exec(
+                            args, executable_list,
+                            close_fds, tuple(sorted(map(int, fds_to_keep))),
+                            _fs_encode(cwd), env_list,
+                            _fd(p2cread), _fd(p2cwrite),
+                            _fd(c2pread), _fd(c2pwrite),
+                            _fd(errread), _fd(errwrite),
+                            errpipe_read, errpipe_write,
+                            self._restore_signals, self._start_new_session,
+                            -1, None, None, None, -1,
+                            preexec_fn)
                     self._child_created = True
-                    if self.pid == 0:
-                        # Child
-                        try:
-                            # Close parent's pipe ends
-                            if p2cwrite is not None:
-                                os.close(p2cwrite)
-                            if c2pread is not None:
-                                os.close(c2pread)
-                            if errread is not None:
-                                os.close(errread)
-                            os.close(errpipe_read)
-
-                            # When duping fds, if there arises a situation
-                            # where one of the fds is either 0, 1 or 2, it
-                            # is possible that it is overwritten (#12607).
-                            if c2pwrite == 0:
-                                c2pwrite = os.dup(c2pwrite)
-                            if errwrite == 0 or errwrite == 1:
-                                errwrite = os.dup(errwrite)
-
-                            # Dup fds for child
-                            def _dup2(a, b):
-                                # dup2() removes the CLOEXEC flag but
-                                # we must do it ourselves if dup2()
-                                # would be a no-op (issue #10806).
-                                if a == b:
-                                    self._set_cloexec_flag(a, False)
-                                elif a is not None:
-                                    os.dup2(a, b)
-                            _dup2(p2cread, 0)
-                            _dup2(c2pwrite, 1)
-                            _dup2(errwrite, 2)
-
-                            # Close pipe fds.  Make sure we don't close the
-                            # same fd more than once, or standard fds.
-                            closed = { None }
-                            for fd in [p2cread, c2pwrite, errwrite]:
-                                if fd not in closed and fd > 2:
-                                    os.close(fd)
-                                    closed.add(fd)
-
-                            if cwd is not None:
-                                os.chdir(cwd)
-
-                            if preexec_fn:
-                                preexec_fn()
-
-                            # Close all other fds, if asked for - after
-                            # preexec_fn(), which may open FDs.
-                            if close_fds:
-                                self._close_fds(but=errpipe_write)
-
-                            if env is None:
-                                os.execvp(executable, args)
-                            else:
-                                os.execvpe(executable, args, env)
-
-                        except:
-                            exc_type, exc_value, tb = sys.exc_info()
-                            # Save the traceback and attach it to the exception object
-                            exc_lines = traceback.format_exception(exc_type,
-                                                                   exc_value,
-                                                                   tb)
-                            exc_value.child_traceback = ''.join(exc_lines)
-                            os.write(errpipe_write, pickle.dumps(exc_value))
-
-                        finally:
-                            # This exitcode won't be reported to applications, so it
-                            # really doesn't matter what we return.
-                            os._exit(255)
-
-                    # Parent
-                    if gc_was_enabled:
-                        gc.enable()
                 finally:
                     # be sure the FD is closed no matter what
                     os.close(errpipe_write)
@@ -1215,8 +1253,7 @@ class Popen(object):
                 except OSError as e:
                     if e.errno != errno.ECHILD:
                         raise
-                child_exception = pickle.loads(data)
-                raise child_exception
+                raise _child_exception(data, cwd, env)
 
 
         def _handle_exitstatus(self, sts, _WIFSIGNALED=os.WIFSIGNALED,

@@ -1,0 +1,7 @@
+:class:`subprocess.Popen` starts child processes on POSIX with the
+``_posixsubprocess`` C module of Python 3, which is safe in programs with
+threads, uses :c:func:`vfork` on Linux and closes file descriptors with
+:c:func:`close_range` where available. It adds the *pass_fds*,
+*restore_signals* and *start_new_session* parameters. The defaults and the
+exceptions from the child process stay those of Python 2.7. Patch from
+CPython by Gregory P. Smith, Jeffrey Yasskin and others.

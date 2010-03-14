@@ -1101,6 +1101,249 @@ class POSIXProcessTestCase(BaseTestCase):
         # The attribute child_traceback should contain "os.chdir" somewhere.
         self.assertIn("os.chdir", c.exception.child_traceback)
 
+    def test_exceptions_27(self):
+        # The exceptions from the child are those of Python 2.7.
+        with self.assertRaises(OSError) as c:
+            subprocess.Popen([sys.executable, "-c", ""],
+                             cwd="/this/path/does/not/exist")
+        self.assertEqual(c.exception.errno, errno.ENOENT)
+        self.assertEqual(c.exception.filename, "/this/path/does/not/exist")
+        with self.assertRaises(OSError) as c:
+            subprocess.Popen(["/this/program/does/not/exist"])
+        self.assertEqual(c.exception.errno, errno.ENOENT)
+        self.assertIsNone(c.exception.filename)
+        self.assertIn("os.execvp", c.exception.child_traceback)
+
+        def raise_it():
+            raise ValueError("What if two swallows carried a coconut?")
+        with self.assertRaises(ValueError) as c:
+            subprocess.Popen([sys.executable, "-c", ""], preexec_fn=raise_it)
+        self.assertIn("coconut", c.exception.args[0])
+        self.assertIn("raise_it", c.exception.child_traceback)
+
+    @unittest.skipUnless(os.path.exists('/proc/self/status'),
+                         'needs /proc/self/status')
+    def test_restore_signals(self):
+        # Blindly assume that cat exists on systems with /proc/self/status...
+        default_proc_status = subprocess.check_output(
+                ['cat', '/proc/self/status'])
+        for line in default_proc_status.splitlines():
+            if line.startswith('SigIgn'):
+                default_sig_ign_mask = line
+                break
+        else:
+            self.skipTest("SigIgn not found in /proc/self/status.")
+        # Unlike Python 3, restore_signals is False by default, as signals
+        # stayed ignored in Python 2.7.
+        unrestored_proc_status = subprocess.check_output(
+                ['cat', '/proc/self/status'],
+                restore_signals=False)
+        self.assertIn(default_sig_ign_mask,
+                      unrestored_proc_status.splitlines())
+        restored_proc_status = subprocess.check_output(
+                ['cat', '/proc/self/status'],
+                restore_signals=True)
+        for line in restored_proc_status.splitlines():
+            if line.startswith('SigIgn'):
+                restored_sig_ign_mask = line
+                break
+        self.assertNotEqual(default_sig_ign_mask, restored_sig_ign_mask,
+                            msg="restore_signals=True should've unblocked "
+                            "SIGPIPE and friends.")
+
+    def test_start_new_session(self):
+        # For code coverage of calling setsid().  We don't care if we get an
+        # EPERM error from it depending on the test execution environment, that
+        # still indicates that it was called.
+        try:
+            output = subprocess.check_output(
+                    [sys.executable, "-c", "import os; print(os.getsid(0))"],
+                    start_new_session=True)
+        except OSError as e:
+            if e.errno != errno.EPERM:
+                raise  # EACCES?
+        else:
+            parent_sid = os.getsid(0)
+            child_sid = int(output)
+            self.assertNotEqual(parent_sid, child_sid)
+
+    def test_pass_fds(self):
+        fd_status = test_support.findfile("fd_status.py",
+                                          subdir="subprocessdata")
+
+        open_fds = set()
+
+        for x in range(5):
+            fds = os.pipe()
+            self.addCleanup(os.close, fds[0])
+            self.addCleanup(os.close, fds[1])
+            os.set_inheritable(fds[0], True)
+            os.set_inheritable(fds[1], True)
+            open_fds.update(fds)
+
+        for fd in open_fds:
+            # pass_fds implies close_fds=True.
+            for close_fds in ({}, {'close_fds': True}):
+                p = subprocess.Popen([sys.executable, fd_status],
+                                     stdout=subprocess.PIPE,
+                                     pass_fds=(fd, ), **close_fds)
+                output, ignored = p.communicate()
+
+                remaining_fds = set(map(int, output.split(',')))
+                to_be_closed = open_fds - {fd}
+
+                self.assertIn(fd, remaining_fds, "fd to be passed not passed")
+                self.assertFalse(remaining_fds & to_be_closed,
+                                 "fd to be closed passed")
+
+    def test_pass_fds_inheritable(self):
+        script = test_support.findfile("fd_status.py", subdir="subprocessdata")
+
+        inheritable, non_inheritable = os.pipe()
+        self.addCleanup(os.close, inheritable)
+        self.addCleanup(os.close, non_inheritable)
+        os.set_inheritable(inheritable, True)
+        os.set_inheritable(non_inheritable, False)
+        pass_fds = (inheritable, non_inheritable)
+        args = [sys.executable, script]
+        args += list(map(str, pass_fds))
+
+        p = subprocess.Popen(args,
+                             stdout=subprocess.PIPE, close_fds=True,
+                             pass_fds=pass_fds)
+        output, ignored = p.communicate()
+        fds = set(map(int, output.split(',')))
+
+        # the inheritable file descriptor must be inherited, so its inheritable
+        # flag must be set in the child process after fork() and before exec()
+        self.assertEqual(fds, set(pass_fds), "output=%r" % output)
+
+        # inheritable flag must not be changed in the parent process
+        self.assertEqual(os.get_inheritable(inheritable), True)
+        self.assertEqual(os.get_inheritable(non_inheritable), False)
+
+    def test_pass_fds_redirected(self):
+        """Regression test for https://bugs.python.org/issue32270."""
+        fd_status = test_support.findfile("fd_status.py",
+                                          subdir="subprocessdata")
+        pass_fds = []
+        for _ in range(2):
+            fd = os.open(os.devnull, os.O_RDWR)
+            self.addCleanup(os.close, fd)
+            pass_fds.append(fd)
+
+        stdout_r, stdout_w = os.pipe()
+        self.addCleanup(os.close, stdout_r)
+        self.addCleanup(os.close, stdout_w)
+        pass_fds.insert(1, stdout_w)
+
+        p = subprocess.Popen([sys.executable, fd_status],
+                             stdin=pass_fds[0],
+                             stdout=pass_fds[1],
+                             stderr=pass_fds[2],
+                             close_fds=True,
+                             pass_fds=pass_fds)
+        output = os.read(stdout_r, 1024)
+        p.wait()
+        fds = {int(num) for num in output.split(',')}
+
+        self.assertEqual(fds, {0, 1, 2} | frozenset(pass_fds),
+                         "output=%r" % output)
+
+    def test_close_fds_after_preexec(self):
+        fd_status = test_support.findfile("fd_status.py",
+                                          subdir="subprocessdata")
+
+        # this FD is used as dup2() target by preexec_fn, and should be closed
+        # in the child process
+        fd = os.dup(1)
+        self.addCleanup(os.close, fd)
+
+        p = subprocess.Popen([sys.executable, fd_status],
+                             stdout=subprocess.PIPE, close_fds=True,
+                             preexec_fn=lambda: os.dup2(1, fd))
+        output, ignored = p.communicate()
+
+        remaining_fds = set(map(int, output.split(',')))
+
+        self.assertNotIn(fd, remaining_fds)
+
+    def test_fork_exec(self):
+        # Issue #22290: fork_exec() must not crash on memory allocation failure
+        # or other errors
+        import gc
+        from _posixsubprocess28 import fork_exec
+        gc_enabled = gc.isenabled()
+        try:
+            # Use a preexec function and enable the garbage collector
+            # to force fork_exec() to re-enable the garbage collector
+            # on error.
+            func = lambda: None
+            gc.enable()
+
+            for args, exe_list, cwd, env_list in (
+                (123,      ["exe"], None, ["env"]),
+                (["arg"], 123,      None, ["env"]),
+                (["arg"], ["exe"], 123,  ["env"]),
+                (["arg"], ["exe"], None, 123),
+            ):
+                with self.assertRaises(TypeError) as err:
+                    fork_exec(args, exe_list,
+                              True, (), cwd, env_list,
+                              -1, -1, -1, -1,
+                              1, 2, 3, 4,
+                              True, True, 0,
+                              None, None, None, -1,
+                              func)
+                self.assertNotIn('takes exactly', str(err.exception))
+                self.assertTrue(gc.isenabled())
+        finally:
+            if not gc_enabled:
+                gc.disable()
+
+    def test_fork_exec_sorted_fd_sanity_check(self):
+        # Issue #23564: sanity check the fork_exec() fds_to_keep sanity check.
+        from _posixsubprocess28 import fork_exec
+        for fds_to_keep in (
+            (-1, 2, 3, 4, 5),  # Negative number.
+            ('str', 4),  # Not an int.
+            (18, 23, 42, 2**63),  # Out of range.
+            (5, 4),  # Not sorted.
+            (6, 7, 7, 8),  # Duplicate.
+        ):
+            with self.assertRaises(
+                    ValueError,
+                    msg='fds_to_keep={}'.format(fds_to_keep)) as c:
+                fork_exec(["false"], ["false"],
+                          True, fds_to_keep, None, ["env"],
+                          -1, -1, -1, -1,
+                          1, 2, 3, 4,
+                          True, True, 0,
+                          None, None, None, -1,
+                          None)
+            self.assertIn('fds_to_keep', str(c.exception))
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'Linux only')
+    def test_vfork_used_when_expected(self):
+        # A regression test of the speed: vfork() is used where it is safe,
+        # and fork() with a preexec_fn.
+        try:
+            subprocess.check_call(['strace', '-V'], stdout=subprocess.PIPE)
+        except (OSError, subprocess.CalledProcessError):
+            self.skipTest('needs strace')
+        code = ("import subprocess; "
+                "subprocess.check_call(['/bin/true']%s)")
+        for kwargs, vfork in (('', True),
+                              (', preexec_fn=lambda: None', False)):
+            p = subprocess.Popen(['strace', '-f', '-e', 'trace=process',
+                                  sys.executable, '-c', code % kwargs],
+                                 stdout=subprocess.PIPE,
+                                 stderr=subprocess.PIPE)
+            out, err = p.communicate()
+            if p.returncode:
+                self.skipTest('strace failed: %s' % err)
+            self.assertEqual(bool(re.search(r'(?i)vfork', err)), vfork, err)
+
     def test_run_abort(self):
         # returncode handles signal termination
         with _SuppressCoreFiles():

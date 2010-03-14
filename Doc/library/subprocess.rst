@@ -25,10 +25,9 @@ functions can be found in the subprocess-replacements_ section.
 
 .. seealso::
 
-   POSIX users (Linux, BSD, etc.) are strongly encouraged to install
-   and use the much more recent subprocess32_ module instead of the
-   version included with python 2.7.  It is a drop in replacement with
-   better behavior in many situations.
+   Tauthon's :mod:`subprocess` starts child processes as the more recent
+   subprocess32_ module and Python 3 do, so POSIX users no longer need to
+   install subprocess32 for that.
 
    :pep:`324` -- PEP proposing the subprocess module
 
@@ -337,7 +336,8 @@ functions.
 .. class:: Popen(args, bufsize=0, executable=None, stdin=None, stdout=None, \
                  stderr=None, preexec_fn=None, close_fds=False, shell=False, \
                  cwd=None, env=None, universal_newlines=False, \
-                 startupinfo=None, creationflags=0)
+                 startupinfo=None, creationflags=0, restore_signals=False, \
+                 start_new_session=False, pass_fds=())
 
    Execute a child program in a new process.  On Unix, the class uses
    :meth:`os.execvp`-like behavior to execute the child program.  On Windows,
@@ -440,11 +440,36 @@ functions.
    If *preexec_fn* is set to a callable object, this object will be called in the
    child process just before the child is executed. (Unix only)
 
+   .. warning::
+
+      The *preexec_fn* parameter is not safe to use in the presence of threads
+      in your application.  The child process could deadlock before exec is
+      called.  Without *preexec_fn*, the child process is started by a C
+      module as in Python 3, which is safe with threads.
+
    If *close_fds* is true, all file descriptors except :const:`0`, :const:`1` and
    :const:`2` will be closed before the child process is executed. (Unix only).
    Or, on Windows, if *close_fds* is true then no handles will be inherited by the
    child process.  Note that on Windows, you cannot set *close_fds* to true and
    also redirect the standard handles by setting *stdin*, *stdout* or *stderr*.
+
+   *pass_fds* is an optional sequence of file descriptors to keep open
+   between the parent and child.  Providing any *pass_fds* forces
+   *close_fds* to be true.  Unlike Python 3, which closes them by default,
+   the other file descriptors stay open by default, as in Python 2.7.
+   (Unix only)
+
+   If *restore_signals* is true, all signals that Python has set to SIG_IGN
+   are restored to SIG_DFL in the child process before the exec.  Currently
+   this includes the SIGPIPE, SIGXFZ and SIGXFSZ signals.  Unlike Python 3,
+   it is false by default, so the child process inherits the ignored signals
+   as in Python 2.7.  (Unix only)
+
+   If *start_new_session* is true the setsid() system call will be made in the
+   child process prior to the execution of the subprocess.  (Unix only)
+
+   .. versionchanged:: 2.8
+      *pass_fds*, *restore_signals* and *start_new_session* were added.
 
    If *cwd* is not ``None``, the child's current directory will be changed to *cwd*
    before it is executed.  Note that this directory is not considered when
