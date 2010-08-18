@@ -484,7 +484,7 @@ def makeunicodetype(unicode, trace):
     print >>fp, '/* Returns the numeric value as double for Unicode characters'
     print >>fp, ' * having this property, -1.0 otherwise.'
     print >>fp, ' */'
-    print >>fp, 'double _PyUnicode_ToNumeric(Py_UNICODE ch)'
+    print >>fp, 'double _PyUnicode_ToNumeric(Py_UCS4 ch)'
     print >>fp, '{'
     print >>fp, '    switch (ch) {'
     for value, codepoints in numeric_items:
@@ -493,51 +493,29 @@ def makeunicodetype(unicode, trace):
         parts = [repr(float(part)) for part in parts]
         value = '/'.join(parts)
 
-        haswide = False
-        hasnonewide = False
         codepoints.sort()
         for codepoint in codepoints:
-            if codepoint < 0x10000:
-                hasnonewide = True
-            if codepoint >= 0x10000 and not haswide:
-                print >>fp, '#ifdef Py_UNICODE_WIDE'
-                haswide = True
             print >>fp, '    case 0x%04X:' % (codepoint,)
-        if haswide and hasnonewide:
-            print >>fp, '#endif'
         print >>fp, '        return (double) %s;' % (value,)
-        if haswide and not hasnonewide:
-            print >>fp, '#endif'
-    print >>fp,'    }'
-    print >>fp,'    return -1.0;'
-    print >>fp,'}'
+    print >>fp, '    }'
+    print >>fp, '    return -1.0;'
+    print >>fp, '}'
     print >>fp
 
     # Generate code for _PyUnicode_IsWhitespace()
     print >>fp, "/* Returns 1 for Unicode characters having the bidirectional"
     print >>fp, " * type 'WS', 'B' or 'S' or the category 'Zs', 0 otherwise."
     print >>fp, " */"
-    print >>fp, 'int _PyUnicode_IsWhitespace(register const Py_UNICODE ch)'
+    print >>fp, 'int _PyUnicode_IsWhitespace(register const Py_UCS4 ch)'
     print >>fp, '{'
     print >>fp, '#ifdef WANT_WCTYPE_FUNCTIONS'
     print >>fp, '    return iswspace(ch);'
     print >>fp, '#else'
     print >>fp, '    switch (ch) {'
 
-    haswide = False
-    hasnonewide = False
     for codepoint in sorted(spaces):
-        if codepoint < 0x10000:
-            hasnonewide = True
-        if codepoint >= 0x10000 and not haswide:
-            print >>fp, '#ifdef Py_UNICODE_WIDE'
-            haswide = True
         print >>fp, '    case 0x%04X:' % (codepoint,)
-    if haswide and hasnonewide:
-        print >>fp, '#endif'
     print >>fp, '        return 1;'
-    if haswide and not hasnonewide:
-        print >>fp, '#endif'
 
     print >>fp,'    }'
     print >>fp,'    return 0;'
@@ -550,23 +528,12 @@ def makeunicodetype(unicode, trace):
     print >>fp, " * property 'BK', 'CR', 'LF' or 'NL' or having bidirectional"
     print >>fp, " * type 'B', 0 otherwise."
     print >>fp, " */"
-    print >>fp, 'int _PyUnicode_IsLinebreak(register const Py_UNICODE ch)'
+    print >>fp, 'int _PyUnicode_IsLinebreak(register const Py_UCS4 ch)'
     print >>fp, '{'
     print >>fp, '    switch (ch) {'
-    haswide = False
-    hasnonewide = False
     for codepoint in sorted(linebreaks):
-        if codepoint < 0x10000:
-            hasnonewide = True
-        if codepoint >= 0x10000 and not haswide:
-            print >>fp, '#ifdef Py_UNICODE_WIDE'
-            haswide = True
         print >>fp, '    case 0x%04X:' % (codepoint,)
-    if haswide and hasnonewide:
-        print >>fp, '#endif'
     print >>fp, '        return 1;'
-    if haswide and not hasnonewide:
-        print >>fp, '#endif'
 
     print >>fp,'    }'
     print >>fp,'    return 0;'
