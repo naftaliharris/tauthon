@@ -1,0 +1,2 @@
+Issue #7647: The posix module now has the ST_RDONLY and ST_NOSUID
+constants, for use with the statvfs() function.  Patch by Adam Jackson.

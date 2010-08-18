@@ -1698,10 +1698,18 @@ Files and Directories
    this remains useful when writing code that needs to work with versions of Python
    that don't support accessing the fields as attributes.
 
+   Two module-level constants are defined for the :attr:`f_flag` attribute's
+   bit-flags: if :const:`ST_RDONLY` is set, the filesystem is mounted
+   read-only, and if :const:`ST_NOSUID` is set, the semantics of
+   setuid/setgid bits are disabled or not supported.
+
    Availability: Unix.
 
    .. versionchanged:: 2.2
       Added access to values as attributes of the returned object.
+
+   .. versionchanged:: 2.8
+      The :const:`ST_RDONLY` and :const:`ST_NOSUID` constants were added.
 
 
 .. function:: symlink(source, link_name)
