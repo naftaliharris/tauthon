@@ -2711,7 +2711,7 @@ static const unsigned short index2[] = {
 /* Returns the numeric value as double for Unicode characters
  * having this property, -1.0 otherwise.
  */
-double _PyUnicode_ToNumeric(Py_UNICODE ch)
+double _PyUnicode_ToNumeric(Py_UCS4 ch)
 {
     switch (ch) {
     case 0x0F33:
@@ -2765,7 +2765,6 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0xABF0:
     case 0xF9B2:
     case 0xFF10:
-#ifdef Py_UNICODE_WIDE
     case 0x1018A:
     case 0x104A0:
     case 0x10D30:
@@ -2814,7 +2813,6 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x1F10B:
     case 0x1F10C:
     case 0x1FBF0:
-#endif
         return (double) 0.0;
     case 0x0031:
     case 0x00B9:
@@ -2880,7 +2878,6 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0xAA51:
     case 0xABF1:
     case 0xFF11:
-#ifdef Py_UNICODE_WIDE
     case 0x10107:
     case 0x10142:
     case 0x10158:
@@ -3055,31 +3052,22 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x1F102:
     case 0x1FBF1:
     case 0x2092A:
-#endif
         return (double) 1.0;
     case 0x0D5C:
     case 0x2152:
-#ifdef Py_UNICODE_WIDE
     case 0x11FCB:
-#endif
         return (double) 1.0/10.0;
-#ifdef Py_UNICODE_WIDE
     case 0x109F6:
         return (double) 1.0/12.0;
-#endif
     case 0x09F4:
     case 0x0B75:
     case 0x0D76:
     case 0xA833:
-#ifdef Py_UNICODE_WIDE
     case 0x11FC9:
     case 0x11FCA:
-#endif
         return (double) 1.0/16.0;
     case 0x0D58:
-#ifdef Py_UNICODE_WIDE
     case 0x11FC1:
-#endif
         return (double) 1.0/160.0;
     case 0x00BD:
     case 0x0B73:
@@ -3087,7 +3075,6 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x0F2A:
     case 0x2CFD:
     case 0xA831:
-#ifdef Py_UNICODE_WIDE
     case 0x10141:
     case 0x10175:
     case 0x10176:
@@ -3102,37 +3089,27 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x1258B:
     case 0x1ECAE:
     case 0x1ED3C:
-#endif
         return (double) 1.0/2.0;
     case 0x0D5B:
-#ifdef Py_UNICODE_WIDE
     case 0x11FC8:
-#endif
         return (double) 1.0/20.0;
     case 0x2153:
-#ifdef Py_UNICODE_WIDE
     case 0x10E7D:
     case 0x1245A:
     case 0x1245D:
     case 0x12465:
     case 0x12598:
-#endif
         return (double) 1.0/3.0;
-#ifdef Py_UNICODE_WIDE
     case 0x11FC5:
         return (double) 1.0/32.0;
-#endif
-#ifdef Py_UNICODE_WIDE
     case 0x11FC0:
     case 0x11FD4:
         return (double) 1.0/320.0;
-#endif
     case 0x00BC:
     case 0x09F7:
     case 0x0B72:
     case 0x0D73:
     case 0xA830:
-#ifdef Py_UNICODE_WIDE
     case 0x10140:
     case 0x1018B:
     case 0x10E7C:
@@ -3143,29 +3120,20 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x12589:
     case 0x1258A:
     case 0x1ECAD:
-#endif
         return (double) 1.0/4.0;
     case 0x0D59:
-#ifdef Py_UNICODE_WIDE
     case 0x11FC4:
-#endif
         return (double) 1.0/40.0;
     case 0x0D5E:
     case 0x2155:
-#ifdef Py_UNICODE_WIDE
     case 0x11FCF:
-#endif
         return (double) 1.0/5.0;
     case 0x2159:
-#ifdef Py_UNICODE_WIDE
     case 0x12461:
     case 0x1ED3D:
-#endif
         return (double) 1.0/6.0;
-#ifdef Py_UNICODE_WIDE
     case 0x11FC3:
         return (double) 1.0/64.0;
-#endif
     case 0x2150:
         return (double) 1.0/7.0;
     case 0x09F5:
@@ -3173,17 +3141,13 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x0D77:
     case 0x215B:
     case 0xA834:
-#ifdef Py_UNICODE_WIDE
     case 0x11FCC:
     case 0x1245F:
     case 0x12587:
     case 0x12588:
-#endif
         return (double) 1.0/8.0;
-#ifdef Py_UNICODE_WIDE
     case 0x11FC2:
         return (double) 1.0/80.0;
-#endif
     case 0x2151:
         return (double) 1.0/9.0;
     case 0x0BF0:
@@ -3207,7 +3171,6 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x62FE:
     case 0xF973:
     case 0xF9FD:
-#ifdef Py_UNICODE_WIDE
     case 0x10110:
     case 0x10149:
     case 0x10150:
@@ -3250,12 +3213,9 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x1EC7A:
     case 0x1ED0A:
     case 0x1ED37:
-#endif
         return (double) 10.0;
-#ifdef Py_UNICODE_WIDE
     case 0x109FF:
         return (double) 10.0/12.0;
-#endif
     case 0x0BF1:
     case 0x0D71:
     case 0x137B:
@@ -3264,7 +3224,6 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x4F70:
     case 0x767E:
     case 0x964C:
-#ifdef Py_UNICODE_WIDE
     case 0x10119:
     case 0x1014B:
     case 0x10152:
@@ -3292,7 +3251,6 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x16B5C:
     case 0x1EC83:
     case 0x1ED13:
-#endif
         return (double) 100.0;
     case 0x0BF2:
     case 0x0D72:
@@ -3302,7 +3260,6 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x4EDF:
     case 0x5343:
     case 0x9621:
-#ifdef Py_UNICODE_WIDE
     case 0x10122:
     case 0x1014D:
     case 0x10154:
@@ -3317,13 +3274,11 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x111F4:
     case 0x1EC8C:
     case 0x1ED1C:
-#endif
         return (double) 1000.0;
     case 0x137C:
     case 0x2182:
     case 0x4E07:
     case 0x842C:
-#ifdef Py_UNICODE_WIDE
     case 0x1012B:
     case 0x10155:
     case 0x1085F:
@@ -3333,40 +3288,27 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x1ECB3:
     case 0x1ED25:
     case 0x1ED3B:
-#endif
         return (double) 10000.0;
     case 0x2188:
-#ifdef Py_UNICODE_WIDE
     case 0x109ED:
     case 0x1EC9E:
     case 0x1ECA0:
     case 0x1ECB4:
-#endif
         return (double) 100000.0;
-#ifdef Py_UNICODE_WIDE
     case 0x16B5E:
         return (double) 1000000.0;
-#endif
-#ifdef Py_UNICODE_WIDE
     case 0x1ECA1:
         return (double) 10000000.0;
-#endif
     case 0x4EBF:
     case 0x5104:
-#ifdef Py_UNICODE_WIDE
     case 0x16B5F:
-#endif
         return (double) 100000000.0;
     case 0x79ED:
         return (double) 1000000000.0;
-#ifdef Py_UNICODE_WIDE
     case 0x16B60:
         return (double) 10000000000.0;
-#endif
     case 0x5146:
-#ifdef Py_UNICODE_WIDE
     case 0x16B61:
-#endif
         return (double) 1000000000000.0;
     case 0x4EAC:
         return (double) 1e+16;
@@ -3376,16 +3318,12 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x247E:
     case 0x2492:
     case 0x24EB:
-#ifdef Py_UNICODE_WIDE
     case 0x16E8B:
     case 0x1D2CB:
     case 0x1D2EB:
-#endif
         return (double) 11.0;
-#ifdef Py_UNICODE_WIDE
     case 0x109BC:
         return (double) 11.0/12.0;
-#endif
     case 0x0F2F:
         return (double) 11.0/2.0;
     case 0x216B:
@@ -3394,21 +3332,17 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x247F:
     case 0x2493:
     case 0x24EC:
-#ifdef Py_UNICODE_WIDE
     case 0x16E8C:
     case 0x1D2CC:
     case 0x1D2EC:
-#endif
         return (double) 12.0;
     case 0x246C:
     case 0x2480:
     case 0x2494:
     case 0x24ED:
-#ifdef Py_UNICODE_WIDE
     case 0x16E8D:
     case 0x1D2CD:
     case 0x1D2ED:
-#endif
         return (double) 13.0;
     case 0x0F30:
         return (double) 13.0/2.0;
@@ -3416,21 +3350,17 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x2481:
     case 0x2495:
     case 0x24EE:
-#ifdef Py_UNICODE_WIDE
     case 0x16E8E:
     case 0x1D2CE:
     case 0x1D2EE:
-#endif
         return (double) 14.0;
     case 0x246E:
     case 0x2482:
     case 0x2496:
     case 0x24EF:
-#ifdef Py_UNICODE_WIDE
     case 0x16E8F:
     case 0x1D2CF:
     case 0x1D2EF:
-#endif
         return (double) 15.0;
     case 0x0F31:
         return (double) 15.0/2.0;
@@ -3439,22 +3369,18 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x2483:
     case 0x2497:
     case 0x24F0:
-#ifdef Py_UNICODE_WIDE
     case 0x16E90:
     case 0x1D2D0:
     case 0x1D2F0:
-#endif
         return (double) 16.0;
     case 0x16EE:
     case 0x2470:
     case 0x2484:
     case 0x2498:
     case 0x24F1:
-#ifdef Py_UNICODE_WIDE
     case 0x16E91:
     case 0x1D2D1:
     case 0x1D2F1:
-#endif
         return (double) 17.0;
     case 0x0F32:
         return (double) 17.0/2.0;
@@ -3463,22 +3389,18 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x2485:
     case 0x2499:
     case 0x24F2:
-#ifdef Py_UNICODE_WIDE
     case 0x16E92:
     case 0x1D2D2:
     case 0x1D2F2:
-#endif
         return (double) 18.0;
     case 0x16F0:
     case 0x2472:
     case 0x2486:
     case 0x249A:
     case 0x24F3:
-#ifdef Py_UNICODE_WIDE
     case 0x16E93:
     case 0x1D2D3:
     case 0x1D2F3:
-#endif
         return (double) 19.0;
     case 0x0032:
     case 0x00B2:
@@ -3549,7 +3471,6 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0xABF2:
     case 0xF978:
     case 0xFF12:
-#ifdef Py_UNICODE_WIDE
     case 0x10108:
     case 0x1015B:
     case 0x1015C:
@@ -3687,21 +3608,16 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x1F103:
     case 0x1FBF2:
     case 0x22390:
-#endif
         return (double) 2.0;
-#ifdef Py_UNICODE_WIDE
     case 0x109F7:
         return (double) 2.0/12.0;
-#endif
     case 0x2154:
-#ifdef Py_UNICODE_WIDE
     case 0x10177:
     case 0x10E7E:
     case 0x1245B:
     case 0x1245E:
     case 0x12466:
     case 0x12599:
-#endif
         return (double) 2.0/3.0;
     case 0x2156:
         return (double) 2.0/5.0;
@@ -3714,7 +3630,6 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x3249:
     case 0x5344:
     case 0x5EFF:
-#ifdef Py_UNICODE_WIDE
     case 0x10111:
     case 0x102EB:
     case 0x103D4:
@@ -3742,10 +3657,8 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x1D36A:
     case 0x1EC7B:
     case 0x1ED0B:
-#endif
         return (double) 20.0;
     case 0x7695:
-#ifdef Py_UNICODE_WIDE
     case 0x1011A:
     case 0x102F4:
     case 0x109D3:
@@ -3753,38 +3666,27 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x1EC84:
     case 0x1ED14:
     case 0x32403:
-#endif
         return (double) 200.0;
-#ifdef Py_UNICODE_WIDE
     case 0x10123:
     case 0x109DC:
     case 0x1EC8D:
     case 0x1ED1D:
     case 0x1ED3A:
         return (double) 2000.0;
-#endif
-#ifdef Py_UNICODE_WIDE
     case 0x1012C:
     case 0x109E5:
     case 0x1EC96:
     case 0x1ED26:
         return (double) 20000.0;
-#endif
-#ifdef Py_UNICODE_WIDE
     case 0x109EE:
     case 0x1EC9F:
         return (double) 200000.0;
-#endif
-#ifdef Py_UNICODE_WIDE
     case 0x1ECA2:
         return (double) 20000000.0;
-#endif
     case 0x3251:
         return (double) 21.0;
-#ifdef Py_UNICODE_WIDE
     case 0x12432:
         return (double) 216000.0;
-#endif
     case 0x3252:
         return (double) 22.0;
     case 0x3253:
@@ -3866,7 +3768,6 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0xABF3:
     case 0xF96B:
     case 0xFF13:
-#ifdef Py_UNICODE_WIDE
     case 0x10109:
     case 0x102E3:
     case 0x104A3:
@@ -3996,60 +3897,44 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x20B19:
     case 0x22998:
     case 0x23B1B:
-#endif
         return (double) 3.0;
-#ifdef Py_UNICODE_WIDE
     case 0x109F8:
         return (double) 3.0/12.0;
-#endif
     case 0x09F6:
     case 0x0B77:
     case 0x0D78:
     case 0xA835:
-#ifdef Py_UNICODE_WIDE
     case 0x11FCE:
-#endif
         return (double) 3.0/16.0;
     case 0x0F2B:
-#ifdef Py_UNICODE_WIDE
     case 0x16FF5:
-#endif
         return (double) 3.0/2.0;
     case 0x0D5D:
-#ifdef Py_UNICODE_WIDE
     case 0x11FCD:
-#endif
         return (double) 3.0/20.0;
     case 0x00BE:
     case 0x09F8:
     case 0x0B74:
     case 0x0D75:
     case 0xA832:
-#ifdef Py_UNICODE_WIDE
     case 0x10178:
     case 0x11FD3:
     case 0x1ECAF:
-#endif
         return (double) 3.0/4.0;
     case 0x2157:
         return (double) 3.0/5.0;
-#ifdef Py_UNICODE_WIDE
     case 0x11FC7:
         return (double) 3.0/64.0;
-#endif
     case 0x215C:
         return (double) 3.0/8.0;
     case 0x0D5A:
-#ifdef Py_UNICODE_WIDE
     case 0x11FC6:
-#endif
         return (double) 3.0/80.0;
     case 0x1374:
     case 0x303A:
     case 0x324A:
     case 0x325A:
     case 0x5345:
-#ifdef Py_UNICODE_WIDE
     case 0x10112:
     case 0x10165:
     case 0x102EC:
@@ -4064,9 +3949,7 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x1EC7C:
     case 0x1ED0C:
     case 0x20983:
-#endif
         return (double) 30.0;
-#ifdef Py_UNICODE_WIDE
     case 0x1011B:
     case 0x1016B:
     case 0x102F5:
@@ -4075,25 +3958,18 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x1EC85:
     case 0x1ED15:
         return (double) 300.0;
-#endif
-#ifdef Py_UNICODE_WIDE
     case 0x10124:
     case 0x109DD:
     case 0x1EC8E:
     case 0x1ED1E:
         return (double) 3000.0;
-#endif
-#ifdef Py_UNICODE_WIDE
     case 0x1012D:
     case 0x109E6:
     case 0x1EC97:
     case 0x1ED27:
         return (double) 30000.0;
-#endif
-#ifdef Py_UNICODE_WIDE
     case 0x109EF:
         return (double) 300000.0;
-#endif
     case 0x325B:
         return (double) 31.0;
     case 0x325C:
@@ -4170,7 +4046,6 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0xAA54:
     case 0xABF4:
     case 0xFF14:
-#ifdef Py_UNICODE_WIDE
     case 0x1010A:
     case 0x102E4:
     case 0x104A4:
@@ -4295,19 +4170,15 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x20064:
     case 0x200E2:
     case 0x2626D:
-#endif
         return (double) 4.0;
-#ifdef Py_UNICODE_WIDE
     case 0x109F9:
         return (double) 4.0/12.0;
-#endif
     case 0x2158:
         return (double) 4.0/5.0;
     case 0x1375:
     case 0x324B:
     case 0x32B5:
     case 0x534C:
-#ifdef Py_UNICODE_WIDE
     case 0x10113:
     case 0x102ED:
     case 0x109CC:
@@ -4322,9 +4193,7 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x1ED0D:
     case 0x2098C:
     case 0x2099C:
-#endif
         return (double) 40.0;
-#ifdef Py_UNICODE_WIDE
     case 0x1011C:
     case 0x102F6:
     case 0x109D5:
@@ -4333,35 +4202,26 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x1ED16:
     case 0x1ED38:
         return (double) 400.0;
-#endif
-#ifdef Py_UNICODE_WIDE
     case 0x10125:
     case 0x109DE:
     case 0x1EC8F:
     case 0x1ED1F:
         return (double) 4000.0;
-#endif
-#ifdef Py_UNICODE_WIDE
     case 0x1012E:
     case 0x109E7:
     case 0x1EC98:
     case 0x1ED28:
         return (double) 40000.0;
-#endif
-#ifdef Py_UNICODE_WIDE
     case 0x109F0:
         return (double) 400000.0;
-#endif
     case 0x32B6:
         return (double) 41.0;
     case 0x32B7:
         return (double) 42.0;
     case 0x32B8:
         return (double) 43.0;
-#ifdef Py_UNICODE_WIDE
     case 0x12433:
         return (double) 432000.0;
-#endif
     case 0x32B9:
         return (double) 44.0;
     case 0x32BA:
@@ -4432,7 +4292,6 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0xAA55:
     case 0xABF5:
     case 0xFF15:
-#ifdef Py_UNICODE_WIDE
     case 0x1010B:
     case 0x10143:
     case 0x10148:
@@ -4548,18 +4407,13 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x1F106:
     case 0x1FBF5:
     case 0x20121:
-#endif
         return (double) 5.0;
-#ifdef Py_UNICODE_WIDE
     case 0x109FA:
         return (double) 5.0/12.0;
-#endif
     case 0x0F2C:
         return (double) 5.0/2.0;
     case 0x215A:
-#ifdef Py_UNICODE_WIDE
     case 0x1245C:
-#endif
         return (double) 5.0/6.0;
     case 0x215D:
         return (double) 5.0/8.0;
@@ -4569,7 +4423,6 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x2186:
     case 0x324C:
     case 0x32BF:
-#ifdef Py_UNICODE_WIDE
     case 0x10114:
     case 0x10144:
     case 0x1014A:
@@ -4594,11 +4447,9 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x1EC7E:
     case 0x1ED0E:
     case 0x324DF:
-#endif
         return (double) 50.0;
     case 0x216E:
     case 0x217E:
-#ifdef Py_UNICODE_WIDE
     case 0x1011D:
     case 0x10145:
     case 0x1014C:
@@ -4613,10 +4464,8 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x10E76:
     case 0x1EC87:
     case 0x1ED17:
-#endif
         return (double) 500.0;
     case 0x2181:
-#ifdef Py_UNICODE_WIDE
     case 0x10126:
     case 0x10146:
     case 0x1014E:
@@ -4624,22 +4473,17 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x109DF:
     case 0x1EC90:
     case 0x1ED20:
-#endif
         return (double) 5000.0;
     case 0x2187:
-#ifdef Py_UNICODE_WIDE
     case 0x1012F:
     case 0x10147:
     case 0x10156:
     case 0x109E8:
     case 0x1EC99:
     case 0x1ED29:
-#endif
         return (double) 50000.0;
-#ifdef Py_UNICODE_WIDE
     case 0x109F1:
         return (double) 500000.0;
-#endif
     case 0x0036:
     case 0x0666:
     case 0x06F6:
@@ -4700,7 +4544,6 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0xF9D1:
     case 0xF9D3:
     case 0xFF16:
-#ifdef Py_UNICODE_WIDE
     case 0x1010C:
     case 0x102E6:
     case 0x104A6:
@@ -4786,15 +4629,11 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x1F107:
     case 0x1FBF6:
     case 0x20AEA:
-#endif
         return (double) 6.0;
-#ifdef Py_UNICODE_WIDE
     case 0x109FB:
         return (double) 6.0/12.0;
-#endif
     case 0x1377:
     case 0x324D:
-#ifdef Py_UNICODE_WIDE
     case 0x10115:
     case 0x102EF:
     case 0x109CE:
@@ -4806,9 +4645,7 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x1D36E:
     case 0x1EC7F:
     case 0x1ED0F:
-#endif
         return (double) 60.0;
-#ifdef Py_UNICODE_WIDE
     case 0x1011E:
     case 0x102F8:
     case 0x109D7:
@@ -4817,25 +4654,18 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x1ED18:
     case 0x1ED39:
         return (double) 600.0;
-#endif
-#ifdef Py_UNICODE_WIDE
     case 0x10127:
     case 0x109E0:
     case 0x1EC91:
     case 0x1ED21:
         return (double) 6000.0;
-#endif
-#ifdef Py_UNICODE_WIDE
     case 0x10130:
     case 0x109E9:
     case 0x1EC9A:
     case 0x1ED2A:
         return (double) 60000.0;
-#endif
-#ifdef Py_UNICODE_WIDE
     case 0x109F2:
         return (double) 600000.0;
-#endif
     case 0x0037:
     case 0x0667:
     case 0x06F7:
@@ -4895,7 +4725,6 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0xAA57:
     case 0xABF7:
     case 0xFF17:
-#ifdef Py_UNICODE_WIDE
     case 0x1010D:
     case 0x102E7:
     case 0x104A7:
@@ -4983,19 +4812,15 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x1F108:
     case 0x1FBF7:
     case 0x20001:
-#endif
         return (double) 7.0;
-#ifdef Py_UNICODE_WIDE
     case 0x109FC:
         return (double) 7.0/12.0;
-#endif
     case 0x0F2D:
         return (double) 7.0/2.0;
     case 0x215E:
         return (double) 7.0/8.0;
     case 0x1378:
     case 0x324E:
-#ifdef Py_UNICODE_WIDE
     case 0x10116:
     case 0x102F0:
     case 0x109CF:
@@ -5007,9 +4832,7 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x1D36F:
     case 0x1EC80:
     case 0x1ED10:
-#endif
         return (double) 70.0;
-#ifdef Py_UNICODE_WIDE
     case 0x1011F:
     case 0x102F9:
     case 0x109D8:
@@ -5017,25 +4840,18 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x1EC89:
     case 0x1ED19:
         return (double) 700.0;
-#endif
-#ifdef Py_UNICODE_WIDE
     case 0x10128:
     case 0x109E1:
     case 0x1EC92:
     case 0x1ED22:
         return (double) 7000.0;
-#endif
-#ifdef Py_UNICODE_WIDE
     case 0x10131:
     case 0x109EA:
     case 0x1EC9B:
     case 0x1ED2B:
         return (double) 70000.0;
-#endif
-#ifdef Py_UNICODE_WIDE
     case 0x109F3:
         return (double) 700000.0;
-#endif
     case 0x0038:
     case 0x0668:
     case 0x06F8:
@@ -5092,7 +4908,6 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0xAA58:
     case 0xABF8:
     case 0xFF18:
-#ifdef Py_UNICODE_WIDE
     case 0x1010E:
     case 0x102E8:
     case 0x104A8:
@@ -5178,15 +4993,11 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x1ED35:
     case 0x1F109:
     case 0x1FBF8:
-#endif
         return (double) 8.0;
-#ifdef Py_UNICODE_WIDE
     case 0x109FD:
         return (double) 8.0/12.0;
-#endif
     case 0x1379:
     case 0x324F:
-#ifdef Py_UNICODE_WIDE
     case 0x10117:
     case 0x102F1:
     case 0x10E70:
@@ -5197,9 +5008,7 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x1D370:
     case 0x1EC81:
     case 0x1ED11:
-#endif
         return (double) 80.0;
-#ifdef Py_UNICODE_WIDE
     case 0x10120:
     case 0x102FA:
     case 0x109D9:
@@ -5207,25 +5016,18 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x1EC8A:
     case 0x1ED1A:
         return (double) 800.0;
-#endif
-#ifdef Py_UNICODE_WIDE
     case 0x10129:
     case 0x109E2:
     case 0x1EC93:
     case 0x1ED23:
         return (double) 8000.0;
-#endif
-#ifdef Py_UNICODE_WIDE
     case 0x10132:
     case 0x109EB:
     case 0x1EC9C:
     case 0x1ED2C:
         return (double) 80000.0;
-#endif
-#ifdef Py_UNICODE_WIDE
     case 0x109F4:
         return (double) 800000.0;
-#endif
     case 0x0039:
     case 0x0669:
     case 0x06F9:
@@ -5285,7 +5087,6 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0xAA59:
     case 0xABF9:
     case 0xFF19:
-#ifdef Py_UNICODE_WIDE
     case 0x1010F:
     case 0x102E9:
     case 0x104A9:
@@ -5374,16 +5175,12 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x1F10A:
     case 0x1FBF9:
     case 0x2F890:
-#endif
         return (double) 9.0;
-#ifdef Py_UNICODE_WIDE
     case 0x109FE:
         return (double) 9.0/12.0;
-#endif
     case 0x0F2E:
         return (double) 9.0/2.0;
     case 0x137A:
-#ifdef Py_UNICODE_WIDE
     case 0x10118:
     case 0x102F2:
     case 0x10341:
@@ -5395,9 +5192,7 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x1D371:
     case 0x1EC82:
     case 0x1ED12:
-#endif
         return (double) 90.0;
-#ifdef Py_UNICODE_WIDE
     case 0x10121:
     case 0x102FB:
     case 0x1034A:
@@ -5406,25 +5201,18 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
     case 0x1EC8B:
     case 0x1ED1B:
         return (double) 900.0;
-#endif
-#ifdef Py_UNICODE_WIDE
     case 0x1012A:
     case 0x109E3:
     case 0x1EC94:
     case 0x1ED24:
         return (double) 9000.0;
-#endif
-#ifdef Py_UNICODE_WIDE
     case 0x10133:
     case 0x109EC:
     case 0x1EC9D:
     case 0x1ED2D:
         return (double) 90000.0;
-#endif
-#ifdef Py_UNICODE_WIDE
     case 0x109F5:
         return (double) 900000.0;
-#endif
     }
     return -1.0;
 }
@@ -5432,7 +5220,7 @@ double _PyUnicode_ToNumeric(Py_UNICODE ch)
 /* Returns 1 for Unicode characters having the bidirectional
  * type 'WS', 'B' or 'S' or the category 'Zs', 0 otherwise.
  */
-int _PyUnicode_IsWhitespace(register const Py_UNICODE ch)
+int _PyUnicode_IsWhitespace(register const Py_UCS4 ch)
 {
 #ifdef WANT_WCTYPE_FUNCTIONS
     return iswspace(ch);
@@ -5477,7 +5265,7 @@ int _PyUnicode_IsWhitespace(register const Py_UNICODE ch)
  * property 'BK', 'CR', 'LF' or 'NL' or having bidirectional
  * type 'B', 0 otherwise.
  */
-int _PyUnicode_IsLinebreak(register const Py_UNICODE ch)
+int _PyUnicode_IsLinebreak(register const Py_UCS4 ch)
 {
     switch (ch) {
     case 0x000A:
