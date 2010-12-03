@@ -453,6 +453,8 @@ class Popen(object):
         stdin, stdout, stderr, pid, returncode
     """
     _child_created = False  # Set here since __del__ checks it
+    # How long __exit__() waits for the child after a KeyboardInterrupt
+    _sigint_wait_secs = 0.25
 
     def __init__(self, args, bufsize=0, executable=None,
                  stdin=None, stdout=None, stderr=None,
@@ -578,6 +580,33 @@ class Popen(object):
                 self.stderr = os.fdopen(errread, 'rU', bufsize)
             else:
                 self.stderr = os.fdopen(errread, 'rb', bufsize)
+
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, value, traceback):
+        if self.stdout:
+            self.stdout.close()
+        if self.stderr:
+            self.stderr.close()
+        try:  # Flushing a buffered stdin may raise an error
+            if self.stdin:
+                self.stdin.close()
+        finally:
+            if exc_type == KeyboardInterrupt:
+                # https://bugs.python.org/issue25942
+                # In the case of a KeyboardInterrupt we assume the SIGINT
+                # was also already sent to our child processes.  We can't
+                # block indefinitely as that is not user friendly, so wait
+                # only a brief amount of time.
+                try:
+                    self.wait(timeout=self._sigint_wait_secs)
+                except TimeoutExpired:
+                    pass
+            else:
+                # Wait for the process to terminate, to avoid zombies.
+                self.wait()
 
 
     def _get_devnull(self):

@@ -556,7 +556,15 @@ ensure that all whitespace and metacharacters are quoted appropriately.
 Popen Objects
 -------------
 
-Instances of the :class:`Popen` class have the following methods:
+Instances of the :class:`Popen` class have the following methods.  Popen
+objects are also context managers: on exit, the standard file descriptors
+are closed, and the process is waited for::
+
+   with Popen(["ifconfig"], stdout=PIPE) as proc:
+       log.write(proc.stdout.read())
+
+.. versionchanged:: 2.8
+   Added context manager support.
 
 
 .. method:: Popen.poll()
