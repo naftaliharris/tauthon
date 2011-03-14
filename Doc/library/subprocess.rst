@@ -42,10 +42,15 @@ convenience functions.  For more advanced use cases when these do not
 meet your needs, use the underlying :class:`Popen` interface.
 
 
-.. function:: call(args, *, stdin=None, stdout=None, stderr=None, shell=False)
+.. function:: call(args, *, stdin=None, stdout=None, stderr=None, shell=False, timeout=None)
 
    Run the command described by *args*.  Wait for command to complete, then
    return the :attr:`returncode` attribute.
+
+   The *timeout* argument is passed to :meth:`Popen.wait`.  If the timeout
+   expires, the child process will be killed and then waited for again.  The
+   :exc:`TimeoutExpired` exception will be re-raised after the child process
+   has terminated.
 
    The arguments shown above are merely the most common ones, described below
    in :ref:`frequently-used-arguments` (hence the slightly odd notation in
@@ -74,7 +79,7 @@ meet your needs, use the underlying :class:`Popen` interface.
       need pipes.
 
 
-.. function:: check_call(args, *, stdin=None, stdout=None, stderr=None, shell=False)
+.. function:: check_call(args, *, stdin=None, stdout=None, stderr=None, shell=False, timeout=None)
 
    Run command with arguments.  Wait for command to complete. If the return
    code was zero then return, otherwise raise :exc:`CalledProcessError`. The
@@ -97,7 +102,12 @@ meet your needs, use the underlying :class:`Popen` interface.
          ...
       subprocess.CalledProcessError: Command 'exit 1' returned non-zero exit status 1
 
+   The *timeout* argument works as for :func:`call`.
+
    .. versionadded:: 2.5
+
+   .. versionchanged:: 2.8
+      *timeout* was added.
 
    .. warning::
 
@@ -112,7 +122,7 @@ meet your needs, use the underlying :class:`Popen` interface.
       need pipes.
 
 
-.. function:: check_output(args, *, stdin=None, stderr=None, shell=False, universal_newlines=False)
+.. function:: check_output(args, *, stdin=None, stderr=None, shell=False, universal_newlines=False, timeout=None)
 
    Run command with arguments and return its output as a byte string.
 
@@ -147,7 +157,14 @@ meet your needs, use the underlying :class:`Popen` interface.
       ...     shell=True)
       'ls: non_existent_file: No such file or directory\n'
 
+   The *timeout* argument is passed to :meth:`Popen.communicate`.  If the
+   timeout expires, the child process will be killed and waited for, and
+   :exc:`TimeoutExpired` is raised with the output read so far.
+
    .. versionadded:: 2.7
+
+   .. versionchanged:: 2.8
+      *timeout* was added.
 
    .. warning::
 
@@ -175,10 +192,51 @@ meet your needs, use the underlying :class:`Popen` interface.
    output.
 
 
+.. exception:: SubprocessError
+
+    Base class for all other exceptions from this module.
+
+    .. versionadded:: 2.8
+
+
+.. exception:: TimeoutExpired
+
+    Subclass of :exc:`SubprocessError`, raised when a timeout expires
+    while waiting for a child process.
+
+    .. attribute:: cmd
+
+        Command that was used to spawn the child process.
+
+    .. attribute:: timeout
+
+        Timeout in seconds.
+
+    .. attribute:: output
+
+        Output of the child process if it was captured by
+        :meth:`Popen.communicate` or :func:`check_output`.  Otherwise,
+        ``None``.
+
+    .. attribute:: stdout
+
+        Alias for output, for symmetry with :attr:`stderr`.
+
+    .. attribute:: stderr
+
+        Stderr output of the child process if it was captured by
+        :meth:`Popen.communicate`.  Otherwise, ``None``.
+
+    .. versionadded:: 2.8
+
+
 .. exception:: CalledProcessError
 
-    Exception raised when a process run by :func:`check_call` or
-    :func:`check_output` returns a non-zero exit status.
+    Subclass of :exc:`SubprocessError`, raised when a process run by
+    :func:`check_call` or :func:`check_output` returns a non-zero exit status.
+
+    .. versionchanged:: 2.8
+       :exc:`SubprocessError` became the base class.
 
     .. attribute:: returncode
 
@@ -444,6 +502,12 @@ arguments.
 :exc:`CalledProcessError` if the called process returns a non-zero return
 code.
 
+All of the functions and methods that accept a *timeout* parameter, such as
+:func:`call` and :meth:`Popen.communicate` will raise :exc:`TimeoutExpired` if
+the timeout expires before the process exits.
+
+Exceptions defined in this module all inherit from :exc:`SubprocessError`.
+
 
 Security
 ^^^^^^^^
@@ -467,10 +531,17 @@ Instances of the :class:`Popen` class have the following methods:
    :attr:`~Popen.returncode` attribute.
 
 
-.. method:: Popen.wait()
+.. method:: Popen.wait(timeout=None)
 
    Wait for child process to terminate.  Set and return
    :attr:`~Popen.returncode` attribute.
+
+   If the process does not terminate after *timeout* seconds, raise a
+   :exc:`TimeoutExpired` exception.  It is safe to catch this exception and
+   retry the wait.
+
+   .. versionchanged:: 2.8
+      *timeout* was added.
 
    .. warning::
 
@@ -480,7 +551,7 @@ Instances of the :class:`Popen` class have the following methods:
       accept more data.  Use :meth:`communicate` to avoid that.
 
 
-.. method:: Popen.communicate(input=None)
+.. method:: Popen.communicate(input=None, timeout=None)
 
    Interact with process: Send data to stdin.  Read data from stdout and stderr,
    until end-of-file is reached.  Wait for process to terminate. The optional
@@ -488,6 +559,24 @@ Instances of the :class:`Popen` class have the following methods:
    ``None``, if no data should be sent to the child.
 
    :meth:`communicate` returns a tuple ``(stdoutdata, stderrdata)``.
+
+   If the process does not terminate after *timeout* seconds, a
+   :exc:`TimeoutExpired` exception will be raised.  Catching this exception and
+   retrying communication will not lose any output.
+
+   The child process is not killed if the timeout expires, so in order to
+   cleanup properly a well-behaved application should kill the child process
+   and finish communication::
+
+      proc = subprocess.Popen(...)
+      try:
+          outs, errs = proc.communicate(timeout=15)
+      except TimeoutExpired:
+          proc.kill()
+          outs, errs = proc.communicate()
+
+   .. versionchanged:: 2.8
+      *timeout* was added.
 
    Note that if you want to send data to the process's stdin, you need to create
    the Popen object with ``stdin=PIPE``.  Similarly, to get anything other than
@@ -539,6 +628,13 @@ The following attributes are also available:
    deadlocks due to any of the other OS pipe buffers filling up and blocking the
    child process.
 
+
+.. attribute:: Popen.args
+
+   The *args* argument as it was passed to :class:`Popen` -- a
+   sequence of program arguments or else a single string.
+
+   .. versionadded:: 2.8
 
 .. attribute:: Popen.stdin
 

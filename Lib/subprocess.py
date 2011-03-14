@@ -35,13 +35,19 @@ mswindows = (sys.platform == "win32")
 
 import os
 import types
+import time
 import traceback
 import gc
 import signal
 import errno
 
+_time = time.monotonic
+
 # Exception classes used by this module.
-class CalledProcessError(Exception):
+class SubprocessError(Exception): pass
+
+
+class CalledProcessError(SubprocessError):
     """This exception is raised when a process run by check_call() or
     check_output() returns a non-zero exit status.
 
@@ -54,6 +60,36 @@ class CalledProcessError(Exception):
         self.output = output
     def __str__(self):
         return "Command '%s' returned non-zero exit status %d" % (self.cmd, self.returncode)
+
+
+class TimeoutExpired(SubprocessError):
+    """This exception is raised when the timeout expires while waiting for a
+    child process.
+
+    Attributes:
+        cmd, output, stdout, stderr, timeout
+    """
+    def __init__(self, cmd, timeout, output=None, stderr=None):
+        # The args of Python 3, which pickle needs
+        super(TimeoutExpired, self).__init__(cmd, timeout)
+        self.cmd = cmd
+        self.timeout = timeout
+        self.output = output
+        self.stderr = stderr
+
+    def __str__(self):
+        return ("Command '%s' timed out after %s seconds" %
+                (self.cmd, self.timeout))
+
+    @property
+    def stdout(self):
+        return self.output
+
+    @stdout.setter
+    def stdout(self, value):
+        # There's no obvious reason to set this, but allow it anyway so
+        # .stdout is a transparent alias for .output
+        self.output = value
 
 
 if mswindows:
@@ -74,7 +110,7 @@ else:
     try:
         import threading
     except ImportError:
-        threading = None
+        import dummy_threading as threading
     import fcntl
     import pickle
 
@@ -85,7 +121,8 @@ else:
 
 
 __all__ = ["Popen", "PIPE", "STDOUT", "call", "check_call",
-           "check_output", "CalledProcessError"]
+           "check_output", "CalledProcessError", "SubprocessError",
+           "TimeoutExpired"]
 
 if mswindows:
     from _subprocess import (CREATE_NEW_CONSOLE, CREATE_NEW_PROCESS_GROUP,
@@ -117,6 +154,11 @@ def _cleanup():
 
 PIPE = -1
 STDOUT = -2
+
+# Longest single wait in seconds, which fits in the C int of milliseconds
+# that poll() and WaitForSingleObject() take.  On POSIX, longer timeouts wait
+# again, and on Windows they wait without a limit.
+_MAX_TIMEOUT = 2147483.0
 
 
 def _eintr_retry_call(func, *args):
@@ -162,14 +204,21 @@ def _args_from_interpreter_flags():
 
 
 def call(*popenargs, **kwargs):
-    """Run command with arguments.  Wait for command to complete, then
-    return the returncode attribute.
+    """Run command with arguments.  Wait for command to complete or
+    for timeout seconds, then return the returncode attribute.
 
     The arguments are the same as for the Popen constructor.  Example:
 
     retcode = call(["ls", "-l"])
     """
-    return Popen(*popenargs, **kwargs).wait()
+    timeout = kwargs.pop('timeout', None)
+    p = Popen(*popenargs, **kwargs)
+    try:
+        return p.wait(timeout=timeout)
+    except TimeoutExpired:
+        p.kill()
+        p.wait()
+        raise
 
 
 def check_call(*popenargs, **kwargs):
@@ -211,10 +260,16 @@ def check_output(*popenargs, **kwargs):
     ...              stderr=STDOUT)
     'ls: non_existent_file: No such file or directory\n'
     """
+    timeout = kwargs.pop('timeout', None)
     if 'stdout' in kwargs:
         raise ValueError('stdout argument not allowed, it will be overridden.')
     process = Popen(stdout=PIPE, *popenargs, **kwargs)
-    output, unused_err = process.communicate()
+    try:
+        output, unused_err = process.communicate(timeout=timeout)
+    except TimeoutExpired:
+        process.kill()
+        output, unused_err = process.communicate()
+        raise TimeoutExpired(process.args, timeout, output=output)
     retcode = process.poll()
     if retcode:
         cmd = kwargs.get("args")
@@ -338,7 +393,15 @@ class Popen(object):
                  startupinfo=None, creationflags=0):
         """Create new Popen instance."""
         _cleanup()
+        # Held while anything is calling waitpid before returncode has been
+        # updated to prevent clobbering returncode if wait() or poll() are
+        # called from multiple threads at once.  After acquiring the lock,
+        # code must re-check self.returncode to see if another thread just
+        # finished a waitpid() call.
+        self._waitpid_lock = threading.Lock()
 
+        self._input = None
+        self._communication_started = False
         if not isinstance(bufsize, (int, long)):
             raise TypeError("bufsize must be an integer")
 
@@ -359,6 +422,7 @@ class Popen(object):
                 raise ValueError("creationflags is only supported on Windows "
                                  "platforms")
 
+        self.args = args
         self.stdin = None
         self.stdout = None
         self.stderr = None
@@ -449,7 +513,30 @@ class Popen(object):
             _active.append(self)
 
 
-    def communicate(self, input=None):
+    def _stdin_write(self, input):
+        if input:
+            try:
+                self.stdin.write(input)
+            except IOError as e:
+                if e.errno == errno.EPIPE:
+                    # communicate() must ignore broken pipe errors.
+                    pass
+                elif e.errno == errno.EINVAL:
+                    # bpo-19612, bpo-30418: On Windows, stdin.write() fails
+                    # with EINVAL if the child process exited or if the child
+                    # process is still running but closed the pipe.
+                    pass
+                else:
+                    raise
+
+        try:
+            self.stdin.close()
+        except IOError as e:
+            if e.errno not in (errno.EPIPE, errno.EINVAL):
+                raise
+
+
+    def communicate(self, input=None, timeout=None):
         """Interact with process: Send data to stdin.  Read data from
         stdout and stderr, until end-of-file is reached.  Wait for
         process to terminate.  The optional input argument should be a
@@ -458,19 +545,18 @@ class Popen(object):
 
         communicate() returns a tuple (stdout, stderr)."""
 
-        # Optimization: If we are only using one pipe, or no pipe at
-        # all, using select() or threads is unnecessary.
-        if [self.stdin, self.stdout, self.stderr].count(None) >= 2:
+        if self._communication_started and input:
+            raise ValueError("Cannot send input after starting communication")
+
+        # Optimization: If we are not worried about timeouts, we haven't
+        # started communicating, and we have one or zero pipes, using select()
+        # or threads is unnecessary.
+        if (timeout is None and not self._communication_started and
+            [self.stdin, self.stdout, self.stderr].count(None) >= 2):
             stdout = None
             stderr = None
             if self.stdin:
-                if input:
-                    try:
-                        self.stdin.write(input)
-                    except IOError as e:
-                        if e.errno != errno.EPIPE and e.errno != errno.EINVAL:
-                            raise
-                self.stdin.close()
+                self._stdin_write(input)
             elif self.stdout:
                 stdout = _eintr_retry_call(self.stdout.read)
                 self.stdout.close()
@@ -480,13 +566,57 @@ class Popen(object):
             self.wait()
             return (stdout, stderr)
 
-        return self._communicate(input)
+        if timeout is not None:
+            endtime = _time() + timeout
+        else:
+            endtime = None
+
+        # Without a timeout, call _communicate() and wait() as Python 2.7
+        # did, for subclasses that override them.
+        try:
+            if endtime is None:
+                stdout, stderr = self._communicate(input)
+            else:
+                stdout, stderr = self._communicate(input, endtime, timeout)
+        finally:
+            self._communication_started = True
+
+        if endtime is None:
+            self.wait()
+        else:
+            try:
+                self.wait(timeout=self._remaining_time(endtime))
+            except TimeoutExpired as exc:
+                exc.timeout = timeout
+                raise
+
+        return (stdout, stderr)
 
 
     def poll(self):
         """Check if child process has terminated. Set and return returncode
         attribute."""
         return self._internal_poll()
+
+
+    def _remaining_time(self, endtime):
+        """Convenience for _communicate when computing timeouts."""
+        if endtime is None:
+            return None
+        else:
+            return endtime - _time()
+
+
+    def _check_timeout(self, endtime, orig_timeout, stdout_seq, stderr_seq,
+                       skip_check_and_raise=False):
+        """Convenience for checking if a timeout has expired."""
+        if endtime is None:
+            return
+        if skip_check_and_raise or _time() > endtime:
+            raise TimeoutExpired(
+                    self.args, orig_timeout,
+                    output=''.join(stdout_seq) if stdout_seq else None,
+                    stderr=''.join(stderr_seq) if stderr_seq else None)
 
 
     if mswindows:
@@ -686,65 +816,116 @@ class Popen(object):
             return self.returncode
 
 
-        def wait(self):
+        def wait(self, timeout=None):
             """Wait for child process to terminate.  Returns returncode
             attribute."""
+            if timeout is None:
+                timeout_millis = _subprocess.INFINITE
+            elif timeout <= 0:
+                timeout_millis = 0
+            elif timeout >= _MAX_TIMEOUT:
+                timeout_millis = _subprocess.INFINITE
+            else:
+                timeout_millis = int(timeout * 1000)
             if self.returncode is None:
-                _subprocess.WaitForSingleObject(self._handle,
-                                                _subprocess.INFINITE)
+                # API note: Returns immediately if timeout_millis == 0.
+                result = _subprocess.WaitForSingleObject(self._handle,
+                                                         timeout_millis)
+                if result == _subprocess.WAIT_TIMEOUT:
+                    raise TimeoutExpired(self.args, timeout)
                 self.returncode = _subprocess.GetExitCodeProcess(self._handle)
             return self.returncode
 
 
         def _readerthread(self, fh, buffer):
-            buffer.append(fh.read())
+            # Failures have to reach the calling thread instead of dying
+            # with this one, see gh-158006.
+            try:
+                buffer.append(fh.read())
+            except BaseException as exc:
+                buffer.append(exc)
+            finally:
+                fh.close()
 
 
-        def _communicate(self, input):
-            stdout = None # Return
-            stderr = None # Return
+        def _writerthread(self, input):
+            self._stdin_write(input)
 
+
+        def _communicate(self, input, endtime=None, orig_timeout=None):
+            # Start reader threads feeding into a list hanging off of this
+            # object, unless they've already been started.
+            if self.stdout and not hasattr(self, "_stdout_buff"):
+                self._stdout_buff = []
+                self.stdout_thread = \
+                        threading.Thread(target=self._readerthread,
+                                         args=(self.stdout, self._stdout_buff))
+                self.stdout_thread.daemon = True
+                self.stdout_thread.start()
+            if self.stderr and not hasattr(self, "_stderr_buff"):
+                self._stderr_buff = []
+                self.stderr_thread = \
+                        threading.Thread(target=self._readerthread,
+                                         args=(self.stderr, self._stderr_buff))
+                self.stderr_thread.daemon = True
+                self.stderr_thread.start()
+
+            # Start writer thread to send input to stdin, unless already
+            # started.  The thread writes input and closes stdin when done,
+            # or continues in the background on timeout.
+            if self.stdin and not hasattr(self, "_stdin_thread"):
+                self._stdin_thread = \
+                        threading.Thread(target=self._writerthread,
+                                         args=(input,))
+                self._stdin_thread.daemon = True
+                self._stdin_thread.start()
+
+            # Wait for the writer thread, or time out.  If we time out, the
+            # thread remains writing and the fd left open in case the user
+            # calls communicate again.
+            if hasattr(self, "_stdin_thread"):
+                self._stdin_thread.join(self._remaining_time(endtime))
+                if self._stdin_thread.is_alive():
+                    raise TimeoutExpired(self.args, orig_timeout)
+
+            # Wait for the reader threads, or time out.  If we time out, the
+            # threads remain reading and the fds left open in case the user
+            # calls communicate again.
+            if self.stdout is not None:
+                self.stdout_thread.join(self._remaining_time(endtime))
+                if self.stdout_thread.is_alive():
+                    raise TimeoutExpired(self.args, orig_timeout)
+            if self.stderr is not None:
+                self.stderr_thread.join(self._remaining_time(endtime))
+                if self.stderr_thread.is_alive():
+                    raise TimeoutExpired(self.args, orig_timeout)
+
+            # Collect the output from and close both pipes, now that we know
+            # both have been read successfully.
+            stdout = None
+            stderr = None
             if self.stdout:
-                stdout = []
-                stdout_thread = threading.Thread(target=self._readerthread,
-                                                 args=(self.stdout, stdout))
-                stdout_thread.setDaemon(True)
-                stdout_thread.start()
+                stdout = self._stdout_buff
+                self.stdout.close()
             if self.stderr:
-                stderr = []
-                stderr_thread = threading.Thread(target=self._readerthread,
-                                                 args=(self.stderr, stderr))
-                stderr_thread.setDaemon(True)
-                stderr_thread.start()
+                stderr = self._stderr_buff
+                self.stderr.close()
 
-            if self.stdin:
-                if input is not None:
-                    try:
-                        self.stdin.write(input)
-                    except IOError as e:
-                        if e.errno == errno.EPIPE:
-                            # communicate() should ignore broken pipe error
-                            pass
-                        elif e.errno == errno.EINVAL:
-                            # bpo-19612, bpo-30418: On Windows, stdin.write()
-                            # fails with EINVAL if the child process exited or
-                            # if the child process is still running but closed
-                            # the pipe.
-                            pass
-                        else:
-                            raise
-                self.stdin.close()
-
-            if self.stdout:
-                stdout_thread.join()
-            if self.stderr:
-                stderr_thread.join()
+            # Re-raise an exception from a reader thread.  Remove all
+            # exceptions from the buffers to break reference cycles.
+            errors = [buff.pop() for buff in (stdout, stderr)
+                      if buff and isinstance(buff[-1], BaseException)]
+            if errors:
+                try:
+                    raise errors[0]
+                finally:
+                    errors = None
 
             # All data exchanged.  Translate lists into strings.
-            if stdout is not None:
-                stdout = stdout[0]
-            if stderr is not None:
-                stderr = stderr[0]
+            # Keep the output in the buffers, since communicate() can still
+            # time out in wait() and be called again.
+            stdout = stdout[0] if stdout else None
+            stderr = stderr[0] if stderr else None
 
             # Translate newlines, if requested.  We cannot let the file
             # object do the translation: It is based on stdio, which is
@@ -756,7 +937,6 @@ class Popen(object):
                 if stderr:
                     stderr = self._translate_newlines(stderr)
 
-            self.wait()
             return (stdout, stderr)
 
         def send_signal(self, sig):
@@ -886,16 +1066,7 @@ class Popen(object):
         # Used as a bandaid workaround for https://bugs.python.org/issue27448
         # to prevent multiple simultaneous subprocess launches from interfering
         # with one another and leaving gc disabled.
-        if threading:
-            _disabling_gc_lock = threading.Lock()
-        else:
-            class _noop_context_manager(object):
-                # A dummy context manager that does nothing for the rare
-                # user of a --without-threads build.
-                def __enter__(self): pass
-                def __exit__(self, *args): pass
-
-            _disabling_gc_lock = _noop_context_manager()
+        _disabling_gc_lock = threading.Lock()
 
 
         def _execute_child(self, args, executable, preexec_fn, close_fds,
@@ -1075,7 +1246,13 @@ class Popen(object):
 
             """
             if self.returncode is None:
+                if not self._waitpid_lock.acquire(False):
+                    # Something else is busy calling waitpid.  Don't allow two
+                    # at once.  We know nothing yet.
+                    return None
                 try:
+                    if self.returncode is not None:
+                        return self.returncode  # Another thread waited.
                     pid, sts = _waitpid(self.pid, _WNOHANG)
                     if pid == self.pid:
                         self._handle_exitstatus(sts)
@@ -1089,42 +1266,88 @@ class Popen(object):
                         # can't get the status.
                         # http://bugs.python.org/issue15756
                         self.returncode = 0
+                finally:
+                    self._waitpid_lock.release()
             return self.returncode
 
 
-        def wait(self):
+        def _try_wait(self, wait_flags):
+            """All callers to this function MUST hold self._waitpid_lock."""
+            try:
+                (pid, sts) = _eintr_retry_call(os.waitpid, self.pid, wait_flags)
+            except OSError as e:
+                if e.errno != errno.ECHILD:
+                    raise
+                # This happens if SIGCLD is set to be ignored or waiting
+                # for child processes has otherwise been disabled for our
+                # process.  This child is dead, we can't get the status.
+                pid = self.pid
+                sts = 0
+            return (pid, sts)
+
+
+        def wait(self, timeout=None):
             """Wait for child process to terminate.  Returns returncode
             attribute."""
-            while self.returncode is None:
-                try:
-                    pid, sts = _eintr_retry_call(os.waitpid, self.pid, 0)
-                except OSError as e:
-                    if e.errno != errno.ECHILD:
-                        raise
-                    # This happens if SIGCLD is set to be ignored or waiting
-                    # for child processes has otherwise been disabled for our
-                    # process.  This child is dead, we can't get the status.
-                    pid = self.pid
-                    sts = 0
-                # Check the pid and loop as waitpid has been known to return
-                # 0 even without WNOHANG in odd situations.  issue14396.
-                if pid == self.pid:
-                    self._handle_exitstatus(sts)
+            if self.returncode is not None:
+                return self.returncode
+
+            if timeout is not None:
+                endtime = _time() + timeout
+                # Enter a busy loop if we have a timeout.  This busy loop was
+                # cribbed from Lib/threading.py in Thread.wait() at r71065.
+                delay = 0.0005 # 500 us -> initial delay of 1 ms
+                while True:
+                    if self._waitpid_lock.acquire(False):
+                        try:
+                            if self.returncode is not None:
+                                break  # Another thread waited.
+                            (pid, sts) = self._try_wait(os.WNOHANG)
+                            assert pid == self.pid or pid == 0
+                            if pid == self.pid:
+                                self._handle_exitstatus(sts)
+                                break
+                        finally:
+                            self._waitpid_lock.release()
+                    remaining = self._remaining_time(endtime)
+                    if remaining <= 0:
+                        raise TimeoutExpired(self.args, timeout)
+                    delay = min(delay * 2, remaining, .05)
+                    time.sleep(delay)
+            else:
+                while self.returncode is None:
+                    with self._waitpid_lock:
+                        if self.returncode is not None:
+                            break  # Another thread waited.
+                        (pid, sts) = self._try_wait(0)
+                        # Check the pid and loop as waitpid has been known to
+                        # return 0 even without WNOHANG in odd situations.
+                        # issue14396.
+                        if pid == self.pid:
+                            self._handle_exitstatus(sts)
             return self.returncode
 
 
-        def _communicate(self, input):
-            if self.stdin:
+        def _communicate(self, input, endtime=None, orig_timeout=None):
+            if self.stdin and not self._communication_started:
                 # Flush stdio buffer.  This might block, if the user has
                 # been writing to .stdin in an uncontrolled fashion.
                 self.stdin.flush()
                 if not input:
                     self.stdin.close()
 
+            # Save the input here so that if we time out while communicating,
+            # we can continue sending input if we retry.
+            if self.stdin and self._input is None:
+                self._input_offset = 0
+                self._input = input
+
             if _has_poll:
-                stdout, stderr = self._communicate_with_poll(input)
+                stdout, stderr = self._communicate_with_poll(input, endtime,
+                                                             orig_timeout)
             else:
-                stdout, stderr = self._communicate_with_select(input)
+                stdout, stderr = self._communicate_with_select(input, endtime,
+                                                               orig_timeout)
 
             # All data exchanged.  Translate lists into strings.
             if stdout is not None:
@@ -1142,15 +1365,24 @@ class Popen(object):
                 if stderr:
                     stderr = self._translate_newlines(stderr)
 
-            self.wait()
             return (stdout, stderr)
 
 
-        def _communicate_with_poll(self, input):
+        def _communicate_with_poll(self, input, endtime, orig_timeout):
             stdout = None # Return
             stderr = None # Return
+
+            # Only create this mapping if we haven't already.
+            if not self._communication_started:
+                self._fd2output = {}
+                if self.stdout:
+                    self._stdout_buff = []
+                    self._fd2output[self.stdout.fileno()] = self._stdout_buff
+                if self.stderr:
+                    self._stderr_buff = []
+                    self._fd2output[self.stderr.fileno()] = self._stderr_buff
             fd2file = {}
-            fd2output = {}
+            fd2output = self._fd2output
 
             poller = select.poll()
             def register_and_append(file_obj, eventmask):
@@ -1162,38 +1394,49 @@ class Popen(object):
                 fd2file[fd].close()
                 fd2file.pop(fd)
 
-            if self.stdin and input:
+            if self.stdin and not self.stdin.closed and self._input:
                 register_and_append(self.stdin, select.POLLOUT)
 
             select_POLLIN_POLLPRI = select.POLLIN | select.POLLPRI
             if self.stdout:
-                register_and_append(self.stdout, select_POLLIN_POLLPRI)
-                fd2output[self.stdout.fileno()] = stdout = []
+                if not self.stdout.closed:
+                    register_and_append(self.stdout, select_POLLIN_POLLPRI)
+                stdout = self._stdout_buff
             if self.stderr:
-                register_and_append(self.stderr, select_POLLIN_POLLPRI)
-                fd2output[self.stderr.fileno()] = stderr = []
+                if not self.stderr.closed:
+                    register_and_append(self.stderr, select_POLLIN_POLLPRI)
+                stderr = self._stderr_buff
 
-            input_offset = 0
             while fd2file:
+                timeout = self._remaining_time(endtime)
+                if timeout is not None:
+                    if timeout < 0:
+                        self._check_timeout(endtime, orig_timeout,
+                                            stdout, stderr,
+                                            skip_check_and_raise=True)
+                    # poll() takes milliseconds
+                    timeout = int(min(timeout, _MAX_TIMEOUT) * 1000) + 1
                 try:
-                    ready = poller.poll()
+                    ready = poller.poll(timeout)
                 except select.error, e:
                     if e.args[0] == errno.EINTR:
                         continue
                     raise
+                self._check_timeout(endtime, orig_timeout, stdout, stderr)
 
                 for fd, mode in ready:
                     if mode & select.POLLOUT:
-                        chunk = input[input_offset : input_offset + _PIPE_BUF]
+                        chunk = self._input[self._input_offset :
+                                            self._input_offset + _PIPE_BUF]
                         try:
-                            input_offset += os.write(fd, chunk)
+                            self._input_offset += os.write(fd, chunk)
                         except OSError as e:
                             if e.errno == errno.EPIPE:
                                 close_unregister_and_remove(fd)
                             else:
                                 raise
                         else:
-                            if input_offset >= len(input):
+                            if self._input_offset >= len(self._input):
                                 close_unregister_and_remove(fd)
                     elif mode & select_POLLIN_POLLPRI:
                         data = os.read(fd, 4096)
@@ -1207,32 +1450,56 @@ class Popen(object):
             return (stdout, stderr)
 
 
-        def _communicate_with_select(self, input):
-            read_set = []
-            write_set = []
+        def _communicate_with_select(self, input, endtime, orig_timeout):
+            if not self._communication_started:
+                self._read_set = []
+                self._write_set = []
+                if self.stdin and input:
+                    self._write_set.append(self.stdin)
+                if self.stdout:
+                    self._read_set.append(self.stdout)
+                    self._stdout_buff = []
+                if self.stderr:
+                    self._read_set.append(self.stderr)
+                    self._stderr_buff = []
+            read_set = self._read_set
+            write_set = self._write_set
+
             stdout = None # Return
             stderr = None # Return
-
-            if self.stdin and input:
-                write_set.append(self.stdin)
             if self.stdout:
-                read_set.append(self.stdout)
-                stdout = []
+                stdout = self._stdout_buff
             if self.stderr:
-                read_set.append(self.stderr)
-                stderr = []
+                stderr = self._stderr_buff
 
-            input_offset = 0
             while read_set or write_set:
+                timeout = self._remaining_time(endtime)
+                if timeout is not None:
+                    if timeout < 0:
+                        self._check_timeout(endtime, orig_timeout,
+                                            stdout, stderr,
+                                            skip_check_and_raise=True)
+                    timeout = min(timeout, _MAX_TIMEOUT)
                 try:
-                    rlist, wlist, xlist = select.select(read_set, write_set, [])
+                    rlist, wlist, xlist = \
+                        select.select(read_set, write_set, [], timeout)
                 except select.error, e:
                     if e.args[0] == errno.EINTR:
                         continue
                     raise
 
+                # According to the docs, returning three empty lists indicates
+                # that the timeout expired.
+                if not (rlist or wlist or xlist):
+                    self._check_timeout(endtime, orig_timeout,
+                                        stdout, stderr,
+                                        skip_check_and_raise=True)
+                # We also check what time it is ourselves for good measure.
+                self._check_timeout(endtime, orig_timeout, stdout, stderr)
+
                 if self.stdin in wlist:
-                    chunk = input[input_offset : input_offset + _PIPE_BUF]
+                    chunk = self._input[self._input_offset :
+                                        self._input_offset + _PIPE_BUF]
                     try:
                         bytes_written = os.write(self.stdin.fileno(), chunk)
                     except OSError as e:
@@ -1242,8 +1509,8 @@ class Popen(object):
                         else:
                             raise
                     else:
-                        input_offset += bytes_written
-                        if input_offset >= len(input):
+                        self._input_offset += bytes_written
+                        if self._input_offset >= len(self._input):
                             self.stdin.close()
                             write_set.remove(self.stdin)
 

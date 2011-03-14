@@ -89,6 +89,54 @@ class ProcessTestCase(BaseTestCase):
                               "import sys; sys.exit(47)"])
         self.assertEqual(rc, 47)
 
+    def test_call_timeout(self):
+        # call() function with timeout argument; we want to test that the child
+        # process gets killed when the timeout expires.  If the child isn't
+        # killed, this call will deadlock since subprocess.call waits for the
+        # child.
+        self.assertRaises(subprocess.TimeoutExpired, subprocess.call,
+                          [sys.executable, "-c", "while True: pass"],
+                          timeout=0.1)
+
+    def test_timeout_exception(self):
+        for timeout in (-1, 0):
+            try:
+                subprocess.call([sys.executable, '-c',
+                                 'import time;time.sleep(9)'],
+                                timeout=timeout)
+            except subprocess.TimeoutExpired as e:
+                self.assertIn("%s seconds" % timeout, str(e))
+            else:
+                self.fail("Expected TimeoutExpired exception not raised")
+
+    def test_exception_classes(self):
+        self.assertTrue(issubclass(subprocess.SubprocessError, Exception))
+        self.assertTrue(issubclass(subprocess.CalledProcessError,
+                                   subprocess.SubprocessError))
+        self.assertTrue(issubclass(subprocess.TimeoutExpired,
+                                   subprocess.SubprocessError))
+        # The message of Python 2.7 stays.
+        self.assertEqual(str(subprocess.CalledProcessError(1, 'cmd')),
+                         "Command 'cmd' returned non-zero exit status 1")
+        e = subprocess.TimeoutExpired('cmd', 2, output='out', stderr='err')
+        self.assertEqual(str(e), "Command 'cmd' timed out after 2 seconds")
+        self.assertEqual((e.output, e.stdout, e.stderr), ('out', 'out', 'err'))
+        e.stdout = 'new'
+        self.assertEqual(e.output, 'new')
+
+    def test_timeout_expired_unpickling(self):
+        """https://github.com/google/python-subprocess32/issues/57"""
+        import pickle
+        t = subprocess.TimeoutExpired(['command', 'arg1'], 5,
+                                      output='stdout!', stderr='err')
+        t_pickled = pickle.dumps(t)
+        t2 = pickle.loads(t_pickled)
+        self.assertEqual(t.cmd, t2.cmd)
+        self.assertEqual(t.timeout, t2.timeout)
+        self.assertEqual(t.output, t2.output)
+        self.assertEqual(t.stderr, t2.stderr)
+        self.assertEqual(t.args, (['command', 'arg1'], 5))
+
     def test_check_call_zero(self):
         # check_call() function with zero return code
         rc = subprocess.check_call([sys.executable, "-c",
@@ -121,6 +169,21 @@ class ProcessTestCase(BaseTestCase):
                 [sys.executable, "-c", "import sys; sys.stderr.write('BDFL')"],
                 stderr=subprocess.STDOUT)
         self.assertIn('BDFL', output)
+
+    def test_check_output_timeout(self):
+        # check_output() function with timeout arg
+        with self.assertRaises(subprocess.TimeoutExpired) as c:
+            output = subprocess.check_output(
+                    [sys.executable, "-c",
+                     "import sys, time\n"
+                     "sys.stdout.write('BDFL')\n"
+                     "sys.stdout.flush()\n"
+                     "time.sleep(3600)"],
+                    # Some heavily loaded buildbots (sparc Debian 3.x) require
+                    # this much time to start and print.
+                    timeout=3)
+            self.fail("Expected TimeoutExpired.")
+        self.assertEqual(c.exception.output, 'BDFL')
 
     def test_check_output_stdout_arg(self):
         # check_output() function stderr redirected to stdout
@@ -464,6 +527,149 @@ class ProcessTestCase(BaseTestCase):
         self.assertEqual(stdout, None)
         self.assertStderrEqual(stderr, "pineapple")
 
+    def test_communicate_timeout(self):
+        p = subprocess.Popen([sys.executable, "-c",
+                              'import sys,os,time;'
+                              'sys.stderr.write("pineapple\\n");'
+                              'time.sleep(1);'
+                              'sys.stderr.write("pear\\n");'
+                              'sys.stdout.write(sys.stdin.read())'],
+                             universal_newlines=True,
+                             stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE)
+        self.assertRaises(subprocess.TimeoutExpired, p.communicate, "banana",
+                          timeout=0.3)
+        # Make sure we can keep waiting for it, and that we get the whole output
+        # after it completes.
+        (stdout, stderr) = p.communicate()
+        self.assertEqual(stdout, "banana")
+        self.assertStderrEqual(stderr, "pineapple\npear\n")
+
+    def test_communicate_timeout_large_output(self):
+        # Test an expiring timeout while the child is outputting lots of data.
+        p = subprocess.Popen([sys.executable, "-c",
+                              'import sys,os,time;'
+                              'sys.stdout.write("a" * (64 * 1024));'
+                              'time.sleep(0.2);'
+                              'sys.stdout.write("a" * (64 * 1024));'
+                              'time.sleep(0.2);'
+                              'sys.stdout.write("a" * (64 * 1024));'
+                              'time.sleep(0.2);'
+                              'sys.stdout.write("a" * (64 * 1024));'],
+                             stdout=subprocess.PIPE)
+        self.assertRaises(subprocess.TimeoutExpired, p.communicate, timeout=0.4)
+        (stdout, _) = p.communicate()
+        self.assertEqual(len(stdout), 4 * 64 * 1024)
+
+    def test_communicate_timeout_resume_partial_write(self):
+        # Resume writing input after a partial-write TimeoutExpired.  1 MiB
+        # easily exceeds typical pipe buffers (~64 KiB) so writing blocks once
+        # the buffer fills before the child starts reading.
+        input_data = ''.join(map(chr, range(256))) * 4096
+        p = subprocess.Popen(
+            [sys.executable, "-c",
+             "import sys, time\n"
+             "if sys.platform == 'win32':\n"
+             "    import msvcrt, os\n"
+             "    msvcrt.setmode(0, os.O_BINARY)\n"
+             "    msvcrt.setmode(1, os.O_BINARY)\n"
+             "time.sleep(0.5)\n"
+             "sys.stdout.write(sys.stdin.read())"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE)
+        try:
+            with self.assertRaises(subprocess.TimeoutExpired):
+                p.communicate(input_data, timeout=0.05)
+            # Resume: no new input, generous timeout to avoid CI flakes.
+            stdout, stderr = p.communicate(timeout=60)
+            self.assertEqual(len(stdout), len(input_data))
+            self.assertEqual(stdout, input_data)
+        finally:
+            if p.returncode is None:
+                p.kill()
+                p.wait()
+
+    def test_post_timeout_communicate_sends_input(self):
+        # GH-141473: the stdin pipe must close after a timeout.
+        p = subprocess.Popen(
+            [sys.executable, "-uc",
+             "import sys\n"
+             "while True:\n"
+             "    c = sys.stdin.read(512)\n"
+             "    if not c:\n"
+             "        break\n"
+             "    sys.stdout.write(c)\n"
+             "print"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE)
+        data = "spam" + "#" * 4096 + "beans"
+        try:
+            p.communicate(input=data, timeout=0)
+        except subprocess.TimeoutExpired:
+            pass
+        # Without the fix, this would hang as the stdin pipe to the child
+        # had not been closed.
+        try:
+            stdout, stderr = p.communicate(timeout=15)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.wait()
+            self.fail("communicate() hung waiting on child process that "
+                      "should have seen its stdin pipe close and exit")
+        self.assertEqual(p.returncode, 0,
+                         msg="STDERR:\n%s\nSTDOUT:\n%s" % (stderr, stdout))
+        self.assertTrue(stdout.startswith("spam"))
+        self.assertIn("beans", stdout)
+
+    def test_communicate_wait_timeout_keeps_output(self):
+        # gh-158006: the output must not be lost if communicate() times out
+        # in wait() after reading the output and is called again.
+        code = ("import sys; sys.stdout.write('out'); "
+                "sys.stderr.write('err')")
+        p = subprocess.Popen([sys.executable, '-c', code],
+                             stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE)
+        def wait(timeout=None):
+            raise subprocess.TimeoutExpired(p.args, timeout)
+        # Python 2: an attribute instead of swap_attr(), which would leave
+        # the bound method on p, a cycle with __del__ that gc cannot free
+        p.wait = wait
+        try:
+            with self.assertRaises(subprocess.TimeoutExpired):
+                p.communicate(timeout=60)
+        finally:
+            del p.wait
+        self.assertEqual(p.communicate(), ('out', 'err'))
+
+    def test_communicate_subclass_27(self):
+        # Subclasses that override wait() and _communicate() with the
+        # arguments of Python 2.7 keep working without a timeout.
+        class Popen27(subprocess.Popen):
+            def wait(self):
+                return subprocess.Popen.wait(self)
+            def _communicate(self, input):
+                return subprocess.Popen._communicate(self, input)
+        p = Popen27([sys.executable, '-c',
+                     'import sys; sys.stdout.write(sys.stdin.read())'],
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE)
+        self.assertEqual(p.communicate('pear'), ('pear', ''))
+        self.assertEqual(p.returncode, 0)
+
+    def test_communicate_input_after_start(self):
+        p = subprocess.Popen([sys.executable, "-c",
+                              "import time; time.sleep(1)"],
+                             stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE)
+        self.addCleanup(p.wait)
+        self.assertRaises(subprocess.TimeoutExpired, p.communicate,
+                          timeout=0.01)
+        self.assertRaises(ValueError, p.communicate, "x")
+        p.communicate()
+
     def test_communicate(self):
         p = subprocess.Popen([sys.executable, "-c",
                           'import sys,os;'
@@ -690,6 +896,26 @@ class ProcessTestCase(BaseTestCase):
         self.assertEqual(p.wait(), 0)
         # Subsequent invocations should just return the returncode
         self.assertEqual(p.wait(), 0)
+
+    def test_wait_timeout(self):
+        p = subprocess.Popen([sys.executable,
+                              "-c", "import time; time.sleep(0.3)"])
+        with self.assertRaises(subprocess.TimeoutExpired) as c:
+            p.wait(timeout=0)
+        with self.assertRaises(subprocess.TimeoutExpired) as c:
+            p.wait(timeout=0.0001)
+        self.assertIn("0.0001", str(c.exception))  # For coverage of __str__.
+        self.assertEqual(p.wait(timeout=60), 0)
+
+    def test_wait_huge_timeout(self):
+        # gh-154836: very large timeout values must not overflow.
+        for timeout in (10**10, sys.maxsize, float('inf')):
+            p = subprocess.Popen([sys.executable, "-c", "pass"])
+            self.assertEqual(p.wait(timeout=timeout), 0)
+            p = subprocess.Popen([sys.executable, "-c", "print 'x'"],
+                                 stdout=subprocess.PIPE,
+                                 stderr=subprocess.PIPE)
+            self.assertEqual(p.communicate(timeout=timeout)[0].strip(), 'x')
 
 
     def test_invalid_bufsize(self):

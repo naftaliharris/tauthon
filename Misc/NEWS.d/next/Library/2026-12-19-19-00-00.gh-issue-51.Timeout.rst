@@ -1,0 +1,9 @@
+Add the *timeout* parameter of :func:`subprocess.call`,
+:func:`~subprocess.check_call`, :func:`~subprocess.check_output`,
+:meth:`Popen.wait() <subprocess.Popen.wait>` and
+:meth:`Popen.communicate() <subprocess.Popen.communicate>`, the
+:exc:`~subprocess.TimeoutExpired` and :exc:`~subprocess.SubprocessError`
+exceptions and the :attr:`Popen.args <subprocess.Popen.args>` attribute, from
+Python 3.3. :meth:`Popen.wait() <subprocess.Popen.wait>` and
+:meth:`Popen.poll() <subprocess.Popen.poll>` are now safe to call from several
+threads at once.
