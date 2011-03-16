@@ -191,6 +191,15 @@ meet your needs, use the underlying :class:`Popen` interface.
    output.
 
 
+.. data:: DEVNULL
+
+   Special value that can be used as the *stdin*, *stdout* or *stderr* argument
+   to :class:`Popen` and indicates that the special file :data:`os.devnull`
+   will be used.
+
+   .. versionadded:: 2.8
+
+
 .. exception:: SubprocessError
 
     Base class for all other exceptions from this module.

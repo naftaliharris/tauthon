@@ -28,6 +28,7 @@ Constants
 ---------
 PIPE:    Special value that indicates a pipe should be created
 STDOUT:  Special value that indicates that stderr should go to stdout
+DEVNULL: Special value that indicates that os.devnull should be used
 """
 
 import sys
@@ -188,7 +189,7 @@ else:
 
 __all__ = ["Popen", "PIPE", "STDOUT", "call", "check_call",
            "check_output", "CalledProcessError", "SubprocessError",
-           "TimeoutExpired"]
+           "TimeoutExpired", "DEVNULL"]
 
 if mswindows:
     from _subprocess import (CREATE_NEW_CONSOLE, CREATE_NEW_PROCESS_GROUP,
@@ -220,6 +221,7 @@ def _cleanup():
 
 PIPE = -1
 STDOUT = -2
+DEVNULL = -3
 
 # Longest single wait in seconds, which fits in the C int of milliseconds
 # that poll() and WaitForSingleObject() take.  On POSIX, longer timeouts wait
@@ -551,6 +553,10 @@ class Popen(object):
                     pass
 
             raise exc_type, exc_value, exc_trace
+        finally:
+            # The child has its own copy of os.devnull
+            if hasattr(self, '_devnull'):
+                os.close(self._devnull)
 
         if mswindows:
             if p2cwrite is not None:
@@ -572,6 +578,12 @@ class Popen(object):
                 self.stderr = os.fdopen(errread, 'rU', bufsize)
             else:
                 self.stderr = os.fdopen(errread, 'rb', bufsize)
+
+
+    def _get_devnull(self):
+        if not hasattr(self, '_devnull'):
+            self._devnull = os.open(os.devnull, os.O_RDWR)
+        return self._devnull
 
 
     def _translate_newlines(self, data):
@@ -722,6 +734,8 @@ class Popen(object):
                     p2cread, _ = _subprocess.CreatePipe(None, 0)
             elif stdin == PIPE:
                 p2cread, p2cwrite = _subprocess.CreatePipe(None, 0)
+            elif stdin == DEVNULL:
+                p2cread = msvcrt.get_osfhandle(self._get_devnull())
             elif isinstance(stdin, (int, long)):
                 p2cread = msvcrt.get_osfhandle(stdin)
             else:
@@ -739,6 +753,8 @@ class Popen(object):
                     _, c2pwrite = _subprocess.CreatePipe(None, 0)
             elif stdout == PIPE:
                 c2pread, c2pwrite = _subprocess.CreatePipe(None, 0)
+            elif stdout == DEVNULL:
+                c2pwrite = msvcrt.get_osfhandle(self._get_devnull())
             elif isinstance(stdout, (int, long)):
                 c2pwrite = msvcrt.get_osfhandle(stdout)
             else:
@@ -756,6 +772,8 @@ class Popen(object):
                     _, errwrite = _subprocess.CreatePipe(None, 0)
             elif stderr == PIPE:
                 errread, errwrite = _subprocess.CreatePipe(None, 0)
+            elif stderr == DEVNULL:
+                errwrite = msvcrt.get_osfhandle(self._get_devnull())
             elif stderr == STDOUT:
                 errwrite = c2pwrite
             elif isinstance(stderr, (int, long)):
@@ -1067,6 +1085,8 @@ class Popen(object):
             elif stdin == PIPE:
                 p2cread, p2cwrite = self.pipe_cloexec()
                 to_close.update((p2cread, p2cwrite))
+            elif stdin == DEVNULL:
+                p2cread = self._get_devnull()
             elif isinstance(stdin, (int, long)):
                 p2cread = stdin
             else:
@@ -1078,6 +1098,8 @@ class Popen(object):
             elif stdout == PIPE:
                 c2pread, c2pwrite = self.pipe_cloexec()
                 to_close.update((c2pread, c2pwrite))
+            elif stdout == DEVNULL:
+                c2pwrite = self._get_devnull()
             elif isinstance(stdout, (int, long)):
                 c2pwrite = stdout
             else:
@@ -1089,6 +1111,8 @@ class Popen(object):
             elif stderr == PIPE:
                 errread, errwrite = self.pipe_cloexec()
                 to_close.update((errread, errwrite))
+            elif stderr == DEVNULL:
+                errwrite = self._get_devnull()
             elif stderr == STDOUT:
                 if c2pwrite is not None:
                     errwrite = c2pwrite
