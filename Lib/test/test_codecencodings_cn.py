@@ -14,8 +14,8 @@ class Test_GB2312(multibytecodec_support.TestBase, unittest.TestCase):
         # invalid bytes
         ("abc\x81\x81\xc1\xc4", "strict",  None),
         ("abc\xc8", "strict",  None),
-        ("abc\x81\x81\xc1\xc4", "replace", u"abc\ufffd\u804a"),
-        ("abc\x81\x81\xc1\xc4\xc8", "replace", u"abc\ufffd\u804a\ufffd"),
+        ("abc\x81\x81\xc1\xc4", "replace", u"abc\ufffd\ufffd\u804a"),
+        ("abc\x81\x81\xc1\xc4\xc8", "replace", u"abc\ufffd\ufffd\u804a\ufffd"),
         ("abc\x81\x81\xc1\xc4", "ignore",  u"abc\u804a"),
         ("\xc1\x64", "strict", None),
     )
@@ -27,8 +27,8 @@ class Test_GBK(multibytecodec_support.TestBase, unittest.TestCase):
         # invalid bytes
         ("abc\x80\x80\xc1\xc4", "strict",  None),
         ("abc\xc8", "strict",  None),
-        ("abc\x80\x80\xc1\xc4", "replace", u"abc\ufffd\u804a"),
-        ("abc\x80\x80\xc1\xc4\xc8", "replace", u"abc\ufffd\u804a\ufffd"),
+        ("abc\x80\x80\xc1\xc4", "replace", u"abc\ufffd\ufffd\u804a"),
+        ("abc\x80\x80\xc1\xc4\xc8", "replace", u"abc\ufffd\ufffd\u804a\ufffd"),
         ("abc\x80\x80\xc1\xc4", "ignore",  u"abc\u804a"),
         ("\x83\x34\x83\x31", "strict", None),
         (u"\u30fb", "strict", None),
@@ -41,11 +41,14 @@ class Test_GB18030(multibytecodec_support.TestBase, unittest.TestCase):
         # invalid bytes
         ("abc\x80\x80\xc1\xc4", "strict",  None),
         ("abc\xc8", "strict",  None),
-        ("abc\x80\x80\xc1\xc4", "replace", u"abc\ufffd\u804a"),
-        ("abc\x80\x80\xc1\xc4\xc8", "replace", u"abc\ufffd\u804a\ufffd"),
+        ("abc\x80\x80\xc1\xc4", "replace", u"abc\ufffd\ufffd\u804a"),
+        ("abc\x80\x80\xc1\xc4\xc8", "replace", u"abc\ufffd\ufffd\u804a\ufffd"),
         ("abc\x80\x80\xc1\xc4", "ignore",  u"abc\u804a"),
-        ("abc\x84\x39\x84\x39\xc1\xc4", "replace", u"abc\ufffd\u804a"),
+        ("abc\x84\x39\x84\x39\xc1\xc4", "replace", u"abc\ufffd9\ufffd9\u804a"),
         (u"\u30fb", "strict", "\x819\xa79"),
+        ("abc\x84\x32\x80\x80def", "replace", u'abc\ufffd2\ufffd\ufffddef'),
+        ("abc\x81\x30\x81\x30def", "strict", u'abc\x80def'),
+        ("abc\x86\x30\x81\x30def", "replace", u'abc\ufffd0\ufffd0def'),
         # issue29990
         ("\xff\x30\x81\x30", "strict", None),
         ("\x81\x30\xff\x30", "strict", None),
@@ -79,9 +82,11 @@ class Test_HZ(multibytecodec_support.TestBase, unittest.TestCase):
          u'\u5df1\u6240\u4e0d\u6b32\uff0c\u52ff\u65bd\u65bc\u4eba\u3002'
          u'Bye.\n'),
         # invalid bytes
-        (b'ab~cd', 'replace', u'ab\uFFFDd'),
+        (b'ab~cd', 'replace', u'ab\uFFFDcd'),
         (b'ab\xffcd', 'replace', u'ab\uFFFDcd'),
         (b'ab~{\x81\x81\x41\x44~}cd', 'replace', u'ab\uFFFD\uFFFD\u804Acd'),
+        (b'ab~{\x41\x44~}cd', 'replace', u'ab\u804Acd'),
+        (b"ab~{\x79\x79\x41\x44~}cd", "replace", u"ab\ufffd\ufffd\u804acd"),
         # issue 30003
         (u'ab~cd', 'strict',  b'ab~~cd'), # escape ~
         (b'~{Dc~~:C~}', 'strict', None),  # ~~ only in ASCII mode
