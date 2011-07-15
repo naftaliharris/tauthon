@@ -1,0 +1,3 @@
+Silence spurious "broken pipe" tracebacks when shutting down a
+concurrent.futures.ProcessPoolExecutor: multiprocessing.Queue now honours
+the ``_ignore_epipe`` attribute that concurrent.futures sets.
