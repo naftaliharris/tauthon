@@ -1,0 +1,3 @@
+:class:`io.TextIOWrapper` works with raw streams without a ``read1()``
+method and takes the *write_through* argument, from Python 3.3, with the
+:attr:`~io.TextIOWrapper.write_through` attribute of Python 3.7.

@@ -769,7 +769,8 @@ Text I/O
       number of characters written.
 
 
-.. class:: TextIOWrapper(buffer, encoding=None, errors=None, newline=None, line_buffering=False)
+.. class:: TextIOWrapper(buffer, encoding=None, errors=None, newline=None, \
+                         line_buffering=False, write_through=False)
 
    A buffered text stream over a :class:`BufferedIOBase` binary stream.
    It inherits :class:`TextIOBase`.
@@ -811,12 +812,28 @@ Text I/O
    If *line_buffering* is ``True``, :meth:`flush` is implied when a call to
    write contains a newline character or a carriage return.
 
-   :class:`TextIOWrapper` provides one attribute in addition to those of
+   If *write_through* is ``True``, calls to :meth:`write` are guaranteed
+   not to be buffered: any data written on the :class:`TextIOWrapper`
+   object is immediately handled to its underlying binary *buffer*.
+
+   *buffer* may also be a raw stream without a ``read1()`` method.
+
+   .. versionchanged:: 2.8
+      The *write_through* argument has been added, and raw streams work.
+
+   :class:`TextIOWrapper` provides these attributes in addition to those of
    :class:`TextIOBase` and its parents:
 
    .. attribute:: line_buffering
 
       Whether line buffering is enabled.
+
+   .. attribute:: write_through
+
+      Whether writes are passed immediately to the underlying binary
+      buffer.
+
+      .. versionadded:: 2.8
 
 
 .. class:: StringIO(initial_value=u'', newline=u'\\n')
