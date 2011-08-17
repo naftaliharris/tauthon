@@ -5073,6 +5073,22 @@ order (MRO) for bases """
         for o in gc.get_objects():
             self.assertIsNot(type(o), X)
 
+    def test_set_doc(self):
+        class X(object):
+            "elephant"
+        X.__doc__ = "banana"
+        self.assertEqual(X.__doc__, "banana")
+        # What failed in Python 2 still fails with its AttributeError.
+        with self.assertRaises(AttributeError):
+            type(list).__dict__["__doc__"].__set__(list, "blah")
+        with self.assertRaises(AttributeError):
+            type(X).__dict__["__doc__"].__delete__(X)
+        with self.assertRaises(AttributeError):
+            del X.__doc__
+        with self.assertRaises(TypeError):
+            list.__doc__ = "blah"
+        self.assertEqual(X.__doc__, "banana")
+
 
 class DictProxyTests(unittest.TestCase):
     def setUp(self):

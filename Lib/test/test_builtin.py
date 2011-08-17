@@ -1771,8 +1771,9 @@ class TestType(unittest.TestCase):
 
         A = type('A', (), {})
         self.assertEqual(A.__doc__, None)
-        with self.assertRaises(AttributeError):
-            A.__doc__ = 'x'
+        for doc in tests:
+            A.__doc__ = doc
+            self.assertEqual(A.__doc__, doc)
 
     def test_bad_args(self):
         with self.assertRaises(TypeError):
