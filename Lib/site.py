@@ -74,7 +74,6 @@ ImportError exception, it is silently ignored.
 import sys
 import os
 import __builtin__
-import traceback
 import warnings
 
 # Prefixes for site-packages; add additional prefixes like /usr/local here
@@ -173,6 +172,7 @@ def addpackage(sitedir, name, known_paths):
             except Exception as err:
                 print >>sys.stderr, "Error processing line {:d} of {}:\n".format(
                     n+1, fullname)
+                import traceback
                 for record in traceback.format_exception(*sys.exc_info()):
                     for line in record.splitlines():
                         print >>sys.stderr, '  '+line

@@ -1,0 +1,3 @@
+site imports traceback only when it reports an error in a ``.pth`` file.
+A ``traceback.py`` next to a script now shadows the standard module for
+code that imports it later, as in Python 3.
