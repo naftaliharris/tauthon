@@ -1,0 +1,5 @@
+Added the :mod:`venv` module and support for ``pyvenv.cfg`` in the
+interpreter (:pep:`405`): ``tauthon -m venv DIR`` creates a virtual
+environment with its own site-packages and pip.  :data:`sys.base_prefix` and
+:data:`sys.base_exec_prefix` keep the prefixes of the installation;
+``sys.real_prefix`` is set as well, as virtualenv does for Python 2.

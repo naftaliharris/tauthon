@@ -386,6 +386,7 @@ class SysModuleTest(unittest.TestCase):
         self.assertIsInstance(sys.builtin_module_names, tuple)
         self.assertIsInstance(sys.copyright, basestring)
         self.assertIsInstance(sys.exec_prefix, basestring)
+        self.assertIsInstance(sys.base_exec_prefix, basestring)
         self.assertIsInstance(sys.executable, basestring)
         self.assertEqual(len(sys.float_info), 11)
         self.assertEqual(sys.float_info.radix, 2)
@@ -400,6 +401,7 @@ class SysModuleTest(unittest.TestCase):
             self.assertIsInstance(sys.maxunicode, int)
         self.assertIsInstance(sys.platform, basestring)
         self.assertIsInstance(sys.prefix, basestring)
+        self.assertIsInstance(sys.base_prefix, basestring)
         self.assertIsInstance(sys.version, basestring)
         vi = sys.version_info
         self.assertIsInstance(vi[:], tuple)
@@ -466,6 +468,8 @@ class SysModuleTest(unittest.TestCase):
         self.assertEqual(sys.call_tracing(str, (2,)), "2")
         self.assertRaises(TypeError, sys.call_tracing, str, 2)
 
+    @unittest.skipIf(sys.base_prefix != sys.prefix,
+                     'Test is not venv-compatible')
     def test_executable(self):
         # sys.executable should be absolute
         self.assertEqual(os.path.abspath(sys.executable), sys.executable)

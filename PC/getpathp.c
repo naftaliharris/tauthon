@@ -185,6 +185,53 @@ gotlandmark(char *landmark)
     return ok;
 }
 
+/* Look for the line "key = value" in an environment configuration file and
+   copy the value, which must be shorter than MAXPATHLEN, into value.
+   Returns 1 if the key was found, 0 if not.
+*/
+static int
+find_env_config_value(FILE * env_file, const char * key, char * value)
+{
+    int result = 0; /* meaning not found */
+    char buffer[MAXPATHLEN*2+1];  /* allow extra for key, '=', etc. */
+    size_t keylen = strlen(key);
+
+    fseek(env_file, 0, SEEK_SET);
+    while (!feof(env_file)) {
+        char * p = fgets(buffer, MAXPATHLEN*2, env_file);
+        size_t n;
+
+        if (p == NULL)
+            break;
+        n = strlen(p);
+        if (n > 0 && p[n - 1] != '\n' && !feof(env_file)) {
+            /* line has overflowed - bail */
+            break;
+        }
+        if (p[0] == '#')    /* Comment - skip */
+            continue;
+        p += strspn(p, " \t");
+        if (strncmp(p, key, keylen))
+            continue;
+        p += keylen;
+        p += strspn(p, " \t");
+        if (*p != '=')
+            continue;
+        p++;
+        p += strspn(p, " \t");
+        n = strcspn(p, "\r\n");
+        while (n > 0 && (p[n - 1] == ' ' || p[n - 1] == '\t'))
+            n--;
+        if (n > MAXPATHLEN)
+            break;
+        memcpy(value, p, n);
+        value[n] = '\0';
+        result = 1;
+        break;
+    }
+    return result;
+}
+
 /* assumes argv0_path is MAXPATHLEN+1 bytes long, already \0 term'd.
    assumption provided by only caller, calculate_path() */
 static int
@@ -480,6 +527,40 @@ calculate_path(void)
     /* progpath guaranteed \0 terminated in MAXPATH+1 bytes. */
     strcpy(argv0_path, progpath);
     reduce(argv0_path);
+
+    /* Search for an environment configuration file, first in the
+       executable's directory and then in the parent directory.
+       If found, open it for use when searching for prefixes.
+    */
+    {
+        char envbuffer[MAXPATHLEN+1];
+        char tmpbuffer[MAXPATHLEN+1];
+        char *env_cfg = "pyvenv.cfg";
+        FILE * env_file = NULL;
+
+        strcpy(envbuffer, argv0_path);
+        join(envbuffer, env_cfg);
+        env_file = fopen(envbuffer, "r");
+        if (env_file == NULL) {
+            errno = 0;
+            reduce(envbuffer);
+            reduce(envbuffer);
+            join(envbuffer, env_cfg);
+            env_file = fopen(envbuffer, "r");
+            if (env_file == NULL) {
+                errno = 0;
+            }
+        }
+        if (env_file != NULL) {
+            /* Look for a 'home' variable and set argv0_path to it, if found */
+            if (find_env_config_value(env_file, "home", tmpbuffer)) {
+                strcpy(argv0_path, tmpbuffer);
+            }
+            fclose(env_file);
+            env_file = NULL;
+        }
+    }
+
     if (pythonhome == NULL || *pythonhome == '\0') {
         if (search_for_prefix(argv0_path, LANDMARK))
             pythonhome = prefix;

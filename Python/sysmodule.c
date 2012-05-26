@@ -1159,6 +1159,8 @@ platform -- platform identifier\n\
 executable -- absolute path of the executable binary of the Python interpreter\n\
 prefix -- prefix used to find the Python library\n\
 exec_prefix -- prefix used to find the machine-specific Python library\n\
+base_prefix -- same as prefix, but not changed by a virtual environment\n\
+base_exec_prefix -- same as exec_prefix, but not changed by a virtual environment\n\
 float_repr_style -- string indicating the style of repr() output for floats\n\
 "
 )
@@ -1563,6 +1565,10 @@ _PySys_Init(void)
     SET_SYS_FROM_STRING("prefix",
                         PyString_FromString(Py_GetPrefix()));
     SET_SYS_FROM_STRING("exec_prefix",
+                        PyString_FromString(Py_GetExecPrefix()));
+    SET_SYS_FROM_STRING("base_prefix",
+                        PyString_FromString(Py_GetPrefix()));
+    SET_SYS_FROM_STRING("base_exec_prefix",
                         PyString_FromString(Py_GetExecPrefix()));
     SET_SYS_FROM_STRING("maxsize",
                         PyInt_FromSsize_t(PY_SSIZE_T_MAX));

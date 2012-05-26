@@ -57,7 +57,7 @@ __all__ = ['NullTranslations', 'GNUTranslations', 'Catalog',
            'ldngettext', 'lngettext', 'ngettext',
            ]
 
-_default_localedir = os.path.join(sys.prefix, 'share', 'locale')
+_default_localedir = os.path.join(sys.base_prefix, 'share', 'locale')
 
 # Expression parsing for plural form selection.
 #

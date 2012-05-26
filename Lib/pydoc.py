@@ -375,7 +375,7 @@ class Doc:
     docmodule = docclass = docroutine = docother = docproperty = docdata = fail
 
     def getdocloc(self, object,
-                  basedir=os.path.join(sys.exec_prefix, "lib",
+                  basedir=os.path.join(sys.base_exec_prefix, "lib",
                                        "python"+sys.version[0:3])):
         """Return the location of module docs or None"""
 

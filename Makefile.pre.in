@@ -1105,6 +1105,7 @@ LIBSUBDIRS=	lib-tk lib-tk/test lib-tk/test/test_tkinter \
 		distutils distutils/command distutils/tests $(XMLLIBSUBDIRS) \
 		multiprocessing multiprocessing/dummy \
 		unittest unittest/test \
+		venv venv/scripts venv/scripts/common venv/scripts/posix \
 		lib-old \
 		curses pydoc_data $(MACHDEPS)
 libinstall:	$(srcdir)/Lib/$(PLATDIR) $(srcdir)/Modules/xxmodule.c
