@@ -147,6 +147,10 @@ meet your needs, use the underlying :class:`Popen` interface.
          ...
       subprocess.CalledProcessError: Command 'exit 1' returned non-zero exit status 1
 
+   The *input* argument is passed to :meth:`Popen.communicate` and thus to
+   the subprocess's stdin.  It must be a string.  Explicitly passing
+   ``input=None`` sends an empty input, as in Python 3.
+
    To also capture standard error in the result, use
    ``stderr=subprocess.STDOUT``::
 
@@ -163,7 +167,7 @@ meet your needs, use the underlying :class:`Popen` interface.
    .. versionadded:: 2.7
 
    .. versionchanged:: 2.8
-      *timeout* was added.
+      *timeout* and *input* were added.
 
    .. warning::
 

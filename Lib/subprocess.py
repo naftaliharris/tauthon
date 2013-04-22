@@ -327,13 +327,33 @@ def check_output(*popenargs, **kwargs):
     ...               "ls -l non_existent_file ; exit 0"],
     ...              stderr=STDOUT)
     'ls: non_existent_file: No such file or directory\n'
+
+    There is an additional optional argument, "input", allowing you to
+    pass a string to the subprocess's stdin.  If you use this argument
+    you may not also use the Popen constructor's "stdin" argument, as
+    it too will be used internally.  Example:
+
+    >>> check_output(["sed", "-e", "s/foo/bar/"],
+    ...              input="when in the course of fooman events\n")
+    'when in the course of barman events\n'
     """
     timeout = kwargs.pop('timeout', None)
     if 'stdout' in kwargs:
         raise ValueError('stdout argument not allowed, it will be overridden.')
+    if 'input' in kwargs:
+        if kwargs.get('stdin') is not None:
+            raise ValueError('stdin and input arguments may not both be used.')
+        inputdata = kwargs.pop('input')
+        if inputdata is None:
+            # Explicitly passing input=None means an empty input, as in
+            # Python 3.
+            inputdata = ''
+        kwargs['stdin'] = PIPE
+    else:
+        inputdata = None
     process = Popen(stdout=PIPE, *popenargs, **kwargs)
     try:
-        output, unused_err = process.communicate(timeout=timeout)
+        output, unused_err = process.communicate(inputdata, timeout=timeout)
     except TimeoutExpired:
         process.kill()
         output, unused_err = process.communicate()
