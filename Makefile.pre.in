@@ -315,6 +315,7 @@ PYTHON_OBJS=	\
 		Python/compile.o \
 		Python/codecs.o \
 		Python/errors.o \
+		Python/fileutils.o \
 		Python/frozen.o \
 		Python/frozenmain.o \
 		Python/future.o \
@@ -802,6 +803,7 @@ PYTHON_HEADERS= \
 		Include/errcode.h \
 		Include/eval.h \
 		Include/fileobject.h \
+		Include/fileutils.h \
 		Include/floatobject.h \
 		Include/frameobject.h \
 		Include/funcobject.h \

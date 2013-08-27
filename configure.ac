@@ -1704,8 +1704,8 @@ fcntl.h grp.h \
 ieeefp.h io.h langinfo.h libintl.h poll.h process.h pthread.h \
 shadow.h signal.h stdint.h stropts.h termios.h thread.h \
 unistd.h utime.h \
-sys/audioio.h sys/bsdtty.h sys/epoll.h sys/event.h sys/file.h sys/loadavg.h \
-sys/lock.h sys/mkdev.h sys/modem.h \
+sys/audioio.h sys/bsdtty.h sys/epoll.h sys/event.h sys/file.h sys/ioctl.h \
+sys/loadavg.h sys/lock.h sys/mkdev.h sys/modem.h \
 sys/param.h sys/poll.h sys/random.h sys/select.h sys/socket.h sys/statvfs.h sys/stat.h \
 sys/termio.h sys/time.h \
 sys/times.h sys/types.h sys/un.h sys/utsname.h sys/wait.h pty.h libutil.h \
@@ -3158,8 +3158,8 @@ AC_MSG_RESULT(MACHDEP_OBJS)
 
 # checks for library functions
 AC_CHECK_FUNCS(alarm setitimer getitimer chown \
- clock close_range closefrom confstr ctermid execv faccessat fchmod fchmodat \
- fchown fchownat fdwalk fork \
+ clock close_range closefrom confstr ctermid dup3 execv faccessat fchmod \
+ fchmodat fchown fchownat fdwalk fork \
  fpathconf fstatat ftime ftruncate futimesat \
  gai_strerror getgroups getlogin getloadavg getpeername getpgid getpid \
  getentropy \

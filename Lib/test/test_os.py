@@ -16,6 +16,10 @@ try:
     import resource
 except ImportError:
     resource = None
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
 
 from test import test_support
 from test.script_helper import assert_python_ok
@@ -980,6 +984,136 @@ class SpawnTests(unittest.TestCase):
         self._test_invalid_env(os.spawnvpe)
 
 
+class FDInheritanceTests(unittest.TestCase):
+    def test_get_set_inheritable(self):
+        fd = os.open(__file__, os.O_RDONLY)
+        self.addCleanup(os.close, fd)
+        self.assertEqual(os.get_inheritable(fd), True)
+
+        os.set_inheritable(fd, False)
+        self.assertEqual(os.get_inheritable(fd), False)
+
+        os.set_inheritable(fd, True)
+        self.assertEqual(os.get_inheritable(fd), True)
+
+    @unittest.skipIf(fcntl is None, "need fcntl")
+    def test_get_inheritable_cloexec(self):
+        fd = os.open(__file__, os.O_RDONLY)
+        self.addCleanup(os.close, fd)
+        self.assertEqual(os.get_inheritable(fd), True)
+
+        # set FD_CLOEXEC flag
+        flags = fcntl.fcntl(fd, fcntl.F_GETFD)
+        fcntl.fcntl(fd, fcntl.F_SETFD, flags | fcntl.FD_CLOEXEC)
+        self.assertEqual(os.get_inheritable(fd), False)
+
+        # clear FD_CLOEXEC flag
+        fcntl.fcntl(fd, fcntl.F_SETFD, flags & ~fcntl.FD_CLOEXEC)
+        self.assertEqual(os.get_inheritable(fd), True)
+
+    @unittest.skipIf(fcntl is None, "need fcntl")
+    def test_set_inheritable_cloexec(self):
+        fd = os.open(__file__, os.O_RDONLY)
+        self.addCleanup(os.close, fd)
+        self.assertEqual(fcntl.fcntl(fd, fcntl.F_GETFD) & fcntl.FD_CLOEXEC,
+                         0)
+
+        os.set_inheritable(fd, False)
+        self.assertEqual(fcntl.fcntl(fd, fcntl.F_GETFD) & fcntl.FD_CLOEXEC,
+                         fcntl.FD_CLOEXEC)
+
+        os.set_inheritable(fd, True)
+        self.assertEqual(fcntl.fcntl(fd, fcntl.F_GETFD) & fcntl.FD_CLOEXEC,
+                         0)
+
+    def test_get_set_inheritable_badf(self):
+        fd = test_support.make_bad_fd()
+
+        with self.assertRaises(OSError) as ctx:
+            os.get_inheritable(fd)
+        self.assertEqual(ctx.exception.errno, errno.EBADF)
+
+        with self.assertRaises(OSError) as ctx:
+            os.set_inheritable(fd, True)
+        self.assertEqual(ctx.exception.errno, errno.EBADF)
+
+        with self.assertRaises(OSError) as ctx:
+            os.set_inheritable(fd, False)
+        self.assertEqual(ctx.exception.errno, errno.EBADF)
+
+    @unittest.skipUnless(sys.platform == 'win32', 'win32-specific test')
+    def test_get_set_handle_inheritable(self):
+        import msvcrt
+        fd = os.open(__file__, os.O_RDONLY)
+        self.addCleanup(os.close, fd)
+        handle = msvcrt.get_osfhandle(fd)
+
+        os.set_handle_inheritable(handle, False)
+        self.assertEqual(os.get_handle_inheritable(handle), False)
+        self.assertEqual(os.get_inheritable(fd), False)
+
+        os.set_handle_inheritable(handle, True)
+        self.assertEqual(os.get_handle_inheritable(handle), True)
+        self.assertEqual(os.get_inheritable(fd), True)
+
+    # Unlike Python 3.4 (PEP 446), new file descriptors stay inheritable
+    # by default, as in Python 2.7.
+
+    def test_open(self):
+        fd = os.open(__file__, os.O_RDONLY)
+        self.addCleanup(os.close, fd)
+        self.assertEqual(os.get_inheritable(fd), True)
+
+    @unittest.skipUnless(hasattr(os, 'pipe'), "need os.pipe()")
+    def test_pipe(self):
+        rfd, wfd = os.pipe()
+        self.addCleanup(os.close, rfd)
+        self.addCleanup(os.close, wfd)
+        # as in Python 2.7, whose CreatePipe() on Windows makes handles
+        # that are not inheritable
+        inheritable = sys.platform != 'win32'
+        self.assertEqual(os.get_inheritable(rfd), inheritable)
+        self.assertEqual(os.get_inheritable(wfd), inheritable)
+
+    def test_dup(self):
+        fd1 = os.open(__file__, os.O_RDONLY)
+        self.addCleanup(os.close, fd1)
+
+        fd2 = os.dup(fd1)
+        self.addCleanup(os.close, fd2)
+        self.assertEqual(os.get_inheritable(fd2), True)
+
+    @unittest.skipUnless(hasattr(os, 'dup2'), "need os.dup2()")
+    def test_dup2(self):
+        fd = os.open(__file__, os.O_RDONLY)
+        self.addCleanup(os.close, fd)
+
+        # inheritable by default
+        fd2 = os.open(__file__, os.O_RDONLY)
+        self.addCleanup(os.close, fd2)
+        os.set_inheritable(fd2, False)
+        self.assertIsNone(os.dup2(fd, fd2))
+        self.assertTrue(os.get_inheritable(fd2))
+
+        # force non-inheritable
+        fd3 = os.open(__file__, os.O_RDONLY)
+        self.addCleanup(os.close, fd3)
+        os.dup2(fd, fd3, inheritable=False)
+        self.assertFalse(os.get_inheritable(fd3))
+
+        # the keyword names of Python 3
+        os.dup2(fd=fd, fd2=fd3)
+        self.assertTrue(os.get_inheritable(fd3))
+
+    @unittest.skipUnless(hasattr(os, 'openpty'), "need os.openpty()")
+    def test_openpty(self):
+        master_fd, slave_fd = os.openpty()
+        self.addCleanup(os.close, master_fd)
+        self.addCleanup(os.close, slave_fd)
+        self.assertEqual(os.get_inheritable(master_fd), True)
+        self.assertEqual(os.get_inheritable(slave_fd), True)
+
+
 def test_main():
     test_support.run_unittest(
         FileTests,
@@ -997,6 +1131,7 @@ def test_main():
         PosixUidGidTests,
         Win32KillTests,
         SpawnTests,
+        FDInheritanceTests,
     )
 
 if __name__ == "__main__":

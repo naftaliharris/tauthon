@@ -1,0 +1,7 @@
+Add :func:`os.get_inheritable`, :func:`os.set_inheritable`, the
+*inheritable* parameter of :func:`os.dup2`, :func:`os.get_handle_inheritable`
+and :func:`os.set_handle_inheritable` on Windows, and the
+:meth:`~socket.socket.get_inheritable` and
+:meth:`~socket.socket.set_inheritable` methods of sockets, from Python 3.4
+(:pep:`446`). File descriptors and sockets stay inheritable by default, as in
+Python 2.7.

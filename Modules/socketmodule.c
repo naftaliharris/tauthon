@@ -2228,6 +2228,55 @@ PyDoc_STRVAR(fileno_doc,
 Return the integer file descriptor of the socket.");
 
 
+/* s.get_inheritable() and s.set_inheritable() methods */
+
+static PyObject *
+sock_get_inheritable(PySocketSockObject *s)
+{
+#ifdef MS_WINDOWS
+    DWORD flags;
+
+    if (!GetHandleInformation((HANDLE)s->sock_fd, &flags))
+        return PyErr_SetFromWindowsErr(0);
+    return PyBool_FromLong(flags & HANDLE_FLAG_INHERIT);
+#else
+    int inheritable = _Py_get_inheritable(s->sock_fd);
+
+    if (inheritable < 0)
+        return NULL;
+    return PyBool_FromLong(inheritable);
+#endif
+}
+
+PyDoc_STRVAR(get_inheritable_doc,
+"get_inheritable() -> bool\n\
+\n\
+Get the inheritable flag of the socket");
+
+static PyObject *
+sock_set_inheritable(PySocketSockObject *s, PyObject *arg)
+{
+    int inheritable = _PyInt_AsInt(arg);
+
+    if (inheritable == -1 && PyErr_Occurred())
+        return NULL;
+#ifdef MS_WINDOWS
+    if (!SetHandleInformation((HANDLE)s->sock_fd, HANDLE_FLAG_INHERIT,
+                              inheritable ? HANDLE_FLAG_INHERIT : 0))
+        return PyErr_SetFromWindowsErr(0);
+#else
+    if (_Py_set_inheritable(s->sock_fd, inheritable, NULL) < 0)
+        return NULL;
+#endif
+    Py_RETURN_NONE;
+}
+
+PyDoc_STRVAR(set_inheritable_doc,
+"set_inheritable(inheritable)\n\
+\n\
+Set the inheritable flag of the socket");
+
+
 #ifndef NO_DUP
 /* s.dup() method */
 
@@ -3088,6 +3137,8 @@ static PyMethodDef sock_methods[] = {
 #endif
     {"fileno",            (PyCFunction)sock_fileno, METH_NOARGS,
                       fileno_doc},
+    {"get_inheritable",   (PyCFunction)sock_get_inheritable, METH_NOARGS,
+                      get_inheritable_doc},
 #ifdef HAVE_GETPEERNAME
     {"getpeername",       (PyCFunction)sock_getpeername,
                       METH_NOARGS, getpeername_doc},
@@ -3122,6 +3173,8 @@ static PyMethodDef sock_methods[] = {
                       sendto_doc},
     {"setblocking",       (PyCFunction)sock_setblocking, METH_O,
                       setblocking_doc},
+    {"set_inheritable",   (PyCFunction)sock_set_inheritable, METH_O,
+                      set_inheritable_doc},
     {"settimeout",    (PyCFunction)sock_settimeout, METH_O,
                       settimeout_doc},
     {"gettimeout",    (PyCFunction)sock_gettimeout, METH_NOARGS,

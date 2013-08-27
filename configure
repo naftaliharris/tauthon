@@ -7641,6 +7641,12 @@ then :
   printf "%s\n" "#define HAVE_SYS_FILE_H 1" >>confdefs.h
 
 fi
+ac_fn_c_check_header_compile "$LINENO" "sys/ioctl.h" "ac_cv_header_sys_ioctl_h" "$ac_includes_default"
+if test "x$ac_cv_header_sys_ioctl_h" = xyes
+then :
+  printf "%s\n" "#define HAVE_SYS_IOCTL_H 1" >>confdefs.h
+
+fi
 ac_fn_c_check_header_compile "$LINENO" "sys/loadavg.h" "ac_cv_header_sys_loadavg_h" "$ac_includes_default"
 if test "x$ac_cv_header_sys_loadavg_h" = xyes
 then :
@@ -12111,6 +12117,12 @@ ac_fn_c_check_func "$LINENO" "ctermid" "ac_cv_func_ctermid"
 if test "x$ac_cv_func_ctermid" = xyes
 then :
   printf "%s\n" "#define HAVE_CTERMID 1" >>confdefs.h
+
+fi
+ac_fn_c_check_func "$LINENO" "dup3" "ac_cv_func_dup3"
+if test "x$ac_cv_func_dup3" = xyes
+then :
+  printf "%s\n" "#define HAVE_DUP3 1" >>confdefs.h
 
 fi
 ac_fn_c_check_func "$LINENO" "execv" "ac_cv_func_execv"
