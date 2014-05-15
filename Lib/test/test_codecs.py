@@ -678,6 +678,12 @@ class UTF8Test(ReadTest):
         # not a surrogate, so the original error is raised
         exc = UnicodeEncodeError('utf-8', u'a\xe9b', 1, 2, 'x')
         self.assertRaises(UnicodeEncodeError, handler, exc)
+        # not a UTF codec: the original error (Issue #13916)
+        for enc in ('ascii', 'latin-1', 'cp1252'):
+            self.assertRaises(UnicodeEncodeError,
+                              u'[\udcff]'.encode, enc, 'surrogatepass')
+        self.assertRaises(UnicodeDecodeError,
+                          '[\x81]'.decode, 'cp1252', 'surrogatepass')
 
 class UTF7Test(ReadTest):
     encoding = "utf-7"
