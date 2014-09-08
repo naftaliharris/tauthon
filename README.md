@@ -461,6 +461,11 @@ What's new in Tauthon
     BEEP BEEP BEEP it's 2016-11-17 12:10:44.829196, time to get up!
     ```
 
+    As in the [futures](https://pypi.org/project/futures/) backport for
+    Python 2, a future of `ThreadPoolExecutor` keeps the traceback of the
+    exception of its call: `result()` raises it with that traceback, and
+    `exception_info()` returns both. `set_exception_info()` sets both.
+
     *More info: [PEP 3148](https://www.python.org/dev/peps/pep-3148/),
                 [API Docs](https://docs.python.org/3/library/concurrent.futures.html)*
 

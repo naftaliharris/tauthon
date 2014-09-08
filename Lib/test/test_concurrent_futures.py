@@ -17,6 +17,7 @@ import os
 import sys
 import threading
 import time
+import traceback
 import unittest
 import weakref
 
@@ -455,6 +456,24 @@ class ThreadPoolExecutorTest(ThreadPoolMixin, ExecutorTest, unittest.TestCase):
         executor = self.executor_type()
         self.assertEqual(executor._max_workers,
                          (multiprocessing.cpu_count() or 1) * 5)
+
+    def test_result_traceback(self):
+        # result() raises the exception with the frames of the call, and
+        # the traceback makes no reference cycle that keeps the future
+        future = self.executor.submit(_test_traceback)
+        try:
+            future.result()
+        except RuntimeError:
+            tb = traceback.extract_tb(sys.exc_info()[2])
+        sys.exc_clear()
+        self.assertEqual(tb[-1][2], '_test_traceback')
+        self.assertEqual(traceback.extract_tb(future.exception_info()[1]),
+                         tb[-2:])
+        self.executor.shutdown(wait=True)
+        ref = weakref.ref(future)
+        with test_support.disable_gc():
+            del future
+            self.assertIsNone(ref())
 
 
 class ProcessPoolExecutorTest(ProcessPoolMixin, ExecutorTest, unittest.TestCase):

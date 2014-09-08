@@ -8,6 +8,7 @@ __author__ = 'Brian Quinlan (brian@sweetapp.com)'
 import atexit
 from concurrent.futures import _base
 import Queue as queue
+import sys
 import threading
 import weakref
 from multiprocessing import cpu_count
@@ -53,8 +54,10 @@ class _WorkItem(object):
 
         try:
             result = self.fn(*self.args, **self.kwargs)
-        except BaseException as e:
-            self.future.set_exception(e)
+        except BaseException:
+            self.future.set_exception_info(*sys.exc_info()[1:])
+            # Break a reference cycle with the traceback (bpo-31249)
+            self = None
         else:
             self.future.set_result(result)
 
