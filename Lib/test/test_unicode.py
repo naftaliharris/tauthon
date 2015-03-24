@@ -183,6 +183,52 @@ class UnicodeTest(
         self.assertRaises(TypeError, u'hello'.translate)
         self.assertRaises(TypeError, u'abababc'.translate, {ord('a'):''})
 
+    def test_search_kinds(self):
+        # Tauthon: searches across the widths of PEP 393, for one character,
+        # a wider substring and one longer than the string (issue #23573)
+        class U(unicode):
+            pass
+        def parts(text, sub):
+            out, start, i = [], 0, 0
+            while i <= len(text) - len(sub):
+                if text[i:i + len(sub)] == sub:
+                    out.append(text[start:i])
+                    i += len(sub)
+                    start = i
+                else:
+                    i += 1
+            return out + [text[start:]]
+        for text in (u'abc,d,e', u'\xe9b,\u20ac,e', u'\U0001f600,\u20ac,e'):
+            for sub in (u',', u'e', u'\xe9', u'\u20ac', u'\U0001f600', u'x',
+                        u',e', u'\u20ac,', u'\U0001f601', text + u'x'):
+                expected = parts(text, sub)
+                found = len(expected) > 1
+                first = len(expected[0]) if found else -1
+                last = len(text) - len(expected[-1]) - len(sub)
+                self.assertEqual(text.find(sub), first)
+                self.assertEqual(text.index(sub) if found else -1, first)
+                self.assertEqual(text.rfind(sub), last if found else -1)
+                self.assertEqual(sub in text, found)
+                self.assertEqual(text.count(sub), len(expected) - 1)
+                self.assertEqual(text.split(sub), expected)
+                self.assertEqual(text.rsplit(sub), expected)
+                self.assertEqual(text.partition(sub),
+                                 (expected[0], sub, sub.join(expected[1:]))
+                                 if found else (text, u'', u''))
+                self.assertEqual(text.rpartition(sub),
+                                 (sub.join(expected[:-1]), sub, expected[-1])
+                                 if found else (u'', u'', text))
+                self.assertEqual(text.replace(sub, u'#'), u'#'.join(expected))
+                for got in (U(text).split(sub), U(text).rsplit(sub)):
+                    self.assertEqual(got, expected)
+                    for part in got:
+                        self.assertIs(type(part), unicode)
+            self.assertEqual(text.find(u'e', 1, 3), -1)
+            self.assertEqual(text.find(u',', 0, text.index(u',')), -1)
+            self.assertEqual(text.count(u',', len(text) - 1), 0)
+            self.assertEqual(text.count(u'e', len(text) - 1), 1)
+            self.assertEqual(text.rfind(u'e', 0, -1), -1)
+
     def test_split(self):
         string_tests.CommonTest.test_split(self)
 
@@ -2341,6 +2387,40 @@ class CAPITest(unittest.TestCase):
                 pass
             else:
                 raise AssertionError('not in Python 2.7 ABI mode')
+            '''
+        script_helper.assert_python_ok('-c', code)
+
+    @test_support.cpython_only
+    def test_abi27_wide_search(self):
+        # Tauthon: in Python 2.7 ABI mode new strings are stored in the width
+        # of Py_UNICODE.  They must still be found in older, narrower strings.
+        from test.support import script_helper
+        code = r'''if 1:
+            import _testcapi
+            text = u'abc,d,e\xe9,' * 2
+            _testcapi.unicode_enter_abi27()
+            for piece, first in ((u',', 3), (u'd,', 4), (u'e', 6),
+                                 (u'\xe9', 7), (u'\xe9,', 7)):
+                sub = u''.join([u'', piece])
+                assert sub in text, piece
+                assert text.find(sub) == first, piece
+                assert text.rfind(sub) == text.rfind(piece) > first, piece
+                assert text.count(sub) == 2 * text[:9].count(piece), piece
+                assert text.split(sub) == text.split(piece), piece
+                assert text.rsplit(sub) == text.rsplit(piece), piece
+                assert text.partition(sub) == text.partition(piece), piece
+                assert text.rpartition(sub) == text.rpartition(piece), piece
+                assert text.replace(sub, u'#') == text.replace(piece, u'#')
+            sub = u''.join([u'', u'\xe9,a'])
+            assert text.find(sub) == text.rfind(sub) == 7
+            assert text.count(sub) == 1 and len(text.split(sub)) == 2
+            for piece in (u'x', u'\u20ac', u'\U0001f600', u'd,e\xe9,abd',
+                          text + u'x'):
+                sub = u''.join([u'', piece])
+                assert sub not in text and text.find(sub) == -1, piece
+                assert text.count(sub) == 0, piece
+                assert text.split(sub) == [text], piece
+                assert text.partition(sub) == (text, u'', u''), piece
             '''
         script_helper.assert_python_ok('-c', code)
 
