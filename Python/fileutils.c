@@ -232,3 +232,36 @@ _Py_set_inheritable_async_safe(int fd, int inheritable, int *atomic_flag_works)
 {
     return set_inheritable(fd, inheritable, 0, atomic_flag_works);
 }
+
+/* Write count bytes of buf into fd.
+
+   Retry if write() is interrupted by a signal (fails with EINTR).
+
+   On success, return the number of written bytes, it can be lower than count
+   including 0.  On error, set errno and return -1.
+
+   This function does not raise exceptions and is async-signal-safe. */
+Py_ssize_t
+_Py_write_noraise(int fd, const void *buf, size_t count)
+{
+    Py_ssize_t n;
+
+#ifdef MS_WINDOWS
+    if (count > INT_MAX)
+        count = INT_MAX;
+#else
+    if (count > PY_SSIZE_T_MAX)
+        count = PY_SSIZE_T_MAX;
+#endif
+    do {
+        errno = 0;
+        _Py_BEGIN_SUPPRESS_IPH
+#ifdef MS_WINDOWS
+        n = write(fd, buf, (int)count);
+#else
+        n = write(fd, buf, count);
+#endif
+        _Py_END_SUPPRESS_IPH
+    } while (n < 0 && errno == EINTR);
+    return n;
+}

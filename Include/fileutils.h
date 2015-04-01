@@ -13,6 +13,9 @@ PyAPI_FUNC(int) _Py_set_inheritable(int fd, int inheritable,
 PyAPI_FUNC(int) _Py_set_inheritable_async_safe(int fd, int inheritable,
                                                int *atomic_flag_works);
 
+PyAPI_FUNC(Py_ssize_t) _Py_write_noraise(int fd, const void *buf,
+                                         size_t count);
+
 #ifdef __cplusplus
 }
 #endif
