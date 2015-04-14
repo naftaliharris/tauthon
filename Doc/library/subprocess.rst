@@ -41,6 +41,82 @@ convenience functions.  For more advanced use cases when these do not
 meet your needs, use the underlying :class:`Popen` interface.
 
 
+.. function:: run(args, *, stdin=None, input=None, stdout=None, stderr=None, shell=False, timeout=None, check=False, **other_popen_kwargs)
+
+   Run the command described by *args*.  Wait for command to complete, then
+   return a :class:`CompletedProcess` instance.
+
+   This does not capture stdout or stderr by default.  To do so, pass
+   :data:`PIPE` for the *stdout* and/or *stderr* arguments.
+
+   The *timeout* argument is passed to :meth:`Popen.communicate`.  If the
+   timeout expires, the child process will be killed and waited for.  The
+   :exc:`TimeoutExpired` exception will be re-raised after the child process
+   has terminated.
+
+   The *input* argument is passed to :meth:`Popen.communicate` and thus to
+   the subprocess's stdin.  If used it must be a string.  When used, the
+   internal :class:`Popen` object is automatically created with
+   ``stdin=PIPE``, and the *stdin* argument may not be used as well.
+
+   If *check* is true, and the process exits with a non-zero exit code, a
+   :exc:`CalledProcessError` exception will be raised.  Attributes of that
+   exception hold the arguments, the exit code, and stdout and stderr if they
+   were captured.
+
+   Examples::
+
+      >>> subprocess.run(["ls", "-l"])  # doesn't capture output
+      CompletedProcess(args=['ls', '-l'], returncode=0)
+
+      >>> subprocess.run("exit 1", shell=True, check=True)
+      Traceback (most recent call last):
+        ...
+      subprocess.CalledProcessError: Command 'exit 1' returned non-zero exit status 1
+
+      >>> subprocess.run(["ls", "-l", "/dev/null"], stdout=subprocess.PIPE)
+      CompletedProcess(args=['ls', '-l', '/dev/null'], returncode=0,
+      stdout='crw-rw-rw- 1 root root 1, 3 Jan 23 16:23 /dev/null\n')
+
+   .. versionadded:: 2.8
+
+.. class:: CompletedProcess
+
+   The return value from :func:`run`, representing a process that has finished.
+
+   .. attribute:: args
+
+      The arguments used to launch the process. This may be a list or a string.
+
+   .. attribute:: returncode
+
+      Exit status of the child process. Typically, an exit status of 0 indicates
+      that it ran successfully.
+
+      A negative value ``-N`` indicates that the child was terminated by signal
+      ``N`` (POSIX only).
+
+   .. attribute:: stdout
+
+      Captured stdout from the child process, or ``None`` if stdout was not
+      captured.
+
+      If you ran the process with ``stderr=subprocess.STDOUT``, stdout and
+      stderr will be combined in this attribute, and :attr:`stderr` will be
+      ``None``.
+
+   .. attribute:: stderr
+
+      Captured stderr from the child process, or ``None`` if stderr was not
+      captured.
+
+   .. method:: check_returncode()
+
+      If :attr:`returncode` is non-zero, raise a :exc:`CalledProcessError`.
+
+   .. versionadded:: 2.8
+
+
 .. function:: call(args, *, stdin=None, stdout=None, stderr=None, shell=False, timeout=None)
 
    Run the command described by *args*.  Wait for command to complete, then
@@ -147,8 +223,7 @@ meet your needs, use the underlying :class:`Popen` interface.
          ...
       subprocess.CalledProcessError: Command 'exit 1' returned non-zero exit status 1
 
-   The *input* argument is passed to :meth:`Popen.communicate` and thus to
-   the subprocess's stdin.  It must be a string.  Explicitly passing
+   The *input* argument works as for :func:`run`.  Explicitly passing
    ``input=None`` sends an empty input, as in Python 3.
 
    To also capture standard error in the result, use
@@ -260,8 +335,17 @@ meet your needs, use the underlying :class:`Popen` interface.
 
     .. attribute:: output
 
-        Output of the child process if this exception is raised by
+        Output of the child process if it was captured by :func:`run` or
         :func:`check_output`.  Otherwise, ``None``.
+
+    .. attribute:: stdout
+
+        Alias for output, for symmetry with :attr:`stderr`.
+
+    .. attribute:: stderr
+
+        Stderr output of the child process if it was captured by :func:`run`.
+        Otherwise, ``None``.
 
 
 
