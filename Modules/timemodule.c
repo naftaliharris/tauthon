@@ -935,8 +935,10 @@ time_strftime(PyObject *self, PyObject *args)
     else if (PyErr_Occurred())
         return NULL;
 
-#ifdef MS_WINDOWS
-    /* check that the format string contains only valid directives */
+#if defined(MS_WINDOWS) && !(defined(_MSC_VER) && _MSC_VER >= 1900)
+    /* check that the format string contains only valid directives: before
+       MSVC 2015 the C runtime ends the process on an invalid one, newer
+       ones report it (see below) */
     for(outbuf = strchr(fmt, '%');
         outbuf != NULL;
         outbuf = strchr(outbuf+2, '%'))
