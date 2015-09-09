@@ -971,6 +971,13 @@ time_strftime(PyObject *self, PyObject *args)
         _set_errno(0);
         buflen = strftime(outbuf, i, fmt, &buf);
         _Py_END_SUPPRESS_IPH
+        /* VisualStudio .NET 2005 does this properly */
+        if (buflen == 0 && errno == EINVAL) {
+            PyErr_SetString(PyExc_ValueError, "Invalid format string");
+            free(outbuf);
+            Py_XDECREF(gnufmt);
+            return 0;
+        }
 #else
         buflen = strftime(outbuf, i, fmt, &buf);
 #endif
@@ -987,14 +994,6 @@ time_strftime(PyObject *self, PyObject *args)
             return ret;
         }
         free(outbuf);
-#if defined _MSC_VER && _MSC_VER >= 1400 && defined(__STDC_SECURE_LIB__)
-        /* VisualStudio .NET 2005 does this properly */
-        if (buflen == 0 && errno == EINVAL) {
-            PyErr_SetString(PyExc_ValueError, "Invalid format string");
-            Py_XDECREF(gnufmt);
-            return 0;
-        }
-#endif
 
     }
 }
