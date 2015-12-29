@@ -336,12 +336,16 @@ error_at_directive(PySTEntryObject *ste, PyObject *name)
     for (i = 0; i < PyList_GET_SIZE(ste->ste_directives); i++) {
         data = PyList_GET_ITEM(ste->ste_directives, i);
         assert(PyTuple_CheckExact(data));
-        if (PyTuple_GET_ITEM(data, 0) == name)
-            break;
+        assert(PyString_CheckExact(PyTuple_GET_ITEM(data, 0)));
+        if (_PyString_Eq(PyTuple_GET_ITEM(data, 0), name)) {
+            PyErr_SyntaxLocationEx(ste->ste_table->st_filename,
+                                   PyInt_AsLong(PyTuple_GET_ITEM(data, 1)),
+                                   PyInt_AsLong(PyTuple_GET_ITEM(data, 2)));
+            return 0;
+        }
     }
-    PyErr_SyntaxLocationEx(ste->ste_table->st_filename,
-                           PyInt_AsLong(PyTuple_GET_ITEM(data, 1)),
-                           PyInt_AsLong(PyTuple_GET_ITEM(data, 2)));
+    PyErr_SetString(PyExc_RuntimeError,
+                    "BUG: internal directive bookkeeping broken");
     return 0;
 }
 

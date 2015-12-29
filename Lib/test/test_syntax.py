@@ -717,6 +717,20 @@ class SyntaxTestCase(unittest.TestCase):
     def test_assign_del(self):
         self._check_error("del f()", "delete")
 
+    def test_directive_location(self):
+        # The error is at the directive of the name, also when the name is
+        # private, and so mangled, and other directives come before and
+        # after it (bpo-25973)
+        for params, directive, errtext in (
+                ("self, __x", "global", "is local and global"),
+                ("self", "nonlocal", "no binding for nonlocal")):
+            code = ("class C:\n"
+                    "    def f(%s):\n"
+                    "        global a\n"
+                    "        %s __x\n"
+                    "        global y\n" % (params, directive))
+            self._check_error(code, errtext, lineno=4)
+
     def test_global_err_then_warn(self):
         # Bug tickler:  The SyntaxError raised for one global statement
         # shouldn't be clobbered by a SyntaxWarning issued for a later one.
