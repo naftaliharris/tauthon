@@ -87,7 +87,9 @@ Bookkeeping functions:
 
    With version 2, a :class:`str`, :class:`unicode`, or :class:`bytearray`
    object gets converted to a :class:`long` and all of its bits are used.
-   With version 1, the :func:`hash` of *a* is used instead.
+   With version 1, the :func:`hash` of *a* is used instead.  For a
+   :class:`str` or :class:`unicode` this is the hash of Python 2 on 64-bit
+   Unix, whatever the system and even with :option:`-R`.
 
    .. versionchanged:: 2.4
       formerly, operating system resources were not used.

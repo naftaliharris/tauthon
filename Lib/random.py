@@ -112,7 +112,8 @@ class Random(_random.Random):
 
         For version 2 (as in Python 3), all of the bits are used if a is a
         str, unicode or bytearray.  For version 1, the hash() of a is used
-        instead.
+        instead.  For a str or unicode this is the hash of Python 2 on
+        64-bit Unix, whatever the system and even with -R.
         """
 
         if a is None:
@@ -123,6 +124,13 @@ class Random(_random.Random):
             except NotImplementedError:
                 import time
                 a = long(time.time() * 256) # use fractional seconds
+
+        if version == 1 and isinstance(a, (str, unicode)):
+            x = ord(a[0]) << 7 if a else 0
+            for c in a:
+                x = ((1000003 * x) ^ ord(c)) & 0xFFFFFFFFFFFFFFFF
+            x ^= len(a)
+            a = -2 if x == -1 else x
 
         if version == 2:
             if isinstance(a, (str, unicode, bytearray)):

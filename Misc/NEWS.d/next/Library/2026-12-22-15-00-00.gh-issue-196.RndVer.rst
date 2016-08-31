@@ -1,4 +1,6 @@
 :meth:`random.Random.seed` and :func:`random.seed` take the *version*
 argument of Python 3.  Without it, seeding works as in Python 2.  With
 ``version=2`` all bits of a ``str``, ``unicode`` or ``bytearray`` seed
-are used.
+are used.  With ``version=1`` a ``str`` or ``unicode`` seed gives the same
+numbers as Python 2 on 64-bit Unix, whatever the system and even with
+``-R``.
