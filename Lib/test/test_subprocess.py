@@ -592,6 +592,84 @@ class ProcessTestCase(BaseTestCase):
         self.assertEqual(stdout, None)
         self.assertStderrEqual(stderr, "pineapple")
 
+    def test_check_output_input_none_encoding_errors(self):
+        output = subprocess.check_output(
+                [sys.executable, "-c", "print('foo')"],
+                input=None, encoding='utf-8', errors='ignore')
+        self.assertIn(u'foo', output)
+        self.assertIsInstance(output, unicode)
+
+    def test_universal_newlines_communicate_encodings(self):
+        # Check that universal newlines mode works for various encodings,
+        # in particular for encodings in the UTF-16 and UTF-32 families.
+        # See issue #15595.
+        #
+        # UTF-16 and UTF-32-BE are sufficient to check both with BOM and
+        # without, and UTF-16 and UTF-32.
+        for encoding in ['utf-16', 'utf-32-be']:
+            code = ("import sys, os; " + SETBINARY +
+                    r"sys.stdout.write(u'1\r\n2\r3\n4'.encode('%s'))" %
+                    encoding)
+            args = [sys.executable, '-c', code]
+            # We set stdin to be non-None because, as of this writing,
+            # a different code path is used when the number of pipes is
+            # zero or one.
+            popen = subprocess.Popen(args,
+                                     stdin=subprocess.PIPE,
+                                     stdout=subprocess.PIPE,
+                                     encoding=encoding)
+            stdout, stderr = popen.communicate(input='')
+            self.assertEqual(stdout, u'1\n2\n3\n4')
+
+    def test_communicate_errors(self):
+        for errors, expected in [
+            ('ignore', u''),
+            ('replace', u'\ufffd\ufffd'),
+        ]:
+            code = ("import sys, os; " + SETBINARY +
+                    r"sys.stdout.write(b'[\x80\x80]')")
+            args = [sys.executable, '-c', code]
+            # We set stdin to be non-None because, as of this writing,
+            # a different code path is used when the number of pipes is
+            # zero or one.
+            popen = subprocess.Popen(args,
+                                     stdin=subprocess.PIPE,
+                                     stdout=subprocess.PIPE,
+                                     encoding='utf-8',
+                                     errors=errors)
+            stdout, stderr = popen.communicate(input='')
+            self.assertEqual(stdout, u'[{}]'.format(expected))
+
+    def test_encoding_write_through(self):
+        # Writes to a stdin with an encoding reach the child without flush().
+        p = subprocess.Popen([sys.executable, "-c",
+                              "import sys\n"
+                              "sys.stdout.write(sys.stdin.readline())\n"
+                              "sys.stdout.flush()\n"
+                              "sys.stdin.read()"],
+                             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                             encoding='utf-8')
+        self.addCleanup(p.wait)
+        self.addCleanup(p.stdin.close)
+        self.addCleanup(p.stdout.close)
+        p.stdin.write(u'\xe4\n')
+        self.assertEqual(p.stdout.readline(), u'\xe4\n')
+
+    def test_encoding_native_str_input(self):
+        # A native str goes to the child as it is, as the string literals of
+        # Python 3 code are native strings here.
+        p = subprocess.Popen([sys.executable, '-c',
+                              "import sys; sys.exit(sys.stdin.read() != 'pear')"],
+                             stdin=subprocess.PIPE, encoding='utf-8')
+        p.communicate('pear')
+        self.assertEqual(p.returncode, 0)
+        p = subprocess.Popen([sys.executable, '-c',
+                              'import sys; sys.stdout.write(sys.stdin.read())'],
+                             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                             encoding='utf-8')
+        self.assertEqual(p.communicate('pear')[0], u'pear')
+
+
     def test_communicate_timeout(self):
         p = subprocess.Popen([sys.executable, "-c",
                               'import sys,os,time;'

@@ -435,7 +435,8 @@ functions.
                  stderr=None, preexec_fn=None, close_fds=False, shell=False, \
                  cwd=None, env=None, universal_newlines=False, \
                  startupinfo=None, creationflags=0, restore_signals=False, \
-                 start_new_session=False, pass_fds=())
+                 start_new_session=False, pass_fds=(), encoding=None, \
+                 errors=None)
 
    Execute a child program in a new process.  On Unix, the class uses
    :meth:`os.execvp`-like behavior to execute the child program.  On Windows,
@@ -599,6 +600,15 @@ functions.
       support (the default).  Also, the newlines attribute of the file objects
       :attr:`stdout`, :attr:`stdin` and :attr:`stderr` are not updated by the
       communicate() method.
+
+   If *encoding* or *errors* are specified, the file objects *stdin*,
+   *stdout* and *stderr* are :class:`io.TextIOWrapper` objects of that
+   encoding and error handler, and :meth:`communicate` takes and returns
+   :class:`unicode`, as :func:`io.open` does.  Without an *encoding*, the
+   locale encoding is used.
+
+   .. versionchanged:: 2.8
+      *encoding* and *errors* were added.
 
    If given, *startupinfo* will be a :class:`STARTUPINFO` object, which is
    passed to the underlying ``CreateProcess`` function.

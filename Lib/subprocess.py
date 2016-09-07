@@ -641,7 +641,7 @@ class Popen(object):
                  cwd=None, env=None, universal_newlines=False,
                  startupinfo=None, creationflags=0,
                  restore_signals=False, start_new_session=False,
-                 pass_fds=()):
+                 pass_fds=(), encoding=None, errors=None):
         """Create new Popen instance."""
         _cleanup()
         # Held while anything is calling waitpid before returncode has been
@@ -692,6 +692,15 @@ class Popen(object):
         self.stderr = None
         self.pid = None
         self.returncode = None
+        # Text with an encoding is unicode, as in Python 3.  Text without
+        # one is the native str of the universal_newlines of Python 2.7.
+        self.encoding = encoding
+        self.errors = errors
+        self._unicode_mode = bool(encoding or errors)
+        self.text_mode = bool(self._unicode_mode or universal_newlines)
+        if self._unicode_mode and encoding is None:
+            import locale
+            self.encoding = encoding = locale.getpreferredencoding(False)
         self.universal_newlines = universal_newlines
 
         # Input and output objects. The general principle is like
@@ -747,18 +756,38 @@ class Popen(object):
             if errread is not None:
                 errread = msvcrt.open_osfhandle(errread.Detach(), 0)
 
-        if p2cwrite is not None:
-            self.stdin = os.fdopen(p2cwrite, 'wb', bufsize)
-        if c2pread is not None:
-            if universal_newlines:
-                self.stdout = os.fdopen(c2pread, 'rU', bufsize)
+        if self._unicode_mode:
+            import io
+            if bufsize == 1:
+                line_buffering = True
+                # Use the default buffer size for the underlying binary
+                # streams since they don't support line buffering.
+                bufsize = -1
             else:
-                self.stdout = os.fdopen(c2pread, 'rb', bufsize)
-        if errread is not None:
-            if universal_newlines:
-                self.stderr = os.fdopen(errread, 'rU', bufsize)
-            else:
-                self.stderr = os.fdopen(errread, 'rb', bufsize)
+                line_buffering = False
+            if p2cwrite is not None:
+                self.stdin = io.TextIOWrapper(io.open(p2cwrite, 'wb', bufsize),
+                        write_through=True, line_buffering=line_buffering,
+                        encoding=encoding, errors=errors)
+            if c2pread is not None:
+                self.stdout = io.TextIOWrapper(io.open(c2pread, 'rb', bufsize),
+                        encoding=encoding, errors=errors)
+            if errread is not None:
+                self.stderr = io.TextIOWrapper(io.open(errread, 'rb', bufsize),
+                        encoding=encoding, errors=errors)
+        else:
+            if p2cwrite is not None:
+                self.stdin = os.fdopen(p2cwrite, 'wb', bufsize)
+            if c2pread is not None:
+                if universal_newlines:
+                    self.stdout = os.fdopen(c2pread, 'rU', bufsize)
+                else:
+                    self.stdout = os.fdopen(c2pread, 'rb', bufsize)
+            if errread is not None:
+                if universal_newlines:
+                    self.stderr = os.fdopen(errread, 'rU', bufsize)
+                else:
+                    self.stderr = os.fdopen(errread, 'rb', bufsize)
 
 
     def __enter__(self):
@@ -817,7 +846,12 @@ class Popen(object):
     def _stdin_write(self, input):
         if input:
             try:
-                self.stdin.write(input)
+                if self._unicode_mode and isinstance(input, str):
+                    # A native string is encoded already, as the string
+                    # literals of Python 3 code are here.
+                    self.stdin.buffer.write(input)
+                else:
+                    self.stdin.write(input)
             except IOError as e:
                 if e.errno == errno.EPIPE:
                     # communicate() must ignore broken pipe errors.
@@ -1237,8 +1271,9 @@ class Popen(object):
             # Translate newlines, if requested.  We cannot let the file
             # object do the translation: It is based on stdio, which is
             # impossible to combine with select (unless forcing no
-            # buffering).
-            if self.universal_newlines and hasattr(file, 'newlines'):
+            # buffering).  The TextIOWrapper of an encoding did it.
+            if (not self._unicode_mode and self.universal_newlines
+                    and hasattr(file, 'newlines')):
                 if stdout:
                     stdout = self._translate_newlines(stdout)
                 if stderr:
@@ -1610,6 +1645,9 @@ class Popen(object):
             if self.stdin and self._input is None:
                 self._input_offset = 0
                 self._input = input
+                if self._unicode_mode and isinstance(input, unicode):
+                    self._input = input.encode(self.stdin.encoding,
+                                               self.stdin.errors)
 
             if _has_poll:
                 stdout, stderr = self._communicate_with_poll(input, endtime,
@@ -1628,7 +1666,14 @@ class Popen(object):
             # object do the translation: It is based on stdio, which is
             # impossible to combine with select (unless forcing no
             # buffering).
-            if self.universal_newlines and hasattr(file, 'newlines'):
+            if self._unicode_mode:
+                if stdout is not None:
+                    stdout = self._translate_newlines(
+                        stdout.decode(self.stdout.encoding, self.stdout.errors))
+                if stderr is not None:
+                    stderr = self._translate_newlines(
+                        stderr.decode(self.stderr.encoding, self.stderr.errors))
+            elif self.universal_newlines and hasattr(file, 'newlines'):
                 if stdout:
                     stdout = self._translate_newlines(stdout)
                 if stderr:
