@@ -65,6 +65,7 @@ init_symtable(void)
     PyModule_AddIntConstant(m, "DEF_FREE", DEF_FREE);
     PyModule_AddIntConstant(m, "DEF_FREE_CLASS", DEF_FREE_CLASS);
     PyModule_AddIntConstant(m, "DEF_IMPORT", DEF_IMPORT);
+    PyModule_AddIntConstant(m, "DEF_ANNOT", DEF_ANNOT);
     PyModule_AddIntConstant(m, "DEF_BOUND", DEF_BOUND);
 
     PyModule_AddIntConstant(m, "TYPE_FUNCTION", FunctionBlock);

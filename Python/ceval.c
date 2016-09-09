@@ -2480,6 +2480,129 @@ PyEval_EvalFrameEx(PyFrameObject *f, int throwflag)
             break;
         }
 
+        TARGET_NOARG(SETUP_ANNOTATIONS)
+        {
+            static PyObject *__annotations__;
+            PyObject *ann_dict;
+            if (__annotations__ == NULL) {
+                __annotations__ = PyString_InternFromString("__annotations__");
+                if (__annotations__ == NULL) {
+                    why = WHY_EXCEPTION;
+                    break;
+                }
+            }
+            if (f->f_locals == NULL) {
+                PyErr_SetString(PyExc_SystemError,
+                                "no locals found when setting up annotations");
+                why = WHY_EXCEPTION;
+                break;
+            }
+            /* check if __annotations__ in locals()... */
+            if (PyDict_CheckExact(f->f_locals)) {
+                ann_dict = PyDict_GetItem(f->f_locals, __annotations__);
+                if (ann_dict == NULL) {
+                    /* ...if not, create a new one */
+                    ann_dict = PyDict_New();
+                    if (ann_dict == NULL) {
+                        why = WHY_EXCEPTION;
+                        break;
+                    }
+                    err = PyDict_SetItem(f->f_locals, __annotations__,
+                                         ann_dict);
+                    Py_DECREF(ann_dict);
+                    if (err != 0) {
+                        break;
+                    }
+                }
+            }
+            else {
+                /* do the same if locals() is not a dict */
+                ann_dict = PyObject_GetItem(f->f_locals, __annotations__);
+                if (ann_dict == NULL) {
+                    if (!PyErr_ExceptionMatches(PyExc_KeyError)) {
+                        why = WHY_EXCEPTION;
+                        break;
+                    }
+                    PyErr_Clear();
+                    ann_dict = PyDict_New();
+                    if (ann_dict == NULL) {
+                        why = WHY_EXCEPTION;
+                        break;
+                    }
+                    err = PyObject_SetItem(f->f_locals, __annotations__,
+                                           ann_dict);
+                    Py_DECREF(ann_dict);
+                    if (err != 0) {
+                        break;
+                    }
+                }
+                else {
+                    Py_DECREF(ann_dict);
+                }
+            }
+            DISPATCH();
+        }
+
+        TARGET(STORE_ANNOTATION)
+        {
+            static PyObject *__annotations__;
+            PyObject *ann_dict;
+            PyObject *ann = POP();
+            PyObject *name = GETITEM(names, oparg);
+            if (__annotations__ == NULL) {
+                __annotations__ = PyString_InternFromString("__annotations__");
+                if (__annotations__ == NULL) {
+                    Py_DECREF(ann);
+                    why = WHY_EXCEPTION;
+                    break;
+                }
+            }
+            if (f->f_locals == NULL) {
+                PyErr_SetString(PyExc_SystemError,
+                                "no locals found when storing annotation");
+                Py_DECREF(ann);
+                why = WHY_EXCEPTION;
+                break;
+            }
+            /* first try to get __annotations__ from locals... */
+            if (PyDict_CheckExact(f->f_locals)) {
+                ann_dict = PyDict_GetItem(f->f_locals, __annotations__);
+                if (ann_dict == NULL) {
+                    PyErr_SetString(PyExc_NameError,
+                                    "__annotations__ not found");
+                    Py_DECREF(ann);
+                    why = WHY_EXCEPTION;
+                    break;
+                }
+                Py_INCREF(ann_dict);
+            }
+            else {
+                ann_dict = PyObject_GetItem(f->f_locals, __annotations__);
+                if (ann_dict == NULL) {
+                    if (PyErr_ExceptionMatches(PyExc_KeyError)) {
+                        PyErr_SetString(PyExc_NameError,
+                                        "__annotations__ not found");
+                    }
+                    Py_DECREF(ann);
+                    why = WHY_EXCEPTION;
+                    break;
+                }
+            }
+            /* ...if succeeded, __annotations__[name] = ann */
+            if (PyDict_CheckExact(ann_dict)) {
+                err = PyDict_SetItem(ann_dict, name, ann);
+            }
+            else {
+                err = PyObject_SetItem(ann_dict, name, ann);
+            }
+            Py_DECREF(ann_dict);
+            Py_DECREF(ann);
+            if (err != 0) {
+                break;
+            }
+            DISPATCH();
+        }
+
         TARGET_NOARG(POP_BLOCK)
         {
             {

@@ -1780,14 +1780,36 @@ validate_yield_or_testlist(node *tree, int tse)
     }
 }
 
+/*  annassign:
+ *
+ *      ':' test ['=' test]
+ */
+static int
+validate_annassign(node *tree)
+{
+    int nch = NCH(tree);
+    int res = (validate_ntype(tree, annassign)
+               && validate_numnodes(tree, nch == 4 ? 4 : 2, "annassign")
+               && validate_colon(CHILD(tree, 0))
+               && validate_test(CHILD(tree, 1)));
+
+    if (res && nch == 4)
+        res = (validate_equal(CHILD(tree, 2))
+               && validate_test(CHILD(tree, 3)));
+    return (res);
+}
+
 static int
 validate_expr_stmt(node *tree)
 {
     int j;
     int nch = NCH(tree);
     int res = (validate_ntype(tree, expr_stmt)
-               && is_odd(nch)
                && validate_testlist_star_expr(CHILD(tree, 0)));
+
+    if (res && nch == 2 && TYPE(CHILD(tree, 1)) == annassign)
+        return validate_annassign(CHILD(tree, 1));
+    res = res && is_odd(nch);
 
     if (res && nch == 3
         && TYPE(CHILD(tree, 1)) == augassign) {

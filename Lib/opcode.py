@@ -79,6 +79,8 @@ def_op('SLICE+1', 31)
 def_op('SLICE+2', 32)
 def_op('SLICE+3', 33)
 
+def_op('SETUP_ANNOTATIONS', 39)
+
 def_op('STORE_SLICE+0', 40)
 def_op('STORE_SLICE+1', 41)
 def_op('STORE_SLICE+2', 42)
@@ -181,6 +183,7 @@ def_op('STORE_FAST', 125)       # Local variable number
 haslocal.append(125)
 def_op('DELETE_FAST', 126)      # Local variable number
 haslocal.append(126)
+name_op('STORE_ANNOTATION', 127) # Index in name list
 
 def_op('RAISE_VARARGS', 130)    # Number of raise arguments (1, 2, or 3)
 def_op('CALL_FUNCTION', 131)    # #args + (#kwargs << 8)
