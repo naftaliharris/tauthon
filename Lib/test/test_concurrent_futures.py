@@ -61,6 +61,14 @@ def _test_traceback():
     raise RuntimeError(123)
 
 
+class OldStyleError:  # Does not inherit from object
+    pass
+
+
+def _raise_old_style():
+    raise OldStyleError()
+
+
 class ExecutorMixin:
     worker_count = 5
 
@@ -433,6 +441,10 @@ class ExecutorTest:
         self.assertTrue(collected,
                         "Stale reference not collected within timeout.")
 
+    def test_old_style_exception(self):
+        future = self.executor.submit(_raise_old_style)
+        self.assertRaises(OldStyleError, future.result, timeout=60)
+
     def test_max_workers_negative(self):
         for number in (0, -1):
             with self.assertRaisesRegexp(ValueError,
@@ -551,25 +563,36 @@ class FutureTests(unittest.TestCase):
         rc, out, err = assert_python_ok('-c', """if 1:
             from concurrent.futures import Future
             raising_was_called = [False]
+            raising_old_style_was_called = [False]
             fn_was_called = [False]
 
             def raising_fn(callback_future):
                 raising_was_called[0] = True
                 raise Exception('doh!')
 
+            def raising_old_style_fn(callback_future):
+                raising_old_style_was_called[0] = True
+                class OldStyle:  # Does not inherit from object
+                    def __str__(self):
+                        return 'doh!'
+                raise OldStyle()
+
             def fn(callback_future):
                 fn_was_called[0] = True
 
             f = Future()
             f.add_done_callback(raising_fn)
+            f.add_done_callback(raising_old_style_fn)
             f.add_done_callback(fn)
             f.set_result(5)
             assert raising_was_called[0]
+            assert raising_old_style_was_called[0]
             assert fn_was_called[0]
             """)
         self.assertEqual(rc, 0)
         self.assertEqual(out, "")
         self.assertIn('Exception: doh!', err)
+        self.assertIn('OldStyle: doh!', err)
 
     def test_done_callback_already_successful(self):
         callback_result = [None]
@@ -733,6 +756,33 @@ class FutureTests(unittest.TestCase):
         t.start()
 
         self.assertTrue(isinstance(f1.exception(timeout=5), OSError))
+
+    def test_old_style_exception(self):
+        class OldStyle:  # Does not inherit from object
+            def __str__(self):
+                return 'doh!'
+        callback_exc_info = [None]
+        def fn(callback_future):
+            callback_exc_info[0] = callback_future.exception_info()
+        f = Future()
+        f.add_done_callback(fn)
+        try:
+            raise OldStyle()
+        except OldStyle:
+            want_exc_info = sys.exc_info()
+            f.set_exception_info(*want_exc_info[1:])
+        self.assertEqual(f.exception_info(), want_exc_info[1:])
+        self.assertEqual(callback_exc_info[0], want_exc_info[1:])
+        try:
+            f.result()
+        except OldStyle:
+            got_exc_info = sys.exc_info()
+        else:
+            self.fail('OldStyle exception not raised')
+        self.assertEqual(got_exc_info[:2], want_exc_info[:2])
+        got_tb = traceback.extract_tb(got_exc_info[2])
+        want_tb = traceback.extract_tb(want_exc_info[2])
+        self.assertEqual(got_tb[-len(want_tb):], want_tb)
 
 @test_support.reap_threads
 def test_main():

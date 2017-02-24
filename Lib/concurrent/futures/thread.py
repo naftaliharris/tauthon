@@ -54,7 +54,7 @@ class _WorkItem(object):
 
         try:
             result = self.fn(*self.args, **self.kwargs)
-        except BaseException:
+        except:
             self.future.set_exception_info(*sys.exc_info()[1:])
             # Break a reference cycle with the traceback (bpo-31249)
             self = None
@@ -80,7 +80,7 @@ def _worker(executor_reference, work_queue):
                 work_queue.put(None)
                 return
             del executor
-    except BaseException:
+    except:
         _base.LOGGER.critical('Exception in worker', exc_info=True)
 
 class ThreadPoolExecutor(_base.Executor):

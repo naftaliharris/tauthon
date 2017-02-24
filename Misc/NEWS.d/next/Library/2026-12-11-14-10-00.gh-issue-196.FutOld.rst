@@ -1,0 +1,4 @@
+:mod:`concurrent.futures` handles calls and done callbacks that raise an
+instance of a classic class.  Such a call left its future running forever
+in a thread pool and broke a process pool, and such a callback ended the
+worker thread.  Patch by Richard Hansen.
