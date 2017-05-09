@@ -52,9 +52,9 @@ class Test_GB18030(multibytecodec_support.TestBase, unittest.TestCase):
         # issue29990
         ("\xff\x30\x81\x30", "strict", None),
         ("\x81\x30\xff\x30", "strict", None),
-        ("abc\x81\x39\xff\x39\xc1\xc4", "replace", u"abc\ufffd\u804a"),
-        ("abc\xab\x36\xff\x30def", "replace", u'abc\ufffddef'),
-        ("abc\xbf\x38\xff\x32\xc1\xc4", "ignore", u"abc\u804a"),
+        ("abc\x81\x39\xff\x39\xc1\xc4", "replace", u"abc\ufffd\x39\ufffd\x39\u804a"),
+        ("abc\xab\x36\xff\x30def", "replace", u'abc\ufffd\x36\ufffd\x30def'),
+        ("abc\xbf\x38\xff\x32\xc1\xc4", "ignore", u"abc\x38\x32\u804a"),
     )
     has_iso10646 = True
 
