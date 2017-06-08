@@ -1,0 +1,2 @@
+Allow setting cell values for ``__closure__``, as Python 3.7 does
+(bpo-30486).
