@@ -185,6 +185,20 @@ class HelperFunctionsTests(unittest.TestCase):
         finally:
             pth_file.cleanup()
 
+    def test__getuserbase(self):
+        self.assertEqual(site._getuserbase(), sysconfig._getuserbase())
+
+    def test_get_path(self):
+        if sys.platform == 'darwin' and sys._framework:
+            scheme = 'osx_framework_user'
+        else:
+            scheme = os.name + '_user'
+        # normalized as sysconfig does it, also for an odd user base
+        for userbase in (site._getuserbase(), 'xoxo/', 'a//b/../c'):
+            self.assertEqual(site._get_path(userbase),
+                             sysconfig.get_path('purelib', scheme,
+                                                {'userbase': userbase}))
+
     @unittest.skipUnless(site.ENABLE_USER_SITE, "requires access to PEP 370 "
                           "user-site (site.ENABLE_USER_SITE)")
     def test_s_option(self):
@@ -466,6 +480,14 @@ class StartupImportTests(unittest.TestCase):
         self.assertIn('site', modules)
         # site imports traceback only for an error in a .pth file
         self.assertNotIn('traceback', modules)
+        # site finds the user site directory without sysconfig, and so
+        # without re, which Python 2.7 loaded at every start.  On
+        # Windows, aliasmbcs() still imports locale, which imports re.
+        self.assertNotIn('sysconfig', modules)
+        if sys.platform != 'win32':
+            for name in ('re', '_sre', 'sre_compile', 'sre_constants',
+                         'sre_parse'):
+                self.assertNotIn(name, modules)
 
 
 def test_main():

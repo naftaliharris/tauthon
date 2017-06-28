@@ -1,0 +1,5 @@
+site no longer imports sysconfig, and with it re (except on Windows), to
+find the user site directory, which makes the start of the interpreter
+faster.  A module of such a name next to a script, such as ``re.py``,
+now shadows the standard one for code that imports it later, as in
+Python 3.
