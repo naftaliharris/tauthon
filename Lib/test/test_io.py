@@ -2693,8 +2693,7 @@ class TextIOWrapperTest(unittest.TestCase):
              support.swap_attr(rot13, 'incrementalencoder', get_bad_encoder):
             t = io.TextIOWrapper(io.BytesIO(b'foo'), encoding="rot13")
         with self.assertRaises(TypeError):
-            t.write('bar')
-            t.flush()
+            t.write(u'bar')
 
     def test_illegal_decoder(self):
         # Issue #17106
