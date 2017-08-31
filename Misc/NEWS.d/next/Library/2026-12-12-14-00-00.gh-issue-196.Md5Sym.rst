@@ -1,0 +1,3 @@
+The functions of the bundled MD5 implementation are named ``_Py_md5_*``,
+so a built-in or shared ``_md5`` module no longer clashes with libraries
+that have their own ``md5_init()`` (Debian bug 868366).
