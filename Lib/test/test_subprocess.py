@@ -592,6 +592,31 @@ class ProcessTestCase(BaseTestCase):
         self.assertEqual(stdout, None)
         self.assertStderrEqual(stderr, "pineapple")
 
+    def test_text(self):
+        # text=True is universal_newlines=True: the native str with
+        # translated newlines, as in Python 2.7.
+        p = subprocess.Popen([sys.executable, "-c",
+                              "import sys, os; " + SETBINARY +
+                              "sys.stdout.write('1\\r\\n2\\r3\\n4')"],
+                             stdout=subprocess.PIPE, text=True)
+        stdout = p.communicate()[0]
+        self.assertEqual(stdout, '1\n2\n3\n4')
+        self.assertIsInstance(stdout, str)
+        self.assertTrue(p.text_mode)
+        self.assertTrue(p.universal_newlines)
+
+    def test_universal_newlines_and_text(self):
+        with self.assertRaises(subprocess.SubprocessError):
+            subprocess.Popen([sys.executable, "-c", "pass"],
+                             universal_newlines=True, text=False)
+
+    def test_check_output_input_none_text(self):
+        output = subprocess.check_output(
+                [sys.executable, "-c",
+                 "import sys; print('XX' if sys.stdin.read() else '')"],
+                input=None, text=True)
+        self.assertNotIn('XX', output)
+
     def test_check_output_input_none_encoding_errors(self):
         output = subprocess.check_output(
                 [sys.executable, "-c", "print('foo')"],

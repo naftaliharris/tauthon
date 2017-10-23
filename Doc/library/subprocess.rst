@@ -436,7 +436,7 @@ functions.
                  cwd=None, env=None, universal_newlines=False, \
                  startupinfo=None, creationflags=0, restore_signals=False, \
                  start_new_session=False, pass_fds=(), encoding=None, \
-                 errors=None)
+                 errors=None, text=None)
 
    Execute a child program in a new process.  On Unix, the class uses
    :meth:`os.execvp`-like behavior to execute the child program.  On Windows,
@@ -601,6 +601,10 @@ functions.
       :attr:`stdout`, :attr:`stdin` and :attr:`stderr` are not updated by the
       communicate() method.
 
+   *text* is an alias of *universal_newlines*, as in Python 3: the streams
+   and the output of :meth:`communicate` are native strings with translated
+   newlines.
+
    If *encoding* or *errors* are specified, the file objects *stdin*,
    *stdout* and *stderr* are :class:`io.TextIOWrapper` objects of that
    encoding and error handler, and :meth:`communicate` takes and returns
@@ -608,7 +612,7 @@ functions.
    locale encoding is used.
 
    .. versionchanged:: 2.8
-      *encoding* and *errors* were added.
+      *text*, *encoding* and *errors* were added.
 
    If given, *startupinfo* will be a :class:`STARTUPINFO` object, which is
    passed to the underlying ``CreateProcess`` function.

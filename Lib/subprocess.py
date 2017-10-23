@@ -641,7 +641,7 @@ class Popen(object):
                  cwd=None, env=None, universal_newlines=False,
                  startupinfo=None, creationflags=0,
                  restore_signals=False, start_new_session=False,
-                 pass_fds=(), encoding=None, errors=None):
+                 pass_fds=(), encoding=None, errors=None, text=None):
         """Create new Popen instance."""
         _cleanup()
         # Held while anything is calling waitpid before returncode has been
@@ -692,6 +692,13 @@ class Popen(object):
         self.stderr = None
         self.pid = None
         self.returncode = None
+        # Validate the combinations of text and universal_newlines
+        if text is not None and universal_newlines and not text:
+            raise SubprocessError('Cannot disambiguate when both text '
+                                  'and universal_newlines are supplied but '
+                                  'different. Pass one or the other.')
+        if text:
+            universal_newlines = True
         # Text with an encoding is unicode, as in Python 3.  Text without
         # one is the native str of the universal_newlines of Python 2.7.
         self.encoding = encoding
