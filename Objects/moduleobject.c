@@ -202,6 +202,34 @@ module_repr(PyModuleObject *m)
     return PyString_FromFormat("<module '%s' from '%s'>", name, filename);
 }
 
+/* PEP 562: a name the module does not have goes to its __getattr__, if it
+   defines one.  Without it the AttributeError stays as it is. */
+static PyObject *
+module_getattro(PyModuleObject *m, PyObject *name)
+{
+    static PyObject *getattr_str = NULL;
+    PyObject *attr, *getattr;
+
+    attr = PyObject_GenericGetAttr((PyObject *)m, name);
+    if (attr || !PyErr_ExceptionMatches(PyExc_AttributeError) ||
+        m->md_dict == NULL)
+        return attr;
+    if (getattr_str == NULL) {
+        getattr_str = PyString_InternFromString("__getattr__");
+        if (getattr_str == NULL)
+            return NULL;
+    }
+    getattr = PyDict_GetItem(m->md_dict, getattr_str);
+    if (getattr == NULL)
+        return NULL;
+    /* clearing the error and the call may remove __getattr__ */
+    Py_INCREF(getattr);
+    PyErr_Clear();
+    attr = PyObject_CallFunctionObjArgs(getattr, name, NULL);
+    Py_DECREF(getattr);
+    return attr;
+}
+
 /* We only need a traverse function, no clear function: If the module
    is in a cycle, md_dict will be cleared as well, which will break
    the cycle. */
@@ -235,7 +263,7 @@ PyTypeObject PyModule_Type = {
     0,                                          /* tp_hash */
     0,                                          /* tp_call */
     0,                                          /* tp_str */
-    PyObject_GenericGetAttr,                    /* tp_getattro */
+    (getattrofunc)module_getattro,              /* tp_getattro */
     PyObject_GenericSetAttr,                    /* tp_setattro */
     0,                                          /* tp_as_buffer */
     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC |
