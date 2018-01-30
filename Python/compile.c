@@ -199,7 +199,7 @@ static int compiler_call_helper(struct compiler *c, Py_ssize_t n,
                                 expr_ty kwargs);
 
 static PyCodeObject *assemble(struct compiler *, int addNone);
-static PyObject *__doc__;
+static PyObject *__doc__, *__annotations__;
 
 #define COMPILER_CAPSULE_NAME_COMPILER_UNIT "compile.c compiler unit"
 
@@ -282,6 +282,11 @@ PyAST_Compile(mod_ty mod, const char *filename, PyCompilerFlags *flags,
     if (!__doc__) {
         __doc__ = PyString_InternFromString("__doc__");
         if (!__doc__)
+            return NULL;
+    }
+    if (!__annotations__) {
+        __annotations__ = PyString_InternFromString("__annotations__");
+        if (!__annotations__)
             return NULL;
     }
 
@@ -871,8 +876,6 @@ opcode_stack_effect(int opcode, int oparg)
             return -3;
         case SETUP_ANNOTATIONS:
             return 0;
-        case STORE_ANNOTATION:
-            return -1;
         case YIELD_VALUE:
             return 0;
         case YIELD_FROM:
@@ -4421,8 +4424,10 @@ compiler_annassign(struct compiler *c, stmt_ty s)
                 return 0;
             }
             VISIT(c, expr, s->v.AnnAssign.annotation);
-            /* ADDOP_N decrefs its argument */
-            ADDOP_N(c, STORE_ANNOTATION, mangled, names);
+            ADDOP_NAME(c, LOAD_NAME, __annotations__, names);
+            ADDOP_O(c, LOAD_CONST, mangled, consts);
+            Py_DECREF(mangled);
+            ADDOP(c, STORE_SUBSCR);
         }
         break;
     case Attribute_kind:

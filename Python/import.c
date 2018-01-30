@@ -88,10 +88,10 @@ typedef unsigned short mode_t;
        Python 2.8a0  62301 (WITH_CLEANUP, LOAD_LOCALS and BUILD_CLASS of 2.7
                             back, WITH_CLEANUP_START and LOAD_BUILD_CLASS
                             moved)
-       Python 2.8a0  62310 (PEP 526 variable annotations, STORE_ANNOTATION)
+       Python 2.8a0  62311 (PEP 526 variable annotations)
 .
 */
-#define MAGIC (62310 | ((long)'\r'<<16) | ((long)'\n'<<24))
+#define MAGIC (62311 | ((long)'\r'<<16) | ((long)'\n'<<24))
 
 /* The magic number of Python 2.7.  Its bytecode is a subset of Tauthon's,
    and marshal reads its code objects, so Tauthon runs its .pyc files too,
