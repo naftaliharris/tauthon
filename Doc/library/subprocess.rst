@@ -41,13 +41,14 @@ convenience functions.  For more advanced use cases when these do not
 meet your needs, use the underlying :class:`Popen` interface.
 
 
-.. function:: run(args, *, stdin=None, input=None, stdout=None, stderr=None, shell=False, timeout=None, check=False, **other_popen_kwargs)
+.. function:: run(args, *, stdin=None, input=None, stdout=None, stderr=None, capture_output=False, shell=False, timeout=None, check=False, **other_popen_kwargs)
 
    Run the command described by *args*.  Wait for command to complete, then
    return a :class:`CompletedProcess` instance.
 
    This does not capture stdout or stderr by default.  To do so, pass
-   :data:`PIPE` for the *stdout* and/or *stderr* arguments.
+   :data:`PIPE` for the *stdout* and/or *stderr* arguments, or set
+   *capture_output* to true to capture both.
 
    The *timeout* argument is passed to :meth:`Popen.communicate`.  If the
    timeout expires, the child process will be killed and waited for.  The
@@ -74,9 +75,9 @@ meet your needs, use the underlying :class:`Popen` interface.
         ...
       subprocess.CalledProcessError: Command 'exit 1' returned non-zero exit status 1
 
-      >>> subprocess.run(["ls", "-l", "/dev/null"], stdout=subprocess.PIPE)
+      >>> subprocess.run(["ls", "-l", "/dev/null"], capture_output=True)
       CompletedProcess(args=['ls', '-l', '/dev/null'], returncode=0,
-      stdout='crw-rw-rw- 1 root root 1, 3 Jan 23 16:23 /dev/null\n')
+      stdout='crw-rw-rw- 1 root root 1, 3 Jan 23 16:23 /dev/null\n', stderr='')
 
    .. versionadded:: 2.8
 
