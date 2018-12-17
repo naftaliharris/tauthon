@@ -143,6 +143,10 @@ codecctx_errors_set(MultibyteStatefulCodecContext *self, PyObject *value,
     PyObject *cb;
     const char *str;
 
+    if (value == NULL) {
+        PyErr_SetString(PyExc_AttributeError, "cannot delete attribute");
+        return -1;
+    }
     /* Python 2: a str, or unicode as in Python 3 */
     if (PyString_Check(value))
         str = PyString_AS_STRING(value);
