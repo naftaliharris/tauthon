@@ -570,8 +570,9 @@ static arc arcs_21_2[2] = {
     {31, 3},
     {0, 2},
 };
-static arc arcs_21_3[1] = {
-    {26, 4},
+static arc arcs_21_3[2] = {
+    {56, 4},
+    {9, 4},
 };
 static arc arcs_21_4[1] = {
     {0, 4},
@@ -580,7 +581,7 @@ static state states_21[5] = {
     {1, arcs_21_0},
     {1, arcs_21_1},
     {2, arcs_21_2},
-    {1, arcs_21_3},
+    {2, arcs_21_3},
     {1, arcs_21_4},
 };
 static arc arcs_22_0[2] = {
