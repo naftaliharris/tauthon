@@ -1116,7 +1116,7 @@ class Array:
         size = getsize(self.data)
         if trace:
             print >>sys.stderr, self.name+":", size*len(self.data), "bytes"
-        file.write("static ")
+        file.write("static const ")
         if size == 1:
             file.write("unsigned char")
         elif size == 2:
