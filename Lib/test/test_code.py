@@ -101,6 +101,7 @@ consts: ('None',)
 
 """
 
+import inspect
 import unittest
 import weakref
 from test.test_support import run_doctest, run_unittest, cpython_only
@@ -132,6 +133,57 @@ class CodeTest(unittest.TestCase):
         self.assertEqual(co.co_filename, "filename")
         self.assertEqual(co.co_name, "funcname")
         self.assertEqual(co.co_firstlineno, 15)
+
+    def test_replace(self):
+        def func():
+            x = 1
+            return x
+        code = func.__code__
+
+        # different co_name, co_varnames, co_consts
+        def func2():
+            y = 2
+            return y
+        code2 = func2.__code__
+
+        for attr, value in (
+            ("co_argcount", 0),
+            ("co_kwonlyargcount", 0),
+            ("co_nlocals", 0),
+            ("co_stacksize", 0),
+            ("co_flags", code.co_flags | inspect.CO_COROUTINE),
+            ("co_firstlineno", 100),
+            ("co_code", code2.co_code),
+            ("co_consts", code2.co_consts),
+            ("co_names", ("myname",)),
+            ("co_varnames", code2.co_varnames),
+            ("co_freevars", ("freevar",)),
+            ("co_cellvars", ("cellvar",)),
+            ("co_filename", "newfilename"),
+            ("co_name", "newname"),
+            ("co_lnotab", code2.co_lnotab),
+        ):
+            new_code = code.replace(**{attr: value})
+            self.assertEqual(getattr(new_code, attr), value, attr)
+
+    def test_replace_keeps_kwonlyargcount(self):
+        # Automat 22.10.0 renames functions with replace(co_name=...)
+        def func(a, *, b):
+            return a, b
+        func.__code__ = func.__code__.replace(co_name="renamed")
+        self.assertEqual(func.__code__.co_name, "renamed")
+        self.assertEqual(func.__code__.co_kwonlyargcount, 1)
+        self.assertEqual(func(1, b=2), (1, 2))
+
+    def test_replace_errors(self):
+        code = (lambda: None).__code__
+        self.assertRaises(TypeError, code.replace, 0)
+        self.assertRaises(TypeError, code.replace, co_spam=0)
+        self.assertRaises(ValueError, code.replace, co_argcount=-1)
+        self.assertRaises(ValueError, code.replace, co_stacksize=-1)
+        self.assertRaises(TypeError, code.replace, co_names=(1,))
+        self.assertRaises(TypeError, code.replace, co_consts=[])
+        self.assertRaises(TypeError, code.replace, co_name=u"name")
 
 
 def isinterned(s):
