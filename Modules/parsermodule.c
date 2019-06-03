@@ -1782,7 +1782,7 @@ validate_yield_or_testlist(node *tree, int tse)
 
 /*  annassign:
  *
- *      ':' test ['=' (yield_expr|testlist)]
+ *      ':' test ['=' (yield_expr|testlist_star_expr)]
  */
 static int
 validate_annassign(node *tree)
@@ -1795,7 +1795,7 @@ validate_annassign(node *tree)
 
     if (res && nch == 4)
         res = (validate_equal(CHILD(tree, 2))
-               && validate_yield_or_testlist(CHILD(tree, 3), 0));
+               && validate_yield_or_testlist(CHILD(tree, 3), 1));
     return (res);
 }
 
