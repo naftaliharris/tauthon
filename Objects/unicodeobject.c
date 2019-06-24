@@ -193,6 +193,8 @@ static PyObject *unicode_empty = NULL;
 /* Forward declaration */
 Py_LOCAL_INLINE(int)
 _PyUnicodeWriter_WriteCharInline(_PyUnicodeWriter *writer, Py_UCS4 ch);
+Py_LOCAL_INLINE(void)
+_PyUnicodeWriter_InitWithBuffer(_PyUnicodeWriter *writer, PyObject *buffer);
 
 /* Single character Unicode strings in the Latin-1 range are being
    shared as well. */
@@ -5104,6 +5106,7 @@ PyUnicode_DecodeUTF8Stateful(const char *s,
     _PyUnicodeWriter writer;
     const char *starts = s;
     const char *end = s + size;
+    PyObject *u;
 
     Py_ssize_t startinpos;
     Py_ssize_t endinpos;
@@ -5124,13 +5127,20 @@ PyUnicode_DecodeUTF8Stateful(const char *s,
         return get_latin1_char((unsigned char)s[0]);
     }
 
-    _PyUnicodeWriter_Init(&writer);
-    writer.min_length = size;
-    if (_PyUnicodeWriter_Prepare(&writer, writer.min_length, 127) == -1)
-        goto onError;
+    /* fast path: try ASCII string. */
+    u = _PyUnicode_Create(size, 127);
+    if (u == NULL)
+        return NULL;
+    s += ascii_decode(s, end, PyUnicode_DATA(u));
+    if (s == end) {
+        if (consumed)
+            *consumed = size;
+        return unicode_finish(u);
+    }
 
-    writer.pos = ascii_decode(s, end, writer.data);
-    s += writer.pos;
+    /* Use _PyUnicodeWriter after fast path is failed. */
+    _PyUnicodeWriter_InitWithBuffer(&writer, u);
+    writer.pos = s - starts;
     while (s < end) {
         Py_UCS4 ch;
         int kind = writer.kind;
@@ -6859,6 +6869,7 @@ PyUnicode_DecodeASCII(const char *s,
     const char *e;
     PyObject *errorHandler = NULL;
     PyObject *exc = NULL;
+    PyObject *u;
 
     if (size == 0)
         _Py_RETURN_UNICODE_EMPTY();
@@ -6867,20 +6878,21 @@ PyUnicode_DecodeASCII(const char *s,
     if (size == 1 && (unsigned char)s[0] < 128)
         return get_latin1_char((unsigned char)s[0]);
 
-    _PyUnicodeWriter_Init(&writer);
-    writer.min_length = size;
-    if (_PyUnicodeWriter_Prepare(&writer, writer.min_length, 127) < 0)
+    /* Shortcut for simple case */
+    u = _PyUnicode_Create(size, 127);
+    if (u == NULL)
         return NULL;
-
     e = s + size;
-    data = writer.data;
-    outpos = ascii_decode(s, e, (Py_UCS1 *)data);
-    writer.pos = outpos;
-    if (writer.pos == size)
-        return _PyUnicodeWriter_Finish(&writer);
+    outpos = ascii_decode(s, e, PyUnicode_DATA(u));
+    if (outpos == size)
+        return unicode_finish(u);
 
-    s += writer.pos;
+    _PyUnicodeWriter_InitWithBuffer(&writer, u);
+    writer.pos = outpos;
+
+    s += outpos;
     kind = writer.kind;
+    data = writer.data;
     while (s < e) {
         unsigned char c = (unsigned char)*s;
         if (c < 128) {
@@ -13332,6 +13344,16 @@ _PyUnicodeWriter_Update(_PyUnicodeWriter *writer)
     writer->maxchar = PyUnicode_MAX_CHAR_VALUE(writer->buffer);
     writer->data = PyUnicode_DATA(writer->buffer);
     writer->kind = PyUnicode_KIND(writer->buffer);
+}
+
+/* Initialize _PyUnicodeWriter with initial buffer */
+Py_LOCAL_INLINE(void)
+_PyUnicodeWriter_InitWithBuffer(_PyUnicodeWriter *writer, PyObject *buffer)
+{
+    memset(writer, 0, sizeof(*writer));
+    writer->buffer = buffer;
+    _PyUnicodeWriter_Update(writer);
+    writer->min_length = writer->size;
 }
 
 void
