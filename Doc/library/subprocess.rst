@@ -436,7 +436,8 @@ functions.
                  cwd=None, env=None, universal_newlines=False, \
                  startupinfo=None, creationflags=0, restore_signals=False, \
                  start_new_session=False, pass_fds=(), encoding=None, \
-                 errors=None, text=None)
+                 errors=None, text=None, user=None, group=None, \
+                 extra_groups=None)
 
    Execute a child program in a new process.  On Unix, the class uses
    :meth:`os.execvp`-like behavior to execute the child program.  On Windows,
@@ -569,6 +570,27 @@ functions.
 
    .. versionchanged:: 2.8
       *pass_fds*, *restore_signals* and *start_new_session* were added.
+
+   If *group* is not ``None``, the setregid() system call will be made in the
+   child process prior to the execution of the subprocess.  If the provided
+   value is a string, it will be looked up via :func:`grp.getgrnam()` and the
+   value in ``gr_gid`` will be used.  If the value is an integer, it will be
+   passed verbatim.  (Unix only)
+
+   If *extra_groups* is not ``None``, the setgroups() system call will be
+   made in the child process prior to the execution of the subprocess.
+   Strings provided in *extra_groups* will be looked up via
+   :func:`grp.getgrnam()` and the values in ``gr_gid`` will be used.  Integer
+   values will be passed verbatim.  (Unix only)
+
+   If *user* is not ``None``, the setreuid() system call will be made in the
+   child process prior to the execution of the subprocess.  If the provided
+   value is a string, it will be looked up via :func:`pwd.getpwnam()` and the
+   value in ``pw_uid`` will be used.  If the value is an integer, it will be
+   passed verbatim.  (Unix only)
+
+   .. versionchanged:: 2.8
+      *user*, *group* and *extra_groups* were added.
 
    If *cwd* is not ``None``, the child's current directory will be changed to *cwd*
    before it is executed.  Note that this directory is not considered when

@@ -641,7 +641,8 @@ class Popen(object):
                  cwd=None, env=None, universal_newlines=False,
                  startupinfo=None, creationflags=0,
                  restore_signals=False, start_new_session=False,
-                 pass_fds=(), encoding=None, errors=None, text=None):
+                 pass_fds=(), encoding=None, errors=None, text=None,
+                 user=None, group=None, extra_groups=None):
         """Create new Popen instance."""
         _cleanup()
         # Held while anything is calling waitpid before returncode has been
@@ -687,6 +688,87 @@ class Popen(object):
         self._restore_signals = restore_signals
         self._start_new_session = start_new_session
         self._pass_fds = pass_fds
+
+        gid = None
+        if group is not None:
+            if not hasattr(os, 'setregid'):
+                raise ValueError("The 'group' parameter is not supported on the "
+                                 "current platform")
+
+            elif isinstance(group, basestring):
+                try:
+                    import grp
+                except ImportError:
+                    raise ValueError("The group parameter cannot be a string "
+                                     "on systems without the grp module")
+
+                gid = grp.getgrnam(group).gr_gid
+            elif isinstance(group, (int, long)):
+                gid = group
+            else:
+                raise TypeError("Group must be a string or an integer, not {}"
+                                .format(type(group)))
+
+            if gid < 0:
+                raise ValueError("Group ID cannot be negative, got %s" % gid)
+
+        gids = None
+        if extra_groups is not None:
+            if not hasattr(os, 'setgroups'):
+                raise ValueError("The 'extra_groups' parameter is not "
+                                 "supported on the current platform")
+
+            elif isinstance(extra_groups, basestring):
+                raise ValueError("Groups must be a list, not a string")
+
+            gids = []
+            for extra_group in extra_groups:
+                if isinstance(extra_group, basestring):
+                    try:
+                        import grp
+                    except ImportError:
+                        raise ValueError("Items in extra_groups cannot be "
+                                         "strings on systems without the "
+                                         "grp module")
+
+                    gids.append(grp.getgrnam(extra_group).gr_gid)
+                elif isinstance(extra_group, (int, long)):
+                    gids.append(extra_group)
+                else:
+                    raise TypeError("Items in extra_groups must be a string "
+                                    "or integer, not {}"
+                                    .format(type(extra_group)))
+
+            # make sure that the gids are all positive here so we can do less
+            # checking in the C code
+            for gid_check in gids:
+                if gid_check < 0:
+                    raise ValueError("Group ID cannot be negative, got %s"
+                                     % gid_check)
+
+        uid = None
+        if user is not None:
+            if not hasattr(os, 'setreuid'):
+                raise ValueError("The 'user' parameter is not supported on "
+                                 "the current platform")
+
+            elif isinstance(user, basestring):
+                try:
+                    import pwd
+                except ImportError:
+                    raise ValueError("The user parameter cannot be a string "
+                                     "on systems without the pwd module")
+                uid = pwd.getpwnam(user).pw_uid
+            elif isinstance(user, (int, long)):
+                uid = user
+            else:
+                raise TypeError("User must be a string or an integer")
+
+            if uid < 0:
+                raise ValueError("User ID cannot be negative, got %s" % uid)
+        self._gid = gid
+        self._gids = gids
+        self._uid = uid
         self.stdin = None
         self.stdout = None
         self.stderr = None
@@ -1496,7 +1578,8 @@ class Popen(object):
                             _fd(errread), _fd(errwrite),
                             errpipe_read, errpipe_write,
                             self._restore_signals, self._start_new_session,
-                            -1, None, None, None, -1,
+                            -1, self._gid, self._gids,
+                            self._uid, -1,
                             preexec_fn)
                     self._child_created = True
                 finally:

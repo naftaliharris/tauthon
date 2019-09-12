@@ -1338,6 +1338,106 @@ class POSIXProcessTestCase(BaseTestCase):
             child_sid = int(output)
             self.assertNotEqual(parent_sid, child_sid)
 
+    @unittest.skipUnless(hasattr(os, 'setreuid'), 'no setreuid on platform')
+    def test_user(self):
+        # For code coverage of the user parameter.  We don't care if we get a
+        # permission error from it depending on the test execution environment,
+        # that still indicates that it was called.
+        import pwd
+        uid = os.geteuid()
+        test_users = [65534 if uid != 65534 else 65533, uid]
+        name_uid = "nobody" if sys.platform != 'darwin' else "unknown"
+        try:
+            pwd.getpwnam(name_uid)
+            test_users.append(name_uid)
+        except KeyError:
+            # unknown user name
+            name_uid = None
+
+        for user in test_users:
+            try:
+                output = subprocess.check_output(
+                        [sys.executable, "-c",
+                         "import os; print(os.getuid())"],
+                        user=user)
+            except OSError as e:
+                if e.errno not in (errno.EACCES, errno.EPERM):
+                    raise
+            else:
+                if isinstance(user, str):
+                    user_uid = pwd.getpwnam(user).pw_uid
+                else:
+                    user_uid = user
+                child_user = int(output)
+                self.assertEqual(child_user, user_uid)
+
+        with self.assertRaises(ValueError):
+            subprocess.check_call([sys.executable, "-c", "pass"], user=-1)
+
+        with self.assertRaises(OverflowError):
+            subprocess.check_call([sys.executable, "-c", "pass"],
+                                  cwd=os.curdir, env=os.environ, user=2**64)
+
+    @unittest.skipUnless(hasattr(os, 'setregid'), 'no setregid() on platform')
+    def test_group(self):
+        import grp
+        gid = os.getegid()
+        group_list = [65534 if gid != 65534 else 65533, gid,
+                      grp.getgrgid(gid).gr_name]
+
+        for group in group_list:
+            try:
+                output = subprocess.check_output(
+                        [sys.executable, "-c",
+                         "import os; print(os.getgid())"],
+                        group=group)
+            except OSError as e:
+                if e.errno not in (errno.EACCES, errno.EPERM):
+                    raise
+            else:
+                if isinstance(group, str):
+                    group_gid = grp.getgrnam(group).gr_gid
+                else:
+                    group_gid = group
+
+                child_group = int(output)
+                self.assertEqual(child_group, group_gid)
+
+        # make sure we bomb on negative values
+        with self.assertRaises(ValueError):
+            subprocess.check_call([sys.executable, "-c", "pass"], group=-1)
+
+        with self.assertRaises(OverflowError):
+            subprocess.check_call([sys.executable, "-c", "pass"],
+                                  cwd=os.curdir, env=os.environ, group=2**64)
+
+    @unittest.skipUnless(hasattr(os, 'setgroups'), 'no setgroups() on platform')
+    def test_extra_groups(self):
+        import json
+        gid = os.getegid()
+        group_list = [65534 if gid != 65534 else 65533]
+        try:
+            output = subprocess.check_output(
+                    [sys.executable, "-c",
+                     "import os, sys, json; json.dump(os.getgroups(), sys.stdout)"],
+                    extra_groups=group_list)
+        except OSError as e:
+            if e.errno not in (errno.EACCES, errno.EPERM):
+                raise
+            self.skipTest("setgroup() EPERM; this test may require root.")
+        else:
+            self.assertEqual(set(group_list), set(json.loads(output)))
+
+    def test_extra_groups_invalid_gid_t_values(self):
+        with self.assertRaises(ValueError):
+            subprocess.check_call([sys.executable, "-c", "pass"],
+                                  extra_groups=[-1])
+
+        with self.assertRaises(ValueError):
+            subprocess.check_call([sys.executable, "-c", "pass"],
+                                  cwd=os.curdir, env=os.environ,
+                                  extra_groups=[2**64])
+
     def test_pass_fds(self):
         fd_status = test_support.findfile("fd_status.py",
                                           subdir="subprocessdata")
