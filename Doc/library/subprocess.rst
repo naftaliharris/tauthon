@@ -437,7 +437,7 @@ functions.
                  startupinfo=None, creationflags=0, restore_signals=False, \
                  start_new_session=False, pass_fds=(), encoding=None, \
                  errors=None, text=None, user=None, group=None, \
-                 extra_groups=None)
+                 extra_groups=None, umask=-1)
 
    Execute a child program in a new process.  On Unix, the class uses
    :meth:`os.execvp`-like behavior to execute the child program.  On Windows,
@@ -589,8 +589,11 @@ functions.
    value in ``pw_uid`` will be used.  If the value is an integer, it will be
    passed verbatim.  (Unix only)
 
+   If *umask* is not negative, the umask() system call will be made in the
+   child process prior to the execution of the subprocess.  (Unix only)
+
    .. versionchanged:: 2.8
-      *user*, *group* and *extra_groups* were added.
+      *user*, *group*, *extra_groups* and *umask* were added.
 
    If *cwd* is not ``None``, the child's current directory will be changed to *cwd*
    before it is executed.  Note that this directory is not considered when

@@ -642,7 +642,7 @@ class Popen(object):
                  startupinfo=None, creationflags=0,
                  restore_signals=False, start_new_session=False,
                  pass_fds=(), encoding=None, errors=None, text=None,
-                 user=None, group=None, extra_groups=None):
+                 user=None, group=None, extra_groups=None, umask=-1):
         """Create new Popen instance."""
         _cleanup()
         # Held while anything is calling waitpid before returncode has been
@@ -688,6 +688,7 @@ class Popen(object):
         self._restore_signals = restore_signals
         self._start_new_session = start_new_session
         self._pass_fds = pass_fds
+        self._umask = umask
 
         gid = None
         if group is not None:
@@ -1579,7 +1580,7 @@ class Popen(object):
                             errpipe_read, errpipe_write,
                             self._restore_signals, self._start_new_session,
                             -1, self._gid, self._gids,
-                            self._uid, -1,
+                            self._uid, self._umask,
                             preexec_fn)
                     self._child_created = True
                 finally:

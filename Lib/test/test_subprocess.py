@@ -1438,6 +1438,27 @@ class POSIXProcessTestCase(BaseTestCase):
                                   cwd=os.curdir, env=os.environ,
                                   extra_groups=[2**64])
 
+    def test_umask(self):
+        tmpdir = None
+        try:
+            tmpdir = tempfile.mkdtemp()
+            name = os.path.join(tmpdir, "beans")
+            # We set an unusual umask in the child so as a unique mode
+            # for us to test the child's touched file for.
+            subprocess.check_call(
+                    [sys.executable, "-c", "open(%r, 'w').close()" % name],
+                    umask=0o053)
+            # Ignore execute permissions entirely in our test,
+            # filesystems could be mounted to ignore or force that.
+            st_mode = os.stat(name).st_mode & 0o666
+            expected_mode = 0o624
+            self.assertEqual(expected_mode, st_mode,
+                             msg='%o != %o' % (expected_mode, st_mode))
+        finally:
+            if tmpdir is not None:
+                import shutil
+                shutil.rmtree(tmpdir)
+
     def test_pass_fds(self):
         fd_status = test_support.findfile("fd_status.py",
                                           subdir="subprocessdata")
