@@ -572,7 +572,13 @@ Py_Main(int argc, char **argv)
 #ifdef WITH_NEXT_FRAMEWORK
     else if ((p = getenv("__PYVENV_LAUNCHER__")) && *p != '\0') {
         /* Used by Mac/Tools/pythonw.c to forward the path of the stub
-           executable, which may be in a virtual environment. */
+           executable, which may be in a virtual environment.  The program
+           name must stay valid, so keep a copy, and remove the variable so
+           that other interpreters started from this one do not see it. */
+        p = strdup(p);
+        if (p == NULL)
+            Py_FatalError("not enough memory to copy __PYVENV_LAUNCHER__");
+        unsetenv("__PYVENV_LAUNCHER__");
         Py_SetProgramName(p);
     }
 #endif
