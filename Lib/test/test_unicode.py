@@ -2391,6 +2391,44 @@ class CAPITest(unittest.TestCase):
         script_helper.assert_python_ok('-c', code)
 
     @test_support.cpython_only
+    def test_as_kind(self):
+        # Tauthon: _PyUnicode_AsKind() stays exported, as in CPython 3.3
+        # to 3.8
+        ctypes = test_support.import_module('ctypes')
+        as_kind = ctypes.pythonapi._PyUnicode_AsKind
+        as_kind.restype = ctypes.c_void_p
+        as_kind.argtypes = [ctypes.py_object, ctypes.c_uint]
+        free = ctypes.pythonapi.PyMem_Free
+        free.argtypes = [ctypes.c_void_p]
+        for text, kinds in ((u'ab', (2, 4)), (u'a\xe9', (2, 4)),
+                            (u'a\u20ac', (4,))):
+            for kind, unit in ((2, ctypes.c_uint16), (4, ctypes.c_uint32)):
+                if kind not in kinds:
+                    continue
+                buf = as_kind(text, kind)
+                self.assertEqual((unit * len(text)).from_address(buf)[:],
+                                 [ord(c) for c in text])
+                free(buf)
+        for text, kind in ((u'ab', 1), (u'a\u20ac', 2), (u'a\U0001f600', 4),
+                           (u'ab', 3)):
+            self.assertRaises(SystemError, as_kind, text, kind)
+        # in Python 2.7 ABI mode new strings are stored wider than their
+        # characters need
+        from test.support import script_helper
+        code = r'''if 1:
+            import ctypes, _testcapi
+            as_kind = ctypes.pythonapi._PyUnicode_AsKind
+            as_kind.restype = ctypes.c_void_p
+            as_kind.argtypes = [ctypes.py_object, ctypes.c_uint]
+            _testcapi.unicode_enter_abi27()
+            buf = as_kind(u''.join([u'a', u'b']), 2)
+            assert (ctypes.c_uint16 * 2).from_address(buf)[:] == [97, 98]
+            ctypes.pythonapi.PyMem_Free.argtypes = [ctypes.c_void_p]
+            ctypes.pythonapi.PyMem_Free(buf)
+            '''
+        script_helper.assert_python_ok('-c', code)
+
+    @test_support.cpython_only
     def test_abi27_wide_search(self):
         # Tauthon: in Python 2.7 ABI mode new strings are stored in the width
         # of Py_UNICODE.  They must still be found in older, narrower strings.
