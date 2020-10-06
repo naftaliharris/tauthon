@@ -1,0 +1,2 @@
+Add :func:`abc.update_abstractmethods`, which recalculates the abstract
+methods of a class, from Python 3.10.
