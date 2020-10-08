@@ -3,6 +3,7 @@ import os.path
 import sys
 from test import test_support
 from ctypes import *
+import ctypes.util
 from ctypes.util import find_library
 from ctypes.test import is_resource_enabled
 
@@ -73,7 +74,7 @@ class Test_OpenGL_libs(unittest.TestCase):
 
 @unittest.skipUnless(sys.platform.startswith('linux'),
                      'Test only valid for Linux')
-class LibPathFindTest(unittest.TestCase):
+class FindLibraryLinux(unittest.TestCase):
     def test_find_on_libpath(self):
         import shutil
         import subprocess
@@ -114,6 +115,15 @@ class LibPathFindTest(unittest.TestCase):
             # now check that the .so can be found (since in
             # LD_LIBRARY_PATH)
             self.assertEqual(find_library(libname), 'lib%s.so' % libname)
+
+    def test_find_library_with_gcc(self):
+        with test_support.swap_attr(ctypes.util, "_findSoname_ldconfig", lambda *args: None):
+            self.assertNotEqual(find_library('c'), None)
+
+    def test_find_library_with_ld(self):
+        with test_support.swap_attr(ctypes.util, "_findSoname_ldconfig", lambda *args: None), \
+             test_support.swap_attr(ctypes.util, "_findLib_gcc", lambda *args: None):
+            self.assertNotEqual(find_library('c'), None)
 
 
 if __name__ == "__main__":
