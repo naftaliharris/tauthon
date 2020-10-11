@@ -127,6 +127,12 @@
 /* Define to 1 if you have the 'clock_settime' function. */
 #undef HAVE_CLOCK_SETTIME
 
+/* Define to 1 if you have the 'closefrom' function. */
+#undef HAVE_CLOSEFROM
+
+/* Define to 1 if you have the 'close_range' function. */
+#undef HAVE_CLOSE_RANGE
+
 /* Define if the C compiler supports computed gotos. */
 #undef HAVE_COMPUTED_GOTOS
 
@@ -272,6 +278,9 @@
 
 /* Define if you have the 'fdatasync' function. */
 #undef HAVE_FDATASYNC
+
+/* Define to 1 if you have the 'fdwalk' function. */
+#undef HAVE_FDWALK
 
 /* Define to 1 if you have the 'finite' function. */
 #undef HAVE_FINITE

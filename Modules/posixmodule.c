@@ -6804,20 +6804,87 @@ PyDoc_STRVAR(posix_closerange__doc__,
 "closerange(fd_low, fd_high)\n\n\
 Closes all file descriptors in [fd_low, fd_high), ignoring errors.");
 
+/* Our selection logic for which function to use is as follows:
+ * 1. If close_range(2) is available, always prefer that; it's better for
+ *    contiguous ranges like this than fdwalk(3) which entails iterating over
+ *    the entire fd space and simply doing nothing for those outside the range.
+ * 2. If closefrom(2) is available, we'll attempt to use that next if we're
+ *    closing up to sysconf(_SC_OPEN_MAX).
+ * 2a. Fallback to fdwalk(3) if we're not closing up to sysconf(_SC_OPEN_MAX),
+ *    as that will be more performant if the range happens to have any chunk of
+ *    non-opened fd in the middle.
+ * 2b. If fdwalk(3) isn't available, just do a plain close(2) loop.
+ */
+#ifdef HAVE_FDWALK
+static int
+_fdwalk_close_func(void *lohi, int fd)
+{
+    int lo = ((int *)lohi)[0];
+    int hi = ((int *)lohi)[1];
+
+    if (fd >= hi) {
+        return 1;
+    }
+    else if (fd >= lo) {
+        /* Ignore errors */
+        (void)close(fd);
+    }
+    return 0;
+}
+#endif /* HAVE_FDWALK */
+
+/* Closes all file descriptors in [first, last], ignoring errors. */
+static void
+_Py_closerange(int first, int last)
+{
+    first = Py_MAX(first, 0);
+    _Py_BEGIN_SUPPRESS_IPH
+#ifdef HAVE_CLOSE_RANGE
+    if (close_range(first, last, 0) == 0) {
+        /* close_range() ignores errors when it closes file descriptors.
+         * Possible reasons of an error return are lack of kernel support
+         * or denial of the underlying syscall by a seccomp sandbox on Linux.
+         * Fallback to other methods in case of any error. */
+    }
+    else
+#endif /* HAVE_CLOSE_RANGE */
+#ifdef HAVE_CLOSEFROM
+    if (last >= sysconf(_SC_OPEN_MAX)) {
+        /* Any errors encountered while closing file descriptors are ignored */
+        (void)closefrom(first);
+    }
+    else
+#endif /* HAVE_CLOSEFROM */
+#ifdef HAVE_FDWALK
+    {
+        int lohi[2];
+        lohi[0] = first;
+        lohi[1] = last + 1;
+        fdwalk(_fdwalk_close_func, lohi);
+    }
+#else
+    {
+        int i;
+        for (i = first; i <= last; i++) {
+            if (_PyVerify_fd(i)) {
+                errno = 0;
+                close(i);
+            }
+        }
+    }
+#endif /* HAVE_FDWALK */
+    _Py_END_SUPPRESS_IPH
+}
+
 static PyObject *
 posix_closerange(PyObject *self, PyObject *args)
 {
-    int fd_from, fd_to, i;
+    int fd_from, fd_to;
     if (!PyArg_ParseTuple(args, "ii:closerange", &fd_from, &fd_to))
         return NULL;
     Py_BEGIN_ALLOW_THREADS
-    _Py_BEGIN_SUPPRESS_IPH
-    for (i = fd_from; i < fd_to; i++)
-        if (_PyVerify_fd(i)) {
-            errno = 0;
-            close(i);
-        }
-    _Py_END_SUPPRESS_IPH
+    if (fd_from < fd_to)
+        _Py_closerange(fd_from, fd_to - 1);
     Py_END_ALLOW_THREADS
     Py_RETURN_NONE;
 }
