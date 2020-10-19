@@ -521,6 +521,12 @@ all_ins(PyObject* d)
 #ifdef F_NOTIFY
     if (ins(d, "F_NOTIFY", (long)F_NOTIFY)) return -1;
 #endif
+#ifdef F_SETPIPE_SZ
+    if (ins(d, "F_SETPIPE_SZ", (long)F_SETPIPE_SZ)) return -1;
+#endif
+#ifdef F_GETPIPE_SZ
+    if (ins(d, "F_GETPIPE_SZ", (long)F_GETPIPE_SZ)) return -1;
+#endif
 /* Old BSD flock(). */
 #ifdef F_EXLCK
     if (ins(d, "F_EXLCK", (long)F_EXLCK)) return -1;

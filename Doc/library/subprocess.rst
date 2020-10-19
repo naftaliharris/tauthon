@@ -437,7 +437,7 @@ functions.
                  startupinfo=None, creationflags=0, restore_signals=False, \
                  start_new_session=False, pass_fds=(), encoding=None, \
                  errors=None, text=None, user=None, group=None, \
-                 extra_groups=None, umask=-1)
+                 extra_groups=None, umask=-1, pipesize=-1)
 
    Execute a child program in a new process.  On Unix, the class uses
    :meth:`os.execvp`-like behavior to execute the child program.  On Windows,
@@ -592,8 +592,14 @@ functions.
    If *umask* is not negative, the umask() system call will be made in the
    child process prior to the execution of the subprocess.  (Unix only)
 
+   The *pipesize* parameter can be used to change the size of the pipe when
+   :data:`PIPE` is used for *stdin*, *stdout* or *stderr*.  The size of the
+   pipe is only changed on platforms that support this (only Linux at this
+   time of writing).  Other platforms will ignore this parameter.
+
    .. versionchanged:: 2.8
-      *user*, *group*, *extra_groups* and *umask* were added.
+      *user*, *group*, *extra_groups*, *umask* and *pipesize* were
+      added.
 
    If *cwd* is not ``None``, the child's current directory will be changed to *cwd*
    before it is executed.  Note that this directory is not considered when

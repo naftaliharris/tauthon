@@ -25,6 +25,10 @@ try:
 except ImportError:
     resource = None
 try:
+    import fcntl
+except ImportError:
+    fcntl = None
+try:
     import threading
 except ImportError:
     threading = None
@@ -1458,6 +1462,39 @@ class POSIXProcessTestCase(BaseTestCase):
             if tmpdir is not None:
                 import shutil
                 shutil.rmtree(tmpdir)
+
+    @unittest.skipUnless(fcntl and hasattr(fcntl, 'F_GETPIPE_SZ'),
+                         'fcntl.F_GETPIPE_SZ required for test.')
+    def test_pipesizes(self):
+        test_pipe_r, test_pipe_w = os.pipe()
+        try:
+            # Get the default pipesize with F_GETPIPE_SZ
+            pipesize_default = fcntl.fcntl(test_pipe_w, fcntl.F_GETPIPE_SZ)
+        finally:
+            os.close(test_pipe_r)
+            os.close(test_pipe_w)
+        pipesize = pipesize_default // 2
+        if pipesize < os.sysconf('SC_PAGESIZE'):  # the POSIX minimum
+            raise unittest.SkipTest(
+                'default pipesize too small to perform test.')
+        p = subprocess.Popen(
+            [sys.executable, "-c",
+             'import sys; sys.stdin.read(); sys.stdout.write("out"); '
+             'sys.stderr.write("error!")'],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, pipesize=pipesize)
+        try:
+            for fifo in [p.stdin, p.stdout, p.stderr]:
+                self.assertEqual(
+                    fcntl.fcntl(fifo.fileno(), fcntl.F_GETPIPE_SZ),
+                    pipesize)
+            p.stdin.write("pear")
+            p.stdin.close()
+            p.stdout.close()
+            p.stderr.close()
+        finally:
+            p.kill()
+            p.wait()
 
     def test_pass_fds(self):
         fd_status = test_support.findfile("fd_status.py",

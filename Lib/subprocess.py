@@ -642,7 +642,8 @@ class Popen(object):
                  startupinfo=None, creationflags=0,
                  restore_signals=False, start_new_session=False,
                  pass_fds=(), encoding=None, errors=None, text=None,
-                 user=None, group=None, extra_groups=None, umask=-1):
+                 user=None, group=None, extra_groups=None, umask=-1,
+                 pipesize=-1):
         """Create new Popen instance."""
         _cleanup()
         # Held while anything is calling waitpid before returncode has been
@@ -656,6 +657,10 @@ class Popen(object):
         self._communication_started = False
         if not isinstance(bufsize, (int, long)):
             raise TypeError("bufsize must be an integer")
+        if pipesize is None:
+            pipesize = -1  # Restore default
+        if not isinstance(pipesize, (int, long)):
+            raise TypeError("pipesize must be an integer")
 
         if mswindows:
             if preexec_fn is not None:
@@ -689,6 +694,7 @@ class Popen(object):
         self._start_new_session = start_new_session
         self._pass_fds = pass_fds
         self._umask = umask
+        self.pipesize = pipesize
 
         gid = None
         if group is not None:
@@ -1418,6 +1424,8 @@ class Popen(object):
             elif stdin == PIPE:
                 p2cread, p2cwrite = self.pipe_cloexec()
                 to_close.update((p2cread, p2cwrite))
+                if self.pipesize > 0 and hasattr(fcntl, "F_SETPIPE_SZ"):
+                    fcntl.fcntl(p2cwrite, fcntl.F_SETPIPE_SZ, self.pipesize)
             elif stdin == DEVNULL:
                 p2cread = self._get_devnull()
             elif isinstance(stdin, (int, long)):
@@ -1431,6 +1439,8 @@ class Popen(object):
             elif stdout == PIPE:
                 c2pread, c2pwrite = self.pipe_cloexec()
                 to_close.update((c2pread, c2pwrite))
+                if self.pipesize > 0 and hasattr(fcntl, "F_SETPIPE_SZ"):
+                    fcntl.fcntl(c2pwrite, fcntl.F_SETPIPE_SZ, self.pipesize)
             elif stdout == DEVNULL:
                 c2pwrite = self._get_devnull()
             elif isinstance(stdout, (int, long)):
@@ -1444,6 +1454,8 @@ class Popen(object):
             elif stderr == PIPE:
                 errread, errwrite = self.pipe_cloexec()
                 to_close.update((errread, errwrite))
+                if self.pipesize > 0 and hasattr(fcntl, "F_SETPIPE_SZ"):
+                    fcntl.fcntl(errwrite, fcntl.F_SETPIPE_SZ, self.pipesize)
             elif stderr == DEVNULL:
                 errwrite = self._get_devnull()
             elif stderr == STDOUT:
