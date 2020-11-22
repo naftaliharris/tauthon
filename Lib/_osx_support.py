@@ -52,13 +52,13 @@ def _find_executable(executable, path=None):
         return executable
 
 
-def _read_output(commandstring):
+def _read_output(commandstring, capture_stderr=False):
     """Output from successful command execution or None"""
     # Similar to os.popen(commandstring, "r").read(),
     # but without actually using os.popen because that
     # function is not usable during python bootstrap.
-    # tempfile is also not available then.
-    import contextlib
+    # tempfile is also not available then, nor is contextlib, which
+    # needs _functools; file objects close themselves in a with block.
     try:
         import tempfile
         fp = tempfile.NamedTemporaryFile()
@@ -66,8 +66,11 @@ def _read_output(commandstring):
         fp = open("/tmp/_osx_support.%s"%(
             os.getpid(),), "w+b")
 
-    with contextlib.closing(fp) as fp:
-        cmd = "%s 2>/dev/null >'%s'" % (commandstring, fp.name)
+    with fp:
+        if capture_stderr:
+            cmd = "%s >'%s' 2>&1" % (commandstring, fp.name)
+        else:
+            cmd = "%s 2>/dev/null >'%s'" % (commandstring, fp.name)
         return fp.read().strip() if not os.system(cmd) else None
 
 
@@ -143,6 +146,33 @@ def _save_modified_value(_config_vars, cv, newvalue):
     if (oldvalue != newvalue) and (_INITPRE + cv not in _config_vars):
         _config_vars[_INITPRE + cv] = oldvalue
     _config_vars[cv] = newvalue
+
+
+_cache_default_sysroot = None
+def _default_sysroot(cc):
+    """ Returns the root of the default SDK for this system, or '/' """
+    global _cache_default_sysroot
+
+    if _cache_default_sysroot is not None:
+        return _cache_default_sysroot
+   
+    contents = _read_output('%s -c -E -v - </dev/null' % (cc,), True)
+    in_incdirs = False   
+    for line in contents.splitlines():
+        if line.startswith("#include <...>"):
+            in_incdirs = True
+        elif line.startswith("End of search list"):
+            in_incdirs = False
+        elif in_incdirs:
+            line = line.strip()
+            if line == '/usr/include':
+                _cache_default_sysroot = '/'
+            elif line.endswith(".sdk/usr/include"):
+                _cache_default_sysroot = line[:-12]
+    if _cache_default_sysroot is None:
+        _cache_default_sysroot = '/'
+
+    return _cache_default_sysroot
 
 def _supports_universal_builds():
     """Returns True if universal builds are supported on this system"""
