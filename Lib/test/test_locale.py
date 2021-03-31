@@ -483,9 +483,11 @@ class TestMiscellaneous(unittest.TestCase):
         loc = locale.getlocale()
         try:
             locale.setlocale(locale.LC_CTYPE, loc)
-        except Exception as e:
-            self.fail("Failed to set locale %r (default locale is %r): %r" %
-                      (loc, oldlocale, e))
+        except locale.Error as exc:
+            # bpo-37945: setlocale(LC_CTYPE) fails with getlocale(LC_CTYPE)
+            # and the tr_TR locale on Windows. getlocale() builds a locale
+            # which is not recognize by setlocale().
+            self.skipTest("setlocale(LC_CTYPE, %r) failed: %r" % (loc, exc))
         self.assertEqual(loc, locale.getlocale())
 
     def test_normalize_issue12752(self):
