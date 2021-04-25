@@ -129,8 +129,10 @@ class AnnotationsFutureTestCase(unittest.TestCase):
             pass
         class H:
             var: {ann}
+            object.attr: {ann}
         var: {ann}
         var2: {ann} = None
+        object.attr: {ann}
         """
     )
 
@@ -367,6 +369,13 @@ class AnnotationsFutureTestCase(unittest.TestCase):
             expected="('inf', %s, 'infxxx', %s)" % (inf, infj))
         self.assertAnnotationEqual("(1e1000, (1e1000j,))",
                                    expected="(%s, (%s,))" % (inf, infj))
+
+    def test_annotation_with_complex_target(self):
+        with self.assertRaises(SyntaxError):
+            exec(
+                "from __future__ import annotations\n"
+                "object.__debug__: int"
+            )
 
     def test_unicode_fstrings(self):
         # With unicode_literals an f-string is unicode, which one without it
