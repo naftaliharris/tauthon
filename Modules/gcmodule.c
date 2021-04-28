@@ -1445,6 +1445,29 @@ PyGC_Collect(void)
     return n;
 }
 
+/* C API for controlling the state of the garbage collector */
+int
+PyGC_Enable(void)
+{
+    int old_state = enabled;
+    enabled = 1;
+    return old_state;
+}
+
+int
+PyGC_Disable(void)
+{
+    int old_state = enabled;
+    enabled = 0;
+    return old_state;
+}
+
+int
+PyGC_IsEnabled(void)
+{
+    return enabled;
+}
+
 /* for debugging */
 void
 _PyGC_Dump(PyGC_Head *g)
