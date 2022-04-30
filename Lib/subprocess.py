@@ -480,7 +480,7 @@ def run(*popenargs, **kwargs):
     return CompletedProcess(process.args, retcode, stdout, stderr)
 
 
-def getstatusoutput(cmd):
+def getstatusoutput(cmd, encoding=None, errors=None):
     """Return (exitcode, output) of executing cmd in a shell.
 
     Execute the string 'cmd' in a shell with 'check_output' and
@@ -503,7 +503,7 @@ def getstatusoutput(cmd):
     """
     try:
         data = check_output(cmd, shell=True, universal_newlines=True,
-                            stderr=STDOUT)
+                            stderr=STDOUT, encoding=encoding, errors=errors)
         exitcode = 0
     except CalledProcessError as ex:
         data = ex.output
@@ -513,7 +513,7 @@ def getstatusoutput(cmd):
     return exitcode, data
 
 
-def getoutput(cmd):
+def getoutput(cmd, encoding=None, errors=None):
     """Return output (stdout or stderr) of executing cmd in a shell.
 
     Like getstatusoutput(), except the exit status is ignored and the return
@@ -523,7 +523,7 @@ def getoutput(cmd):
     >>> subprocess.getoutput('ls /bin/ls')
     '/bin/ls'
     """
-    return getstatusoutput(cmd)[1]
+    return getstatusoutput(cmd, encoding=encoding, errors=errors)[1]
 
 
 def list2cmdline(seq):

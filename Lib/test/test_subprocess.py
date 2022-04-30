@@ -694,6 +694,9 @@ class ProcessTestCase(BaseTestCase):
                              encoding='utf-8')
         self.assertEqual(p.communicate('pear')[0], u'pear')
 
+    def test_getoutput_encoding(self):
+        self.assertEqual(subprocess.getoutput('echo xyzzy', encoding='ascii'),
+                         u'xyzzy')
 
     def test_communicate_timeout(self):
         p = subprocess.Popen([sys.executable, "-c",
