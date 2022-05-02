@@ -6635,7 +6635,7 @@ unicode_encode_ucs1(PyObject *unicode,
         else {
             Py_ssize_t requiredsize;
             PyObject *repunicode;
-            Py_ssize_t repsize, newpos, respos, i;
+            Py_ssize_t repsize, newpos, respos, morebytes, i;
             /* startpos for collecting unencodable chars */
             Py_ssize_t collstart = pos;
             Py_ssize_t collend = pos;
@@ -6719,19 +6719,20 @@ unicode_encode_ucs1(PyObject *unicode,
                 if (PyBytes_Check(repunicode)) {
                     /* Directly copy bytes result to output. */
                     repsize = PyBytes_Size(repunicode);
-                    if (repsize > 1) {
+                    morebytes = repsize + collstart - newpos;
+                    if (morebytes > 0) {
                         /* Make room for all additional bytes. */
                         respos = str - PyBytes_AS_STRING(res);
-                        if (ressize > PY_SSIZE_T_MAX - repsize - 1) {
+                        if (ressize > PY_SSIZE_T_MAX - morebytes) {
                             Py_DECREF(repunicode);
                             goto overflow;
                         }
-                        if (_PyBytes_Resize(&res, ressize+repsize-1)) {
+                        if (_PyBytes_Resize(&res, ressize + morebytes)) {
                             Py_DECREF(repunicode);
                             goto onError;
                         }
                         str = PyBytes_AS_STRING(res) + respos;
-                        ressize += repsize-1;
+                        ressize += morebytes;
                     }
                     memcpy(str, PyBytes_AsString(repunicode), repsize);
                     str += repsize;
@@ -6748,9 +6749,9 @@ unicode_encode_ucs1(PyObject *unicode,
                 if (requiredsize > PY_SSIZE_T_MAX - repsize)
                     goto overflow;
                 requiredsize += repsize;
-                if (requiredsize > PY_SSIZE_T_MAX - (size - collend))
+                if (requiredsize > PY_SSIZE_T_MAX - (size - newpos))
                     goto overflow;
-                requiredsize += size - collend;
+                requiredsize += size - newpos;
                 if (requiredsize > ressize) {
                     if (ressize <= PY_SSIZE_T_MAX/2 && requiredsize < 2*ressize)
                         requiredsize = 2*ressize;
@@ -7459,7 +7460,7 @@ encode_code_page_errors(UINT code_page, PyObject **outbytes,
     PyObject *exc = NULL;
     PyObject *encoding_obj = NULL;
     char *encoding;
-    Py_ssize_t newpos, newoutsize;
+    Py_ssize_t newpos, newoutsize, morebytes;
     PyObject *rep;
     int ret = -1;
 
@@ -7551,13 +7552,14 @@ encode_code_page_errors(UINT code_page, PyObject **outbytes,
                   pos, pos + 1, &newpos);
         if (rep == NULL)
             goto error;
-        pos = newpos;
 
+        morebytes = pos - newpos;
         if (PyBytes_Check(rep)) {
             outsize = PyBytes_GET_SIZE(rep);
-            if (outsize != 1) {
+            morebytes += outsize;
+            if (morebytes > 0) {
                 Py_ssize_t offset = out - PyBytes_AS_STRING(*outbytes);
-                newoutsize = PyBytes_GET_SIZE(*outbytes) + (outsize - 1);
+                newoutsize = PyBytes_GET_SIZE(*outbytes) + morebytes;
                 if (_PyBytes_Resize(outbytes, newoutsize) < 0) {
                     Py_DECREF(rep);
                     goto error;
@@ -7578,9 +7580,10 @@ encode_code_page_errors(UINT code_page, PyObject **outbytes,
             }
 
             outsize = PyUnicode_GET_LENGTH(rep);
-            if (outsize != 1) {
+            morebytes += outsize;
+            if (morebytes > 0) {
                 Py_ssize_t offset = out - PyBytes_AS_STRING(*outbytes);
-                newoutsize = PyBytes_GET_SIZE(*outbytes) + (outsize - 1);
+                newoutsize = PyBytes_GET_SIZE(*outbytes) + morebytes;
                 if (_PyBytes_Resize(outbytes, newoutsize) < 0) {
                     Py_DECREF(rep);
                     goto error;
@@ -7603,6 +7606,7 @@ encode_code_page_errors(UINT code_page, PyObject **outbytes,
                 out++;
             }
         }
+        pos = newpos;
         Py_DECREF(rep);
     }
     /* write a NUL byte */

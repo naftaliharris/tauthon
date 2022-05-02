@@ -23,6 +23,18 @@ class PosReturn:
             self.pos = len(exc.object)
         return (u"<?>", oldpos)
 
+class RepeatedPosReturn:
+    def __init__(self, repl=u"<?>"):
+        self.repl = repl
+        self.pos = 0
+        self.count = 0
+
+    def handle(self, exc):
+        if self.count > 0:
+            self.count -= 1
+            return (self.repl, self.pos)
+        return (self.repl, exc.end)
+
 # A UnicodeEncodeError object with a bad start attribute
 class BadStartUnicodeEncodeError(UnicodeEncodeError):
     def __init__(self):
@@ -815,6 +827,53 @@ class CodecCallbackTest(unittest.TestCase):
             self.assertRaises(UnicodeError, codecs.charmap_encode, u"\xff", err, {0xff: None})
             self.assertRaises(ValueError, codecs.charmap_encode, u"\xff", err, D())
             self.assertRaises(TypeError, codecs.charmap_encode, u"\xff", err, {0xff: 300})
+
+    def test_decodehelper_bug36819(self):
+        handler = RepeatedPosReturn(u"x")
+        codecs.register_error("test.bug36819", handler.handle)
+
+        testcases = [
+            ("ascii", "\xff"),
+            ("utf-8", "\xff"),
+            ("utf-16be", "\xdc\x80"),
+            ("utf-32be", "\x00\x11\x00\x00"),
+            ("iso-8859-6", "\xff"),
+        ]
+        for enc, bad in testcases:
+            input = u"abcd".encode(enc) + bad
+            handler.count = 50
+            decoded = input.decode(enc, "test.bug36819")
+            self.assertEqual(decoded, u"abcdx" * 51, enc)
+
+    def test_encodehelper_bug36819(self):
+        handler = RepeatedPosReturn()
+        codecs.register_error("test.bug36819", handler.handle)
+
+        input = u"abcd\udc80"
+        # "utf-8", "utf-16" and "utf-32" encode it in Python 2
+        encodings = ["ascii", "latin1"]
+        encodings += ["iso-8859-15"]  # charmap codec
+        if sys.platform == 'win32':
+            encodings += ["mbcs"]  # code page codec
+
+        handler.repl = u"\udcff"
+        for enc in encodings:
+            handler.count = 50
+            with self.assertRaises(UnicodeEncodeError) as cm:
+                input.encode(enc, "test.bug36819")
+            exc = cm.exception
+            self.assertEqual(exc.start, 4)
+            self.assertEqual(exc.end, 5)
+            self.assertEqual(exc.object, input)
+
+        for handler.repl in u"x", "x", "xyz":
+            for enc in encodings:
+                # The interpreter should segfault after a handful of attempts.
+                # 50 was chosen to try to ensure a segfault without a fix,
+                # but not OOM a machine with one.
+                handler.count = 50
+                encoded = input.encode(enc, "test.bug36819")
+                self.assertEqual(encoded, ("abcd" + handler.repl) * 51, enc)
 
     def test_translatehelper(self):
         # enhance coverage of:
