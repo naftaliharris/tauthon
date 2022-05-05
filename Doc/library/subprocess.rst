@@ -437,7 +437,8 @@ functions.
                  startupinfo=None, creationflags=0, restore_signals=False, \
                  start_new_session=False, pass_fds=(), encoding=None, \
                  errors=None, text=None, user=None, group=None, \
-                 extra_groups=None, umask=-1, pipesize=-1)
+                 extra_groups=None, umask=-1, pipesize=-1, \
+                 process_group=None)
 
    Execute a child program in a new process.  On Unix, the class uses
    :meth:`os.execvp`-like behavior to execute the child program.  On Windows,
@@ -571,6 +572,10 @@ functions.
    .. versionchanged:: 2.8
       *pass_fds*, *restore_signals* and *start_new_session* were added.
 
+   If *process_group* is a non-negative integer, the ``setpgid(0, value)``
+   system call will be made in the child process prior to the execution of
+   the subprocess.  (Unix only)
+
    If *group* is not ``None``, the setregid() system call will be made in the
    child process prior to the execution of the subprocess.  If the provided
    value is a string, it will be looked up via :func:`grp.getgrnam()` and the
@@ -598,8 +603,8 @@ functions.
    time of writing).  Other platforms will ignore this parameter.
 
    .. versionchanged:: 2.8
-      *user*, *group*, *extra_groups*, *umask* and *pipesize* were
-      added.
+      *user*, *group*, *extra_groups*, *umask*, *pipesize* and
+      *process_group* were added.
 
    If *cwd* is not ``None``, the child's current directory will be changed to *cwd*
    before it is executed.  Note that this directory is not considered when

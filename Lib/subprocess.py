@@ -643,7 +643,7 @@ class Popen(object):
                  restore_signals=False, start_new_session=False,
                  pass_fds=(), encoding=None, errors=None, text=None,
                  user=None, group=None, extra_groups=None, umask=-1,
-                 pipesize=-1):
+                 pipesize=-1, process_group=None):
         """Create new Popen instance."""
         _cleanup()
         # Held while anything is calling waitpid before returncode has been
@@ -694,6 +694,7 @@ class Popen(object):
         self._start_new_session = start_new_session
         self._pass_fds = pass_fds
         self._umask = umask
+        self._process_group = -1 if process_group is None else process_group
         self.pipesize = pipesize
 
         gid = None
@@ -1591,7 +1592,7 @@ class Popen(object):
                             _fd(errread), _fd(errwrite),
                             errpipe_read, errpipe_write,
                             self._restore_signals, self._start_new_session,
-                            -1, self._gid, self._gids,
+                            self._process_group, self._gid, self._gids,
                             self._uid, self._umask,
                             preexec_fn)
                     self._child_created = True
