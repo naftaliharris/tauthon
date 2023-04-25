@@ -41,13 +41,6 @@ Some facts and figures:
    Handling of multi-stream bzip2 files is not supported.  Modules such as
    `bz2file <https://github.com/nvawda/bz2file>`_ let you overcome this.
 
-.. versionchanged:: 3.12 back ported to 2.7.18
-   Archives are extracted using a :ref:`filter <tarfile-extraction-filter>`,
-   which makes it possible to either limit surprising/dangerous features,
-   or to acknowledge that they are expected and the archive is fully trusted.
-   By default, archives are fully trusted, but this default is deprecated
-   and slated to change in Python 3.14.
-
 .. function:: open(name=None, mode='r', fileobj=None, bufsize=10240, \*\*kwargs)
 
    Return a :class:`TarFile` object for the pathname *name*. For detailed
@@ -405,8 +398,8 @@ be finalized; only the internally used file object will be closed. See the
    reset each time a file is created in it. And, if a directory's permissions do
    not allow writing, extracting files to it will fail.
 
-   The *filter* argument specifies how ``members`` are modified or rejected
-   before extraction.
+   The *filter* argument, which was added in Python 3.9.17, specifies how
+   ``members`` are modified or rejected before extraction.
    See :ref:`tarfile-extraction-filter` for details.
    It is recommended to set this explicitly depending on which *tar* features
    you need to support.
@@ -423,7 +416,7 @@ be finalized; only the internally used file object will be closed. See the
 
    .. versionadded:: 2.5
 
-   .. versionchanged:: 3.12 back ported to 2.7.18
+   .. versionchanged:: 3.9.17 back ported to 2.7.18
       Added the *filter* parameter.
 
 
@@ -447,7 +440,7 @@ be finalized; only the internally used file object will be closed. See the
       Set ``filter='data'`` to prevent the most dangerous security issues,
       and read the :ref:`tarfile-extraction-filter` section for details.
 
-   .. versionchanged:: 3.12 back ported to 2.7.18
+   .. versionchanged:: 3.9.17 back ported to 2.7.18
       Added the *filter* parameter.
 
 .. method:: TarFile.extractfile(member)
@@ -548,7 +541,7 @@ be finalized; only the internally used file object will be closed. See the
 
 .. attribute:: TarFile.extraction_filter
 
-   .. versionadded:: 3.12 back ported to 2.7.18
+   .. versionadded:: 3.9.17 back ported to 2.7.18
 
    The :ref:`extraction filter <tarfile-extraction-filter>` used
    as a default for the *filter* argument of :meth:`~TarFile.extract`
@@ -559,10 +552,12 @@ be finalized; only the internally used file object will be closed. See the
    argument to :meth:`~TarFile.extract`.
 
    If ``extraction_filter`` is ``None`` (the default),
-   calling an extraction method without a *filter* argument will raise a
-   ``DeprecationWarning``,
-   and fall back to the :func:`fully_trusted <fully_trusted_filter>` filter,
-   whose dangerous behavior matches previous versions of Python.
+   calling an extraction method without a *filter* argument will
+   use the :func:`fully_trusted <fully_trusted_filter>` filter for
+   compatibility with previous Python versions.
+
+   In Python 3.12+, leaving ``extraction_filter=None`` will emit a
+   ``DeprecationWarning``.
 
    In Python 3.14+, leaving ``extraction_filter=None`` will cause
    extraction methods to use the :func:`data <data_filter>` filter by default.
@@ -623,7 +618,10 @@ Different :class:`TarInfo` methods handle ``None`` differently:
   ignore the corresponding metadata, leaving it set to a default.
 - :meth:`~TarFile.addfile` will fail.
 - :meth:`~TarFile.list` will print a placeholder string.
- 
+
+
+.. versionchanged:: 3.9.17 back ported to 2.7.18
+   Added :meth:`~TarInfo.replace` and handling of ``None``.
 
 
 .. class:: TarInfo(name="")
@@ -676,7 +674,7 @@ A ``TarInfo`` object has the following public data attributes:
    Time of last modification in seconds since the :ref:`epoch <epoch>`,
    as in :attr:`os.stat_result.st_mtime`.
 
-   .. versionchanged:: 3.12 back ported to 2.7.18
+   .. versionchanged:: 3.9.17 back ported to 2.7.18
 
       Can be set to ``None`` for :meth:`~TarFile.extract` and
       :meth:`~TarFile.extractall`, causing extraction to skip applying this
@@ -686,8 +684,8 @@ A ``TarInfo`` object has the following public data attributes:
    :type: int
 
    Permission bits, as for :func:`os.chmod`.
- 
-   .. versionchanged:: 3.12 back ported to 2.7.18
+
+   .. versionchanged:: 3.9.17 back ported to 2.7.18
 
       Can be set to ``None`` for :meth:`~TarFile.extract` and
       :meth:`~TarFile.extractall`, causing extraction to skip applying this
@@ -714,7 +712,7 @@ A ``TarInfo`` object has the following public data attributes:
 
    User ID of the user who originally stored this member.
 
-   .. versionchanged:: 3.12 back ported to 2.7.18
+   .. versionchanged:: 3.9.17 back ported to 2.7.18
 
       Can be set to ``None`` for :meth:`~TarFile.extract` and
       :meth:`~TarFile.extractall`, causing extraction to skip applying this
@@ -725,7 +723,7 @@ A ``TarInfo`` object has the following public data attributes:
 
    Group ID of the user who originally stored this member.
 
-   .. versionchanged:: 3.12 back ported to 2.7.18
+   .. versionchanged:: 3.9.17 back ported to 2.7.18
 
       Can be set to ``None`` for :meth:`~TarFile.extract` and
       :meth:`~TarFile.extractall`, causing extraction to skip applying this
@@ -736,7 +734,7 @@ A ``TarInfo`` object has the following public data attributes:
 
    User name.
 
-   .. versionchanged:: 3.12 back ported to 2.7.18
+   .. versionchanged:: 3.9.17 back ported to 2.7.18
 
       Can be set to ``None`` for :meth:`~TarFile.extract` and
       :meth:`~TarFile.extractall`, causing extraction to skip applying this
@@ -747,7 +745,7 @@ A ``TarInfo`` object has the following public data attributes:
 
    Group name.
 
-   .. versionchanged:: 3.12 back ported to 2.7.18
+   .. versionchanged:: 3.9.17 back ported to 2.7.18
 
       Can be set to ``None`` for :meth:`~TarFile.extract` and
       :meth:`~TarFile.extractall`, causing extraction to skip applying this
@@ -764,7 +762,7 @@ A ``TarInfo`` object has the following public data attributes:
                             uid=..., gid=..., uname=..., gname=...,
                             deep=True)
 
-   .. versionadded:: 3.12 back ported to 2.7.18
+   .. versionadded:: 3.9.17 back ported to 2.7.18
 
    Return a *new* copy of the :class:`!TarInfo` object with the given attributes
    changed. For example, to return a ``TarInfo`` with the group name set to
@@ -829,7 +827,7 @@ A :class:`TarInfo` object also provides some convenient query methods:
 Extraction filters
 ------------------
 
-.. versionadded:: 3.12 back ported to 2.7.18
+.. versionadded:: 3.9.17 back ported to 2.7.18
 
 The *tar* format is designed to capture all details of a UNIX-like filesystem,
 which makes it very powerful.
@@ -866,9 +864,10 @@ can be:
 
 * ``None`` (default): Use :attr:`TarFile.extraction_filter`.
 
-  If that is also ``None`` (the default), raise a ``DeprecationWarning``,
-  and fall back to the ``'fully_trusted'`` filter, whose dangerous behavior
-  matches previous versions of Python.
+  If that is also ``None`` (the default), the ``'fully_trusted'``
+  filter will be used (for compatibility with earlier versions of Python).
+
+  In Python 3.12, the default will emit a ``DeprecationWarning``.
 
   In Python 3.14, the ``'data'`` filter will become the default instead.
   It's possible to switch earlier; see :attr:`TarFile.extraction_filter`.
@@ -1005,7 +1004,7 @@ Also note that:
 Supporting older Python versions
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Extraction filters were added to Python 3.12, but may be backported to older
+Extraction filters were added to Python 3.12, and are backported to older
 versions as security updates.
 To check whether the feature is available, use e.g.
 ``hasattr(tarfile, 'data_filter')`` rather than checking the Python version.

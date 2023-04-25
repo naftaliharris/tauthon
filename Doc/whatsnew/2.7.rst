@@ -657,6 +657,21 @@ it's a mutable object.
      Implemented by Travis Oliphant, Antoine Pitrou and others.
      Backported to 2.7 by Antoine Pitrou; :issue:`2396`.
 
+Notable Changes in 2.7.18
+=========================
+
+tarfile
+-------
+
+
+* The extraction methods in :mod:`tarfile` have a new a *filter*
+  argument that allows limiting tar features than may be surprising or
+  dangerous, such as creating files outside the destination directory.
+  See :ref:`tarfile-extraction-filter` for details.
+  In Python 3.12, use without the *filter* argument will show a
+  :exc:`DeprecationWarning`.
+  In Python 3.14, the default will switch to ``'data'``.
+  (Contributed by Petr Viktorin in :pep:`706`.)
 
 
 Other Language Changes
