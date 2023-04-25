@@ -114,6 +114,19 @@ def filemode(fpath):
             perm.append('-')
     return ''.join(perm)
 
+
+class SymbolTest(unittest.TestCase):
+     def test__all__(self):
+         items = [
+             'fully_trusted_filter', 'data_filter',
+             'tar_filter', 'FilterError', 'AbsoluteLinkError',
+             'OutsideDestinationError', 'SpecialFileError',
+             'AbsolutePathError', 'LinkOutsideDestinationError'
+         ]
+         for item in items:
+             self.assertTrue(hasattr(tarfile, item))
+
+
 class ReadTest(unittest.TestCase):
 
     tarname = tarname
@@ -3159,6 +3172,7 @@ def test_main():
         NoneInfoExtractTests_Default,
         NoneInfoTests_Misc,
         TestExtractionFilters,
+        SymbolTest,
         OffsetValidationTests,
     ]
 

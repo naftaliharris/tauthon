@@ -60,11 +60,7 @@ except ImportError:
     grp = pwd = None
 
 # from tarfile import *
-__all__ = ["TarFile", "TarInfo", "is_tarfile", "TarError"
-           "fully_trusted_filter", "data_filter",
-           "tar_filter", "FilterError", "AbsoluteLinkError",
-           "OutsideDestinationError", "SpecialFileError", "AbsolutePathError",
-           "LinkOutsideDestinationError"]
+__all__ = ["TarFile", "TarInfo", "is_tarfile", "TarError"]
 
 #---------------------------------------------------------
 # tar constants
