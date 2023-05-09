@@ -2441,9 +2441,14 @@ class TestExtractionFilters(unittest.TestCase):
         path = os.path.normpath(os.path.join(self.destdir, name))
         self.assertIn(path, self.expected_paths)
         self.expected_paths.remove(path)
-        if mode is not None:
+
+        # When checking mode, ignore Windows (which can only set user read and
+        # user write bits). Newer versions of Python use `os_helper.can_chmod()`
+        # instead of hardcoding Windows.
+        if mode is not None and sys.platform != 'win32':
             got = filemode(path)
             self.assertEqual(got[1:], mode[1:])
+
         if type is None and isinstance(name, str) and name.endswith('/'):
             type = tarfile.DIRTYPE
         if symlink_to is not None:
