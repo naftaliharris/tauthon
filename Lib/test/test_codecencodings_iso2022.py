@@ -25,6 +25,52 @@ class Test_ISO2022_JP2(multibytecodec_support.TestBase, unittest.TestCase):
         (b'ab\x1BNdef', 'replace', u'abdef'),
     )
 
+class Test_ISO2022_JP3(multibytecodec_support.TestBase, unittest.TestCase):
+    encoding = 'iso2022_jp_3'
+    tstring = multibytecodec_support.load_teststring('iso2022_jp')
+    codectests = COMMON_CODEC_TESTS + (
+        ('ab\x1BNdef', 'replace', u'ab\x1BNdef'),
+        ('\x1B$(O\x2E\x23\x1B(B', 'strict', u'\u3402'      ),
+        ('\x1B$(O\x2E\x22\x1B(B', 'strict', u'\U0002000B'  ),
+        ('\x1B$(O\x24\x77\x1B(B', 'strict', u'\u304B\u309A'),
+        ('\x1B$(P\x21\x22\x1B(B', 'strict', u'\u4E02'      ),
+        ('\x1B$(P\x7E\x76\x1B(B', 'strict', u'\U0002A6B2'  ),
+        (u'\u3402',       'strict', '\x1B$(O\x2E\x23\x1B(B'),
+        (u'\U0002000B',   'strict', '\x1B$(O\x2E\x22\x1B(B'),
+        (u'\u304B\u309A', 'strict', '\x1B$(O\x24\x77\x1B(B'),
+        (u'\u4E02',       'strict', '\x1B$(P\x21\x22\x1B(B'),
+        (u'\U0002A6B2',   'strict', '\x1B$(P\x7E\x76\x1B(B'),
+        ('ab\x1B$(O\x2E\x21\x1B(Bdef', 'replace', u'ab\uFFFDdef'),
+        (u'ab\u4FF1def', 'replace', 'ab?def'),
+    )
+    xmlcharnametest = (
+        u'\xAB\u211C\xBB = \u2329\u1234\u232A',
+        '\x1B$(O\x29\x28\x1B(B&real;\x1B$(O\x29\x32\x1B(B = &lang;&#4660;&rang;'
+    )
+
+class Test_ISO2022_JP2004(multibytecodec_support.TestBase, unittest.TestCase):
+    encoding = 'iso2022_jp_2004'
+    tstring = multibytecodec_support.load_teststring('iso2022_jp')
+    codectests = COMMON_CODEC_TESTS + (
+        ('ab\x1BNdef', 'replace', u'ab\x1BNdef'),
+        ('\x1B$(Q\x2E\x23\x1B(B', 'strict', u'\u3402'      ),
+        ('\x1B$(Q\x2E\x22\x1B(B', 'strict', u'\U0002000B'  ),
+        ('\x1B$(Q\x24\x77\x1B(B', 'strict', u'\u304B\u309A'),
+        ('\x1B$(P\x21\x22\x1B(B', 'strict', u'\u4E02'      ),
+        ('\x1B$(P\x7E\x76\x1B(B', 'strict', u'\U0002A6B2'  ),
+        (u'\u3402',       'strict', '\x1B$(Q\x2E\x23\x1B(B'),
+        (u'\U0002000B',   'strict', '\x1B$(Q\x2E\x22\x1B(B'),
+        (u'\u304B\u309A', 'strict', '\x1B$(Q\x24\x77\x1B(B'),
+        (u'\u4E02',       'strict', '\x1B$(P\x21\x22\x1B(B'),
+        (u'\U0002A6B2',   'strict', '\x1B$(P\x7E\x76\x1B(B'),
+        ('ab\x1B$(Q\x2E\x21\x1B(Bdef', 'replace', u'ab\u4FF1def'),
+        (u'ab\u4FF1def', 'replace', 'ab\x1B$(Q\x2E\x21\x1B(Bdef'),
+    )
+    xmlcharnametest = (
+        u'\xAB\u211C\xBB = \u2329\u1234\u232A',
+        '\x1B$(Q\x29\x28\x1B(B&real;\x1B$(Q\x29\x32\x1B(B = &lang;&#4660;&rang;'
+    )
+
 class Test_ISO2022_KR(multibytecodec_support.TestBase, unittest.TestCase):
     encoding = 'iso2022_kr'
     tstring = multibytecodec_support.load_teststring('iso2022_kr')
