@@ -45,7 +45,7 @@ class TestHistoryManipulation (unittest.TestCase):
 class TestReadline(unittest.TestCase):
 
     @unittest.skipIf(readline._READLINE_VERSION < 0x0601
-                     and "libedit" not in readline.__doc__,
+                     and readline.backend != "editline",
                      "not supported in this library version")
     def test_init(self):
         # Issue #19884: Ensure that the ANSI sequence "\033[1034h" is not
@@ -54,6 +54,9 @@ class TestReadline(unittest.TestCase):
         rc, stdout, stderr = assert_python_ok('-c', 'import readline',
                                               TERM='xterm-256color')
         self.assertEqual(stdout, b'')
+
+    def test_backend(self):
+        self.assertIn(readline.backend, ("readline", "editline"))
 
 
 def test_main():

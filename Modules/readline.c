@@ -1238,4 +1238,6 @@ initreadline(void)
 
     PyModule_AddIntConstant(m, "_READLINE_VERSION", RL_READLINE_VERSION);
     PyModule_AddIntConstant(m, "_READLINE_RUNTIME_VERSION", rl_readline_version);
+    PyModule_AddStringConstant(m, "backend",
+                               using_libedit_emulation ? "editline" : "readline");
 }

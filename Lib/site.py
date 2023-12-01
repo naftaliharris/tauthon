@@ -515,7 +515,9 @@ def enablerlcompleter():
 
         # Reading the initialization (config) file may not be enough to set a
         # completion key, so we set one first and then read the file
-        if 'libedit' in (getattr(readline, '__doc__', '') or ''):
+        # getattr(): readline modules of third parties (pyreadline) have no
+        # backend attribute
+        if getattr(readline, 'backend', None) == 'editline':
             readline.parse_and_bind('bind ^I rl_complete')
         else:
             readline.parse_and_bind('tab: complete')
