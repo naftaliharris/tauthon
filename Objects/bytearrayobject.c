@@ -2616,7 +2616,11 @@ bytearray_join(PyByteArrayObject *self, PyObject *it)
     PyObject *result;
     char *dest;
 
+    /* this protects `self` from being cleared/resized if `it` is a
+       custom iterator */
+    self->ob_exports++;
     seq = PySequence_Fast(it, "can only join an iterable");
+    self->ob_exports--;
     if (seq == NULL)
         return NULL;
     n = PySequence_Fast_GET_SIZE(seq);
