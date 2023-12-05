@@ -112,7 +112,17 @@ class Cmd:
                 import readline
                 self.old_completer = readline.get_completer()
                 readline.set_completer(self.complete)
-                readline.parse_and_bind(self.completekey+": complete")
+                # getattr(): readline modules of third parties (pyreadline)
+                # have no backend attribute
+                if getattr(readline, "backend", None) == "editline":
+                    if self.completekey == 'tab':
+                        # libedit uses "^I" instead of "tab"
+                        command_string = "bind ^I rl_complete"
+                    else:
+                        command_string = "bind %s rl_complete" % self.completekey
+                else:
+                    command_string = "%s: complete" % self.completekey
+                readline.parse_and_bind(command_string)
             except ImportError:
                 pass
         try:
