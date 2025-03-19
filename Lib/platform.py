@@ -163,11 +163,13 @@ def _comparable_version(version):
 
 ### Platform specific APIs
 
-_libc_search = re.compile(r'(__libc_init)'
-                          '|'
-                          '(GLIBC_([0-9.]+))'
-                          '|'
-                          '(libc(_\w+)?\.so(?:\.(\d[0-9.]*))?)')
+_libc_search = re.compile(r"""
+      (__libc_init)
+    | (GLIBC_([0-9.]+))
+    | (libc(_\w+)?\.so(?:\.(\d[0-9.]*))?)
+    | (musl-([0-9.]+))
+    """,
+    re.VERBOSE)
 
 def libc_ver(executable=sys.executable,lib='',version='', chunksize=2048):
 
@@ -190,11 +192,12 @@ def libc_ver(executable=sys.executable,lib='',version='', chunksize=2048):
         # here to work around problems with Cygwin not being
         # able to open symlinks for reading
         executable = os.path.realpath(executable)
+    ver = None
     with open(executable, 'rb') as f:
         binary = f.read(chunksize)
         pos = 0
         while pos < len(binary):
-            if 'libc' in binary or 'GLIBC' in binary:
+            if 'libc' in binary or 'GLIBC' in binary or 'musl' in binary:
                 m = _libc_search.search(binary, pos)
             else:
                 m = None
@@ -206,24 +209,29 @@ def libc_ver(executable=sys.executable,lib='',version='', chunksize=2048):
                     continue
                 if not m:
                     break
-            libcinit,glibc,glibcversion,so,threads,soversion = m.groups()
+            (libcinit, glibc, glibcversion, so, threads, soversion,
+             musl, muslversion) = m.groups()
             if libcinit and not lib:
                 lib = 'libc'
             elif glibc:
                 if lib != 'glibc':
                     lib = 'glibc'
-                    version = glibcversion
-                elif V(glibcversion) > V(version):
-                    version = glibcversion
+                    ver = glibcversion
+                elif V(glibcversion) > V(ver):
+                    ver = glibcversion
             elif so:
                 if lib != 'glibc':
                     lib = 'libc'
-                    if soversion and (not version or V(soversion) > V(version)):
-                        version = soversion
-                    if threads and version[-len(threads):] != threads:
-                        version = version + threads
+                    if soversion and (not ver or V(soversion) > V(ver)):
+                        ver = soversion
+                    if threads and ver[-len(threads):] != threads:
+                        ver = ver + threads
+            elif musl:
+                lib = 'musl'
+                if not ver or V(muslversion) > V(ver):
+                    ver = muslversion
             pos = m.end()
-    return lib,version
+    return lib, version if ver is None else ver
 
 def _dist_try_harder(distname,version,id):
 
