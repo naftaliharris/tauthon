@@ -120,9 +120,15 @@ class UnicodeFunctionsTest(UnicodeDatabaseTest):
         self.assertEqual(self.db.numeric(u'9'), 9)
         self.assertEqual(self.db.numeric(u'\u215b'), 0.125)
         self.assertEqual(self.db.numeric(u'\u2468'), 9.0)
+        # Changed in 4.1.0
+        self.assertEqual(self.db.numeric(u'\u5793', None),
+                         1e20 if self.old else None)
         # New in 5.1.0
         self.assertEqual(self.db.numeric(u'\ua627', None),
                          None if self.old else 7.0)
+        # Changed in 5.2.0
+        self.assertEqual(self.db.numeric(u'\u09f6'),
+                         3.0 if self.old else 3/16.0)
         self.assertEqual(self.db.numeric(u'\U00020000', None), None)
         # New in 4.1.0; a narrow build looks up the numeric value of BMP
         # characters only
