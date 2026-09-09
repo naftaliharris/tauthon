@@ -732,6 +732,20 @@ def makestringprep():
 
     MKSTRINGPREP = "Tools/unicode/mkstringprep.py"
 
+    # mkstringprep needs to be run with a Python version that has "its"
+    # unicode data, since it uses unicode.lower() and similar, and with a
+    # UCS-4 build, since it looks at all code points.
+    import unicodedata
+    if (unicodedata.unidata_version != UNIDATA_VERSION
+            or sys.maxunicode == 0xFFFF):
+        print
+        print "!! Skipping mkstringprep -- mismatched Unicode version !!"
+        print
+        print "Please compile Tauthon with the updated Unicode database"
+        print "and --enable-unicode=ucs4, then use that interpreter to run:"
+        print "    tauthon %s > %s" % (MKSTRINGPREP, FILE)
+        return
+
     with open(FILE, "w") as f:
         f.truncate()
         subprocess.check_call([sys.executable, MKSTRINGPREP], stdout=f)
