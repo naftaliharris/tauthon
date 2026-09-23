@@ -1,5 +1,6 @@
 import unittest
 import os.path
+import subprocess
 import sys
 from test import test_support
 from ctypes import *
@@ -75,9 +76,26 @@ class Test_OpenGL_libs(unittest.TestCase):
 @unittest.skipUnless(sys.platform.startswith('linux'),
                      'Test only valid for Linux')
 class FindLibraryLinux(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        try:
+            with open(os.devnull, 'w') as devnull:
+                p = subprocess.Popen(['ld', '--version'],
+                                     stdout=subprocess.PIPE,
+                                     stderr=devnull,
+                                     universal_newlines=True)
+                out, _ = p.communicate()
+        except OSError:
+            pass
+        else:
+            if out.startswith('mold '):
+                # The mold linker is known to be incompatible with
+                # the soft-deprecated ctypes.util.find_library
+                # (which uses `ld -t`).
+                raise unittest.SkipTest('Fails when ld is mold')
+
     def test_find_on_libpath(self):
         import shutil
-        import subprocess
         import tempfile
 
         try:
