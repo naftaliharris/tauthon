@@ -150,6 +150,15 @@ class Test_IncrementalDecoder(unittest.TestCase):
         self.assertRaises(UnicodeDecodeError, decoder.decode, '', True)
         self.assertEqual(decoder.decode('B@$'), u'\u4e16')
 
+    def test_hz_keep_buffer(self):
+        # A trailing '~' shouldn't read past the end of the input.
+        decoder = codecs.getincrementaldecoder('hz')()
+        self.assertEqual(decoder.decode(b'~'), u'')
+        self.assertRaises(UnicodeDecodeError, decoder.decode, b'', True)
+        self.assertEqual(decoder.decode(b'~'), u'~')
+        self.assertEqual(decoder.decode(b'~'), u'')
+        self.assertEqual(decoder.decode(b'\n', True), u'')
+
 class Test_StreamReader(unittest.TestCase):
     def test_bug1728403(self):
         try:
