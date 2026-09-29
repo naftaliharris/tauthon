@@ -13,6 +13,9 @@ class DbmTestCase(unittest.TestCase):
         for suffix in ['', '.pag', '.dir', '.db']:
             test_support.unlink(self.filename + suffix)
 
+    def test_library(self):
+        self.assertIn(dbm.library, ('GNU gdbm', 'Berkeley DB', 'ndbm'))
+
     def test_keys(self):
         self.d = dbm.open(self.filename, 'c')
         self.assertEqual(self.d.keys(), [])

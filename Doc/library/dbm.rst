@@ -32,7 +32,11 @@ The module defines the following:
 
 .. data:: library
 
-   Name of the ``ndbm`` implementation library used.
+   Name of the ``ndbm`` implementation library used:
+   ``'GNU gdbm'``, ``'Berkeley DB'`` or ``'ndbm'``.
+
+   .. versionchanged:: 2.8
+      The value is ``'ndbm'`` for a classic NDBM library.
 
 
 .. function:: open(filename[, flag[, mode]])
