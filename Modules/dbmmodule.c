@@ -13,10 +13,11 @@
  */
 #if defined(HAVE_NDBM_H)
 #include <ndbm.h>
-#if defined(PYOS_OS2) && !defined(PYCC_GCC)
-static char *which_dbm = "ndbm";
+#ifdef _GDBM_H_
+/* ndbm.h is the GDBM compatibility interface. */
+static char *which_dbm = "GNU gdbm";
 #else
-static char *which_dbm = "GNU gdbm";  /* EMX port of GDBM */
+static char *which_dbm = "ndbm";
 #endif
 #elif defined(HAVE_GDBM_NDBM_H)
 #include <gdbm/ndbm.h>
