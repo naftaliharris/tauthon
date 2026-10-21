@@ -810,7 +810,7 @@ jisx0213_encoder(const Py_UCS4 *data, Py_ssize_t *length, void *config)
 
     case 2: /* second character of unicode pair */
         if (data[1] != 0) { /* Don't consume null char as part of pair */
-            coded = find_pairencmap((ucs2_t)data[0], (ucs2_t)data[1],
+            coded = find_pairencmap((ucs2_t)data[0], data[1],
                                     jisx0213_pair_encmap, JISX0213_ENCPAIRS);
             if (coded != DBCINV) {
                 return coded;
