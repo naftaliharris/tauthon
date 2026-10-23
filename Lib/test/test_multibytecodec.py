@@ -36,6 +36,10 @@ class Test_MultibyteCodec(unittest.TestCase):
         for enc in ALL_CJKENCODINGS:
             self.assertEqual('abcd'.encode(enc), 'abcd')
 
+    def test_hz_tilde_at_buffer_boundary(self):
+        text = u'a' + u'\u4e2da' * 6 + u'~'
+        self.assertEqual(text.encode('hz').decode('hz'), text)
+
     def test_nonbmp_pair_modifier(self):
         cases = [('big5hkscs', u'\u00ca', u'\u0304')]
         cases.extend((encoding, u'\u304b', u'\u309a') for encoding in (
@@ -76,6 +80,13 @@ class Test_MultibyteCodec(unittest.TestCase):
 
 
 class Test_IncrementalEncoder(unittest.TestCase):
+
+    def test_iso2022_kr_reset(self):
+        encoder = codecs.getincrementalencoder('iso2022_kr')()
+        encoder.encode(u'\uac00')
+        encoder.reset()
+        self.assertEqual(encoder.encode(u'\uac00', final=True),
+                         u'\uac00'.encode('iso2022_kr'))
 
     def test_stateless(self):
         # cp949 encoder isn't stateful at all.
@@ -127,6 +138,20 @@ class Test_IncrementalEncoder(unittest.TestCase):
         self.assertEqual(encoder.encode(u'\n'), b'\n')
 
 class Test_IncrementalDecoder(unittest.TestCase):
+
+    def test_iso2022_split_escape(self):
+        raw = b'\x1b$0000000B'
+        decoder = codecs.getincrementaldecoder('iso2022_jp')('replace')
+        decoded = (decoder.decode(raw[:-1]) +
+                   decoder.decode(raw[-1:], final=True))
+        self.assertEqual(decoded, raw.decode('iso2022_jp', 'replace'))
+
+    def test_iso2022_reset(self):
+        decoder = codecs.getincrementaldecoder('iso2022_jp')()
+        decoder.decode(b'\x1b%')
+        decoder.reset()
+        with self.assertRaises(UnicodeDecodeError):
+            decoder.decode(b'\xff', final=True)
 
     def test_dbcs(self):
         # cp949 decoder is simple with only 1 or 2 bytes sequences.

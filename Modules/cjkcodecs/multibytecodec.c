@@ -490,6 +490,11 @@ multibytecodec_encode(MultibyteCodec *codec,
     if (datalen == 0 && !(flags & MBENC_RESET))
         return PyBytes_FromStringAndSize(NULL, 0);
 
+    /* A callback may change a stateful encoder's errors attribute. */
+    if (ERROR_ISCUSTOM(errors)) {
+        Py_INCREF(errors);
+    }
+
     buf.excobj = NULL;
     buf.outobj = NULL;
     buf.inobj = text;   /* borrowed reference */
@@ -550,10 +555,12 @@ multibytecodec_encode(MultibyteCodec *codec,
     if (inpos_t)
         *inpos_t = buf.inpos;
     Py_XDECREF(buf.excobj);
+    ERROR_DECREF(errors);
     return buf.outobj;
 
 errorexit:
     Py_XDECREF(buf.excobj);
+    ERROR_DECREF(errors);
     Py_XDECREF(buf.outobj);
     return NULL;
 }

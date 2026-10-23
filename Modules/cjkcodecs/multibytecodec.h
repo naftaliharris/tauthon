@@ -81,7 +81,8 @@ typedef struct {
     _MultibyteStatefulEncoder_HEAD
 } MultibyteStatefulEncoderContext;
 
-#define MAXDECPENDING   8
+/* ISO-2022 may retain an incomplete escape sequence up to 15 bytes. */
+#define MAXDECPENDING   16
 #define _MultibyteStatefulDecoder_HEAD          \
     _MultibyteStatefulCodec_HEAD                \
     unsigned char pending[MAXDECPENDING];       \
