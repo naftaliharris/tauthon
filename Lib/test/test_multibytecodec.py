@@ -4,7 +4,7 @@
 
 from test import test_support
 from test.test_support import TESTFN
-import unittest, StringIO, codecs, sys, os
+import unittest, StringIO, codecs, sys, os, io
 import _multibytecodec
 
 ALL_CJKENCODINGS = [
@@ -265,7 +265,8 @@ class TestStateful(unittest.TestCase):
     text = u'\u4E16\u4E16'
     encoding = 'iso-2022-jp'
     expected = b'\x1b$B@$@$'
-    expected_reset = b'\x1b$B@$@$\x1b(B'
+    reset = b'\x1b(B'
+    expected_reset = expected + reset
 
     def test_encode(self):
         self.assertEqual(self.text.encode(self.encoding), self.expected_reset)
@@ -285,11 +286,50 @@ class TestStateful(unittest.TestCase):
             for index, char in enumerate(self.text))
         self.assertEqual(output, self.expected_reset)
 
+    def test_incrementalencoder_error(self):
+        # The output of a failed encode() is lost, so the shift state
+        # must not be changed.
+        encoder = codecs.getincrementalencoder(self.encoding)()
+        for final in False, True:
+            self.assertRaises(UnicodeEncodeError, encoder.encode,
+                              self.text + u'\U0001f600', final)
+        self.assertEqual(encoder.encode(self.text), self.expected)
+        for final in False, True:
+            self.assertRaises(UnicodeEncodeError, encoder.encode,
+                              u'a\U0001f600', final)
+        self.assertEqual(encoder.encode(u'a'), self.reset + b'a')
+
+    def test_streamwriter_error(self):
+        stream = io.BytesIO()
+        writer = codecs.getwriter(self.encoding)(stream)
+        self.assertRaises(UnicodeEncodeError, writer.write,
+                          self.text + u'\U0001f600')
+        self.assertEqual(stream.getvalue(), b'')
+        writer.write(self.text)
+        self.assertEqual(stream.getvalue(), self.expected)
+
+    def test_textiowrapper_error(self):
+        raw = io.BytesIO()
+        with io.TextIOWrapper(raw, encoding=self.encoding) as f:
+            self.assertRaises(UnicodeEncodeError, f.write,
+                              self.text + u'\U0001f600')
+            f.write(self.text)
+            f.flush()
+            self.assertEqual(raw.getvalue(), self.expected)
+
+class TestISO2022KRStateful(TestStateful):
+    text = u'\uac00\uac00'
+    encoding = 'iso-2022-kr'
+    expected = b'\x1b$)C\x0e0!0!'
+    reset = b'\x0f'
+    expected_reset = expected + reset
+
 class TestHZStateful(TestStateful):
     text = u'\u804a\u804a'
     encoding = 'hz'
     expected = b'~{ADAD'
-    expected_reset = b'~{ADAD~}'
+    reset = b'~}'
+    expected_reset = expected + reset
 
 def test_main():
     test_support.run_unittest(__name__)
