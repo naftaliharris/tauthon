@@ -464,7 +464,11 @@ def linked_to_musl():
     if lib != 'musl':
         _linked_to_musl = False
         return _linked_to_musl
-    _linked_to_musl = tuple(map(int, version.split('.')))
+    if version:
+        _linked_to_musl = tuple(map(int, version.split('.')))
+    else:
+        # the version is unknown in stripped binaries
+        _linked_to_musl = (0, 0, 0)
     return _linked_to_musl
 
 

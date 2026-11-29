@@ -167,7 +167,7 @@ _libc_search = re.compile(r"""
       (__libc_init)
     | (GLIBC_([0-9.]+))
     | (libc(_\w+)?\.so(?:\.(\d[0-9.]*))?)
-    | (musl-([0-9.]+))
+    | (musl-([0-9.]+)|ld-musl-)
     """,
     re.VERBOSE)
 
@@ -213,6 +213,12 @@ def libc_ver(executable=sys.executable,lib='',version='', chunksize=2048):
              musl, muslversion) = m.groups()
             if libcinit and not lib:
                 lib = 'libc'
+            elif lib == 'musl':
+                # musl binaries may still carry GLIBC_ symbol versions
+                # (libgcc's __register_frame_info@GLIBC_2.0 on MIPS);
+                # only further musl versions count
+                if muslversion and (not ver or V(muslversion) > V(ver)):
+                    ver = muslversion
             elif glibc:
                 if lib != 'glibc':
                     lib = 'glibc'
@@ -224,12 +230,13 @@ def libc_ver(executable=sys.executable,lib='',version='', chunksize=2048):
                     lib = 'libc'
                     if soversion and (not ver or V(soversion) > V(ver)):
                         ver = soversion
-                    if threads and ver[-len(threads):] != threads:
-                        ver = ver + threads
+                    if threads and (ver or '')[-len(threads):] != threads:
+                        ver = (ver or '') + threads
             elif musl:
+                # the version string is only in debug info, the dynamic
+                # loader name (ld-musl-ARCH.so.1) also in stripped binaries
                 lib = 'musl'
-                if not ver or V(muslversion) > V(ver):
-                    ver = muslversion
+                ver = muslversion
             pos = m.end()
     return lib, version if ver is None else ver
 

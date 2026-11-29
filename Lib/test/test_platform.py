@@ -261,6 +261,7 @@ class PlatformTest(unittest.TestCase):
                 (b'GLIBC_2.9', ('glibc', '2.9')),
                 (b'libc.so.1.2.5', ('libc', '1.2.5')),
                 (b'libc_pthread.so.1.2.5', ('libc', '1.2.5_pthread')),
+                (b'libc_pthread.so', ('libc', '_pthread')),
                 (b'/aports/main/musl/src/musl-1.2.5', ('musl', '1.2.5')),
                 # musl uses semver, but we accept some variations anyway:
                 (b'/aports/main/musl/src/musl-12.5', ('musl', '12.5')),
@@ -279,6 +280,11 @@ class PlatformTest(unittest.TestCase):
                 (b'GLIBC_1.23.4\0GLIBC_1.9\0GLIBC_1.21\0', ('glibc', '1.23.4')),
                 (b'libc.so.2.4\0libc.so.9\0libc.so.23.1\0', ('libc', '23.1')),
                 (b'musl-1.4.1\0musl-2.1.1\0musl-2.0.1\0', ('musl', '2.1.1')),
+                # musl evidence wins over GLIBC_ symbol versions in either
+                # order; a stripped binary only names the dynamic loader
+                (b'GLIBC_2.0\0musl-1.2.5\0GLIBC_2.0\0', ('musl', '1.2.5')),
+                (b'/lib/ld-musl-arm.so.1\0GLIBC_2.0\0', ('musl', '100.1.0')),
+                (b'/lib/ld-musl-arm.so.1\0musl-1.2.5\0', ('musl', '1.2.5')),
                 (b'no match here, so defaults are used', ('test', '100.1.0')),
             ):
             with open(support.TESTFN, 'wb') as f:
