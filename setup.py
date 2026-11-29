@@ -20,13 +20,15 @@ from distutils.spawn import find_executable
 cross_compiling = "_PYTHON_HOST_PLATFORM" in os.environ
 
 def get_platform():
-    # cross build
+    # cross build: sys.platform as it will be on the host, its MACHDEP
+    # (_PYTHON_HOST_PLATFORM adds the CPU, as in "linux2-arm")
     if "_PYTHON_HOST_PLATFORM" in os.environ:
-        return os.environ["_PYTHON_HOST_PLATFORM"]
-    # Get value of sys.platform
-    if sys.platform.startswith('osf1'):
+        platform = sysconfig.get_config_var("MACHDEP")
+    else:
+        platform = sys.platform
+    if platform.startswith('osf1'):
         return 'osf1'
-    return sys.platform
+    return platform
 host_platform = get_platform()
 
 # Were we compiled --with-pydebug or with #define Py_DEBUG?
@@ -777,8 +779,8 @@ class PyBuildExt(build_ext):
         # 64-bit platforms.
         exts.append( Extension('audioop', ['audioop.c']) )
 
-        # Disabled on 64-bit platforms
-        if sys.maxsize != 9223372036854775807L:
+        # Disabled on 64-bit platforms (the host's, also when cross compiling)
+        if sysconfig.get_config_var("SIZEOF_SIZE_T") != 8:
             # Operations on images
             exts.append( Extension('imageop', ['imageop.c']) )
         else:
@@ -1616,7 +1618,7 @@ class PyBuildExt(build_ext):
                 missing.append('_codecs_%s' % loc)
 
         # Dynamic loading module
-        if sys.maxint == 0x7fffffff:
+        if sysconfig.get_config_var("SIZEOF_LONG") == 4:
             # This requires sizeof(int) == sizeof(long) == sizeof(char*)
             dl_inc = find_file('dlfcn.h', [], inc_dirs)
             if (dl_inc is not None) and (host_platform not in ['atheos']):
