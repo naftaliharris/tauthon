@@ -31,7 +31,7 @@ jobs:
             builder: macos-latest
           - target:
               os: windows
-            builder: windows-2019
+            builder: windows-2025
     name: '${{ matrix.target.os }}-${{ matrix.target.cpu }}'
     runs-on: ${{ matrix.builder }}
     steps:
