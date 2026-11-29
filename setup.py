@@ -2306,6 +2306,18 @@ class PyBuildExt(build_ext):
                              sources=['_ctypes/_ctypes_test.c'])
         self.extensions.extend([ext, ext_test])
 
+        if sysconfig.get_config_var('HAVE_LIBDL'):
+            # for dlopen, see bpo-32647
+            ext.libraries.append('dl')
+
+        # the bundled libffi (configure_ctypes) brings its own headers, and
+        # the system's ffi.h and libffi must not be mixed into it
+        if not self.use_system_libffi:
+            ffi_h = os.path.join(sysconfig.get_config_var('srcdir'), 'Modules',
+                                 '_ctypes', 'libffi', 'include', 'ffi.h.in')
+            self.detect_ffi_functions(ext, [ffi_h])
+            return
+
         ffi_inc = sysconfig.get_config_var("LIBFFI_INCLUDEDIR")
         ffi_lib = None
 
@@ -2341,22 +2353,17 @@ class PyBuildExt(build_ext):
                     break
 
         if ffi_inc:
-            ffi_headers = glob(os.path.join(ffi_inc, '*.h'))
-            if grep_headers_for('ffi_prep_cif_var', ffi_headers):
-                ext.extra_compile_args.append("-DHAVE_FFI_PREP_CIF_VAR=1")
-            if grep_headers_for('ffi_prep_closure_loc', ffi_headers):
-                ext.extra_compile_args.append("-DHAVE_FFI_PREP_CLOSURE_LOC=1")
-            if grep_headers_for('ffi_closure_alloc', ffi_headers):
-                ext.extra_compile_args.append("-DHAVE_FFI_CLOSURE_ALLOC=1")
-
+            self.detect_ffi_functions(ext, glob(os.path.join(ffi_inc, '*.h')))
             ext.include_dirs.append(ffi_inc)
 
         if ffi_lib:
             ext.libraries.append(ffi_lib)
 
-        if sysconfig.get_config_var('HAVE_LIBDL'):
-            # for dlopen, see bpo-32647
-            ext.libraries.append('dl')
+    def detect_ffi_functions(self, ext, ffi_headers):
+        for function in ('ffi_prep_cif_var', 'ffi_prep_closure_loc',
+                         'ffi_closure_alloc'):
+            if grep_headers_for(function, ffi_headers):
+                ext.extra_compile_args.append('-DHAVE_%s=1' % function.upper())
 
     def _detect_nis(self, inc_dirs, lib_dirs):
         if host_platform in {'win32', 'cygwin', 'qnx6'}:
