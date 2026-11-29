@@ -134,8 +134,22 @@ static void _PySSLFixErrno(void) {
 #define _PySSL_FIX_ERRNO _PySSLFixErrno()
 #endif
 
-/* Include generated data (error codes) */
-#include "_ssl_data.h"
+/* Include generated data (error codes): CPython's tables of each OpenSSL
+   version, see Tools/ssl/make_ssl_data.py; _ssl_data.h for older ones and
+   LibreSSL */
+#if (OPENSSL_VERSION_NUMBER >= 0x40000000L) && !defined(LIBRESSL_VERSION_NUMBER)
+#  include "_ssl_data_40.h"
+#elif (OPENSSL_VERSION_NUMBER >= 0x30401000L) && !defined(LIBRESSL_VERSION_NUMBER)
+#  include "_ssl_data_36.h"
+#elif (OPENSSL_VERSION_NUMBER >= 0x30100000L) && !defined(LIBRESSL_VERSION_NUMBER)
+#  include "_ssl_data_340.h"
+#elif (OPENSSL_VERSION_NUMBER >= 0x30000000L) && !defined(LIBRESSL_VERSION_NUMBER)
+#  include "_ssl_data_300.h"
+#elif (OPENSSL_VERSION_NUMBER >= 0x10101000L) && !defined(LIBRESSL_VERSION_NUMBER)
+#  include "_ssl_data_111.h"
+#else
+#  include "_ssl_data.h"
+#endif
 
 #if (OPENSSL_VERSION_NUMBER >= 0x10100000L) && !defined(LIBRESSL_VERSION_NUMBER)
 #  define OPENSSL_VERSION_1_1 1
