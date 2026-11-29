@@ -1084,16 +1084,6 @@ then
         if test "$CC" != 'g++' ; then
 	    STRICT_PROTO="-Wstrict-prototypes"
 	fi
-        # For gcc 4.x we need to use -fwrapv so lets check if its supported
-        if "$CC" -v --help 2>/dev/null | grep -- -fwrapv >/dev/null; then
-           WRAP="-fwrapv"
-        fi
-
-        # Clang also needs -fwrapv
-        case $CC in
-            *clang*) WRAP="-fwrapv"
-            ;;
-        esac
 
 	case $ac_cv_prog_cc_g in
 	yes)
@@ -1102,7 +1092,7 @@ then
 		# debug builds.
 		OPT="-g -Og -Wall $STRICT_PROTO"
 	    else
-		OPT="-g $WRAP -O3 -Wall $STRICT_PROTO"
+		OPT="-g -O3 -Wall $STRICT_PROTO"
 	    fi
 	    ;;
 	*)
@@ -1146,6 +1136,20 @@ yes)
     if test $ac_cv_no_strict_aliasing_ok = yes
     then
       BASECFLAGS="$BASECFLAGS -fno-strict-aliasing"
+    fi
+
+    # Tauthon relies on signed integer overflow wrapping (overflow checks
+    # like "size / n != m" in tupleobject.c), so use -fwrapv in every build,
+    # also where OPT is given or for debugging; gcc and clang take it, but
+    # not every compiler driver lists it in --help
+    AC_CACHE_CHECK([whether $CC accepts -fwrapv], [ac_cv_cc_fwrapv], [
+        ac_save_cflags="$CFLAGS"
+        CFLAGS="$CFLAGS -fwrapv"
+        AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[]], [[]])],
+            [ac_cv_cc_fwrapv=yes], [ac_cv_cc_fwrapv=no])
+        CFLAGS="$ac_save_cflags"])
+    if test "$ac_cv_cc_fwrapv" = yes; then
+        BASECFLAGS="$BASECFLAGS -fwrapv"
     fi
 
     # if using gcc on alpha, use -mieee to get (near) full IEEE 754

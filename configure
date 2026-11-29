@@ -6487,16 +6487,6 @@ then
         if test "$CC" != 'g++' ; then
 	    STRICT_PROTO="-Wstrict-prototypes"
 	fi
-        # For gcc 4.x we need to use -fwrapv so lets check if its supported
-        if "$CC" -v --help 2>/dev/null | grep -- -fwrapv >/dev/null; then
-           WRAP="-fwrapv"
-        fi
-
-        # Clang also needs -fwrapv
-        case $CC in
-            *clang*) WRAP="-fwrapv"
-            ;;
-        esac
 
 	case $ac_cv_prog_cc_g in
 	yes)
@@ -6505,7 +6495,7 @@ then
 		# debug builds.
 		OPT="-g -Og -Wall $STRICT_PROTO"
 	    else
-		OPT="-g $WRAP -O3 -Wall $STRICT_PROTO"
+		OPT="-g -O3 -Wall $STRICT_PROTO"
 	    fi
 	    ;;
 	*)
@@ -6572,6 +6562,47 @@ printf "%s\n" "$ac_cv_no_strict_aliasing_ok" >&6; }
     if test $ac_cv_no_strict_aliasing_ok = yes
     then
       BASECFLAGS="$BASECFLAGS -fno-strict-aliasing"
+    fi
+
+    # Tauthon relies on signed integer overflow wrapping (overflow checks
+    # like "size / n != m" in tupleobject.c), so use -fwrapv in every build,
+    # also where OPT is given or for debugging; gcc and clang take it, but
+    # not every compiler driver lists it in --help
+    { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking whether $CC accepts -fwrapv" >&5
+printf %s "checking whether $CC accepts -fwrapv... " >&6; }
+if test ${ac_cv_cc_fwrapv+y}
+then :
+  printf %s "(cached) " >&6
+else case e in #(
+  e)
+        ac_save_cflags="$CFLAGS"
+        CFLAGS="$CFLAGS -fwrapv"
+        cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+
+int
+main (void)
+{
+
+  ;
+  return 0;
+}
+_ACEOF
+if ac_fn_c_try_compile "$LINENO"
+then :
+  ac_cv_cc_fwrapv=yes
+else case e in #(
+  e) ac_cv_cc_fwrapv=no ;;
+esac
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam conftest.$ac_ext
+        CFLAGS="$ac_save_cflags" ;;
+esac
+fi
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_cv_cc_fwrapv" >&5
+printf "%s\n" "$ac_cv_cc_fwrapv" >&6; }
+    if test "$ac_cv_cc_fwrapv" = yes; then
+        BASECFLAGS="$BASECFLAGS -fwrapv"
     fi
 
     # if using gcc on alpha, use -mieee to get (near) full IEEE 754
