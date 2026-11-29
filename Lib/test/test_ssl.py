@@ -360,11 +360,11 @@ class BasicSocketTests(unittest.TestCase):
         # Some sanity checks follow
         # >= 0.9
         self.assertGreaterEqual(n, 0x900000)
-        # < 3.0
-        self.assertLess(n, 0x30000000)
+        # < 5.0 (OpenSSL 3 and 4 are supported)
+        self.assertLess(n, 0x50000000)
         major, minor, fix, patch, status = t
         self.assertGreaterEqual(major, 0)
-        self.assertLess(major, 3)
+        self.assertLess(major, 5)
         self.assertGreaterEqual(minor, 0)
         self.assertLess(minor, 256)
         self.assertGreaterEqual(fix, 0)
@@ -377,6 +377,11 @@ class BasicSocketTests(unittest.TestCase):
         if IS_LIBRESSL:
             self.assertTrue(s.startswith("LibreSSL {:d}".format(major)),
                             (s, t, hex(n)))
+        elif major >= 3:
+            # since 3.0 the version number has the patch release where fix
+            # was, and fix is 0 (as CPython's test does)
+            self.assertTrue(s.startswith("OpenSSL {:d}.{:d}".format(major, minor)),
+                            (s, t))
         else:
             self.assertTrue(s.startswith("OpenSSL {:d}.{:d}.{:d}".format(major, minor, fix)),
                             (s, t))
