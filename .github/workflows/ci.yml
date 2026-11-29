@@ -65,7 +65,7 @@ jobs:
           sudo -E dpkg --add-architecture i386
           sudo -E apt-get update -qq
           sudo -E apt-get install --no-install-recommends -yq gcc-multilib \
-            libbz2-dev:i386 libffi-dev:i386 libgdbm-dev:i386 \
+            libbz2-dev:i386 libcrypt-dev:i386 libffi-dev:i386 libgdbm-dev:i386 \
             liblzma-dev:i386 libncurses5-dev:i386 libreadline6-dev:i386 libsqlite3-dev:i386 \
             libssl-dev:i386 lzma:i386 uuid-dev:i386 zlib1g-dev:i386
           mkdir -p external/bin
