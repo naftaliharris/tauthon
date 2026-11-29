@@ -2260,22 +2260,37 @@ context_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
         &proto_version))
         return NULL;
 
+#ifdef PY_OPENSSL_1_1_API
+    /* OpenSSL 1.1 deprecated the methods of one protocol version and
+       OpenSSL 4 has none: TLS_method(), pinned to the version below */
+#  define PY_TLSv1_method TLS_method
+#  define PY_TLSv1_1_method TLS_method
+#  define PY_TLSv1_2_method TLS_method
+#  define PY_SSLv3_method TLS_method
+#  define PY_SSLv2_method TLS_method
+#else
+#  define PY_TLSv1_method TLSv1_method
+#  define PY_TLSv1_1_method TLSv1_1_method
+#  define PY_TLSv1_2_method TLSv1_2_method
+#  define PY_SSLv3_method SSLv3_method
+#  define PY_SSLv2_method SSLv2_method
+#endif
     PySSL_BEGIN_ALLOW_THREADS
     if (proto_version == PY_SSL_VERSION_TLS1)
-        ctx = SSL_CTX_new(TLS_method());
+        ctx = SSL_CTX_new(PY_TLSv1_method());
 #if HAVE_TLSv1_2
     else if (proto_version == PY_SSL_VERSION_TLS1_1)
-        ctx = SSL_CTX_new(TLS_method());
+        ctx = SSL_CTX_new(PY_TLSv1_1_method());
     else if (proto_version == PY_SSL_VERSION_TLS1_2)
-        ctx = SSL_CTX_new(TLS_method());
+        ctx = SSL_CTX_new(PY_TLSv1_2_method());
 #endif
 #ifndef OPENSSL_NO_SSL3
     else if (proto_version == PY_SSL_VERSION_SSL3)
-        ctx = SSL_CTX_new(TLS_method());
+        ctx = SSL_CTX_new(PY_SSLv3_method());
 #endif
 #ifndef OPENSSL_NO_SSL2
     else if (proto_version == PY_SSL_VERSION_SSL2)
-        ctx = SSL_CTX_new(TLS_method());
+        ctx = SSL_CTX_new(PY_SSLv2_method());
 #endif
     else if (proto_version == PY_SSL_VERSION_TLS)
         ctx = SSL_CTX_new(TLS_method());
@@ -2292,6 +2307,38 @@ context_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
         _setSSLError(NULL, 0, __FILE__, __LINE__);
         return NULL;
     }
+#ifdef PY_OPENSSL_1_1_API
+    {
+        int version = 0;
+        switch (proto_version) {
+        case PY_SSL_VERSION_TLS1:
+            version = TLS1_VERSION;
+            break;
+#if HAVE_TLSv1_2
+        case PY_SSL_VERSION_TLS1_1:
+            version = TLS1_1_VERSION;
+            break;
+        case PY_SSL_VERSION_TLS1_2:
+            version = TLS1_2_VERSION;
+            break;
+#endif
+#ifndef OPENSSL_NO_SSL3
+        case PY_SSL_VERSION_SSL3:
+            version = SSL3_VERSION;
+            break;
+#endif
+        default:
+            break;
+        }
+        if (version != 0 &&
+            !(SSL_CTX_set_min_proto_version(ctx, version) &&
+              SSL_CTX_set_max_proto_version(ctx, version))) {
+            _setSSLError(NULL, 0, __FILE__, __LINE__);
+            SSL_CTX_free(ctx);
+            return NULL;
+        }
+    }
+#endif
 
     assert(type != NULL && type->tp_alloc != NULL);
     self = (PySSLContext *) type->tp_alloc(type, 0);
