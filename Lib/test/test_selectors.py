@@ -503,11 +503,45 @@ class DevpollSelectorTestCase(BaseSelectorTestCase, ScalableSelectorMixIn):
     SELECTOR = getattr(selectors, 'DevpollSelector', None)
 
 
+class RetryOnEintrTestCase(unittest.TestCase):
+
+    def test_other_errors_raise(self):
+        def call(timeout):
+            raise select.error(errno.EBADF, os.strerror(errno.EBADF))
+        with self.assertRaises(select.error) as cm:
+            selectors._retry_on_eintr(call, 1.0)
+        self.assertEqual(cm.exception.args[0], errno.EBADF)
+
+    def test_eintr_retries_with_the_time_left(self):
+        timeouts = []
+        def call(timeout):
+            timeouts.append(timeout)
+            if len(timeouts) == 1:
+                sleep(0.05)
+                raise select.error(errno.EINTR, os.strerror(errno.EINTR))
+            return 'events'
+        self.assertEqual(selectors._retry_on_eintr(call, 1.0), 'events')
+        self.assertEqual(len(timeouts), 2)
+        self.assertEqual(timeouts[0], 1.0)
+        self.assertLess(timeouts[1], 1.0)
+        self.assertGreater(timeouts[1], 0.5)
+
+    def test_eintr_without_timeout(self):
+        timeouts = []
+        def call(timeout):
+            timeouts.append(timeout)
+            if len(timeouts) == 1:
+                raise EnvironmentError(errno.EINTR, os.strerror(errno.EINTR))
+            return 'events'
+        self.assertEqual(selectors._retry_on_eintr(call, None), 'events')
+        self.assertEqual(timeouts, [None, None])
+
 
 def test_main():
     tests = [DefaultSelectorTestCase, SelectSelectorTestCase,
              PollSelectorTestCase, EpollSelectorTestCase,
-             KqueueSelectorTestCase, DevpollSelectorTestCase]
+             KqueueSelectorTestCase, DevpollSelectorTestCase,
+             RetryOnEintrTestCase]
     support.run_unittest(*tests)
     support.reap_children()
 
