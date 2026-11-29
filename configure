@@ -10360,6 +10360,8 @@ esac
 fi
 
 
+# pkg-config helps to find libffi and ncursesw, but Tauthon builds
+# without it (pkg.m4 would stop configure)
 
 
 
@@ -10493,7 +10495,7 @@ printf "%s\n" "no" >&6; }
 	fi
 fi
 if test -z "$PKG_CONFIG"; then
-	as_fn_error $? "pkg-config not found" "$LINENO" 5
+	PKG_CONFIG=""
 fi
 
 # Check for use of the system expat library
@@ -17110,7 +17112,9 @@ fi
 
 # first curses configure check
 ac_save_cppflags="$CPPFLAGS"
-CPPFLAGS="$CPPFLAGS `$PKG_CONFIG --cflags ncursesw`"
+if test -n "$PKG_CONFIG"; then
+    CPPFLAGS="$CPPFLAGS `$PKG_CONFIG --cflags ncursesw`"
+fi
 
 ac_fn_c_check_header_compile "$LINENO" "curses.h" "ac_cv_header_curses_h" "$ac_includes_default"
 if test "x$ac_cv_header_curses_h" = xyes

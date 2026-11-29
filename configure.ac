@@ -2461,7 +2461,9 @@ LIBS="$withval $LIBS"
 ],
 [AC_MSG_RESULT(no)])
 
-PKG_PROG_PKG_CONFIG
+# pkg-config helps to find libffi and ncursesw, but Tauthon builds
+# without it (pkg.m4 would stop configure)
+PKG_PROG_PKG_CONFIG([0.9.0], [PKG_CONFIG=""])
 
 # Check for use of the system expat library
 AC_MSG_CHECKING(for --with-system-expat)
@@ -4502,7 +4504,9 @@ fi
 
 # first curses configure check
 ac_save_cppflags="$CPPFLAGS"
-CPPFLAGS="$CPPFLAGS `$PKG_CONFIG --cflags ncursesw`"
+if test -n "$PKG_CONFIG"; then
+    CPPFLAGS="$CPPFLAGS `$PKG_CONFIG --cflags ncursesw`"
+fi
 
 AC_CHECK_HEADERS(curses.h ncurses.h)
 
