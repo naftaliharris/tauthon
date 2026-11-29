@@ -2405,6 +2405,20 @@ AC_MSG_RESULT($SHLIBS)
 
 # checks for libraries
 AC_CHECK_LIB(dl, dlopen)	# Dynamic linking for SunOS/Solaris and SYSV
+
+# crypt() for the crypt module: in libc (BSD, musl) or in libcrypt
+# (glibc, libxcrypt); a header alone is not enough. LIBS stays as it is,
+# only the module links it (as CPython 3.11 does with LIBCRYPT).
+save_LIBS="$LIBS"
+AC_SEARCH_LIBS(crypt, crypt,
+	[AC_DEFINE(HAVE_CRYPT, 1, [Define if the crypt() function can be linked.])
+	 if test "$ac_cv_search_crypt" = "none required"; then
+	     LIBCRYPT=
+	 else
+	     LIBCRYPT="$ac_cv_search_crypt"
+	 fi])
+LIBS="$save_LIBS"
+AC_SUBST(LIBCRYPT)
 AC_CHECK_LIB(dld, shl_load)	# Dynamic linking for HP-UX
 
 # only check for sem_init if thread support is requested
