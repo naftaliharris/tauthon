@@ -2217,6 +2217,9 @@ class TarFile(object):
         # forward slashes to platform specific separators.
         targetpath = targetpath.rstrip("/")
         targetpath = targetpath.replace("/", os.sep)
+        # a name that leaves the destination and comes back inside: its
+        # directories outside must not be created (CVE-2026-19672)
+        targetpath = os.path.normpath(targetpath)
 
         # Create all upper directories.
         upperdirs = os.path.dirname(targetpath)

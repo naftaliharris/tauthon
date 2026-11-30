@@ -477,6 +477,41 @@ class MiscReadTest(CommonReadTest):
         finally:
             tar.close()
 
+    def test_parent_dir_out_and_back(self):
+        # Test a member that leaves the destination and comes back.
+        # The intermediate directories are created from the name as given,
+        # which would leave the destination.
+        tempdir = os.path.join(TEMPDIR, "testoutandback")
+        os.mkdir(tempdir)
+        try:
+            tar = tarfile.open(os.path.join(tempdir, "test.tar"), "w")
+            try:
+                # We need to construct a TarInfo with the problematic name
+                t = tarfile.TarInfo(name="../escaped.evil/../testoutandback/sub/file")
+                t.size = len("content")
+                tar.addfile(t, StringIO.StringIO("content"))
+            finally:
+                tar.close()
+
+            # Now extract and make sure we did not create escaped.evil outside tempdir
+            tar = tarfile.open(os.path.join(tempdir, "test.tar"), "r")
+            try:
+                tar.extractall(path=tempdir)
+                # the member keeps its name
+                self.assertEqual(tar.getnames(),
+                                 ["../escaped.evil/../testoutandback/sub/file"])
+            finally:
+                tar.close()
+
+            # Check that sub/file was extracted
+            self.assertTrue(os.path.exists(os.path.join(tempdir, "sub/file")))
+            # Check that escaped.evil was NOT created (it would be at os.path.join(TEMPDIR, "escaped.evil"))
+            self.assertFalse(os.path.exists(os.path.join(TEMPDIR, "escaped.evil")))
+        finally:
+            shutil.rmtree(tempdir)
+            if os.path.exists(os.path.join(TEMPDIR, "escaped.evil")):
+                shutil.rmtree(os.path.join(TEMPDIR, "escaped.evil"))
+
     def test_init_close_fobj(self):
         # Issue #7341: Close the internal file object in the TarFile
         # constructor in case of an error. For the test we rely on
