@@ -11,6 +11,7 @@ from types import ListType, TupleType
 # existence of which force quoting of the parameter value.
 import re
 tspecials = re.compile(r'[ \(\)<>@,;:\\"/\[\]\?=]')
+_control_chars_re = re.compile(r'[\x00-\x1F\x7F]')
 
 def _formatparam(param, value=None, quote=1):
     """Convenience function to format and return a key=value pair.
@@ -34,23 +35,35 @@ class Headers:
     def __init__(self,headers):
         if type(headers) is not ListType:
             raise TypeError("Headers must be a list of name/value tuples")
+        # also the headers of an application's start_response()
+        for name, value in headers:
+            self._convert_string_type(name)
+            self._convert_string_type(value)
         self._headers = headers
 
     def __len__(self):
         """Return the total number of headers, including duplicates."""
         return len(self._headers)
 
+    def _convert_string_type(self, value):
+        """Check a header name or value for control characters."""
+        # Python 2's Headers never checked the type: str and unicode alike
+        if isinstance(value, basestring) and _control_chars_re.search(value):
+            raise ValueError("Control characters not allowed in headers")
+        return value
+
     def __setitem__(self, name, val):
         """Set the value of a header."""
         del self[name]
-        self._headers.append((name, val))
+        self._headers.append((self._convert_string_type(name),
+                              self._convert_string_type(val)))
 
     def __delitem__(self,name):
         """Delete all occurrences of a header, if present.
 
         Does *not* raise an exception if the header is missing.
         """
-        name = name.lower()
+        name = self._convert_string_type(name.lower())
         self._headers[:] = [kv for kv in self._headers if kv[0].lower() != name]
 
     def __getitem__(self,name):
@@ -79,13 +92,13 @@ class Headers:
         fields deleted and re-inserted are always appended to the header list.
         If no fields exist with the given name, returns an empty list.
         """
-        name = name.lower()
+        name = self._convert_string_type(name.lower())
         return [kv[1] for kv in self._headers if kv[0].lower()==name]
 
 
     def get(self,name,default=None):
         """Get the first header value for 'name', or return 'default'"""
-        name = name.lower()
+        name = self._convert_string_type(name.lower())
         for k,v in self._headers:
             if k.lower()==name:
                 return v
@@ -137,7 +150,8 @@ class Headers:
         and value 'value'."""
         result = self.get(name)
         if result is None:
-            self._headers.append((name,value))
+            self._headers.append((self._convert_string_type(name),
+                                  self._convert_string_type(value)))
             return value
         else:
             return result
@@ -160,10 +174,13 @@ class Headers:
         """
         parts = []
         if _value is not None:
-            parts.append(_value)
+            parts.append(self._convert_string_type(_value))
         for k, v in _params.items():
+            k = self._convert_string_type(k)
             if v is None:
                 parts.append(k.replace('_', '-'))
             else:
-                parts.append(_formatparam(k.replace('_', '-'), v))
-        self._headers.append((_name, "; ".join(parts)))
+                parts.append(_formatparam(k.replace('_', '-'),
+                                          self._convert_string_type(v)))
+        self._headers.append((self._convert_string_type(_name),
+                              "; ".join(parts)))
