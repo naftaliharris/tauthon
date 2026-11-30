@@ -856,11 +856,13 @@ class PyBuildExt(build_ext):
 
         # crypt module.
 
-        if self.compiler.find_library_file(lib_dirs, 'crypt'):
-            libs = ['crypt']
+        # configure found crypt() to link, and with which library
+        if sysconfig.get_config_var('HAVE_CRYPT'):
+            libcrypt = sysconfig.get_config_var('LIBCRYPT') or ''
+            libs = [l[2:] for l in libcrypt.split() if l.startswith('-l')]
+            exts.append( Extension('crypt', ['cryptmodule.c'], libraries=libs) )
         else:
-            libs = []
-        exts.append( Extension('crypt', ['cryptmodule.c'], libraries=libs) )
+            missing.append('crypt')
 
         # CSV files
         exts.append( Extension('_csv', ['_csv.c']) )

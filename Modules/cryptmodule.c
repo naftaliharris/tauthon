@@ -2,6 +2,11 @@
  */
 
 #include "Python.h"
+#ifdef HAVE_CRYPT_H
+/* libxcrypt declares crypt() here (bpo-32635); only this module needs it,
+   as in CPython 3.9 */
+#include <crypt.h>
+#endif
 
 #include <sys/types.h>
 

@@ -139,6 +139,9 @@
 /* Define to 1 if you have the 'copysign' function. */
 #undef HAVE_COPYSIGN
 
+/* Define if the crypt() function can be linked. */
+#undef HAVE_CRYPT
+
 /* Define to 1 if you have the <crypt.h> header file. */
 #undef HAVE_CRYPT_H
 

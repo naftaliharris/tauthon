@@ -107,9 +107,9 @@ class SysconfigTestCase(support.EnvironGuard,
         self.assertEqual(comp.exes['preprocessor'],
                          'env_cpp --env-cppflags')
         self.assertEqual(comp.exes['compiler'],
-                         'env_cc --env-cflags --env-cppflags')
+                         'env_cc --sc-cflags --env-cflags --env-cppflags')
         self.assertEqual(comp.exes['compiler_so'],
-                         ('env_cc '
+                         ('env_cc --sc-cflags '
                           '--env-cflags ''--env-cppflags --sc-ccshared'))
         # Failes when CXXFLAGS is not empty:
         #self.assertEqual(comp.exes['compiler_cxx'],
@@ -137,9 +137,9 @@ class SysconfigTestCase(support.EnvironGuard,
         self.assertEqual(comp.exes['preprocessor'],
                          'sc_cc -E')
         self.assertEqual(comp.exes['compiler'],
-                         'sc_cc ')
+                         'sc_cc --sc-cflags')
         self.assertEqual(comp.exes['compiler_so'],
-                         'sc_cc  --sc-ccshared')
+                         'sc_cc --sc-cflags --sc-ccshared')
         # Failes when CXXFLAGS is not empty:
         #self.assertEqual(comp.exes['compiler_cxx'],
                          #'sc_cxx')
