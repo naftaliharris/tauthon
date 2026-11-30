@@ -357,7 +357,11 @@ class TestCurses(unittest.TestCase):
         self.stdscr.getkey()
 
     def test_issue10570(self):
-        b = curses.tparm(curses.tigetstr("cup"), 5, 3)
+        cup = curses.tigetstr("cup")
+        if cup is None:
+            self.skipTest('the terminal %r has no cursor addressing'
+                          % os.environ.get('TERM'))
+        b = curses.tparm(cup, 5, 3)
         self.assertIs(type(b), bytes)
 
     def test_issue13051(self):
