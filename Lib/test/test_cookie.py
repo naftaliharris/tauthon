@@ -229,6 +229,19 @@ class CookieTests(unittest.TestCase):
             with self.assertRaises(Cookie.CookieError):
                 morsel.set("path", "val", c0)
 
+            # .update()
+            with self.assertRaises(Cookie.CookieError):
+                morsel.update({"path": c0})
+            with self.assertRaises(Cookie.CookieError):
+                morsel.update({c0: "val"})
+
+            # .__ior__()
+            with self.assertRaises(Cookie.CookieError):
+                morsel |= {"path": c0}
+            with self.assertRaises(Cookie.CookieError):
+                morsel |= {c0: "val"}
+
+
     def test_control_characters_output(self):
         # Tests that even if the internals of Morsel are modified
         # that a call to .output() has control character safeguards.
@@ -248,6 +261,25 @@ class CookieTests(unittest.TestCase):
             cookie["cookie"] = morsel
             with self.assertRaises(Cookie.CookieError):
                 cookie.output()
+
+        # Tests that .js_output() also has control character safeguards.
+        for c0 in support.control_characters_c0():
+            morsel = Cookie.Morsel()
+            morsel.set("key", "value", "coded-value")
+            morsel.key = c0  # Override internal variable.
+            cookie = Cookie.SimpleCookie()
+            cookie["cookie"] = morsel
+            with self.assertRaises(Cookie.CookieError):
+                cookie.js_output()
+
+            morsel = Cookie.Morsel()
+            morsel.set("key", "value", "coded-value")
+            morsel.coded_value = c0  # Override internal variable.
+            cookie = Cookie.SimpleCookie()
+            cookie["cookie"] = morsel
+            with self.assertRaises(Cookie.CookieError):
+                cookie.js_output()
+
 
 def test_main():
     run_unittest(CookieTests)
