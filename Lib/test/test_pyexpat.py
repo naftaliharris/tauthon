@@ -597,6 +597,28 @@ class ChardataBufferTest(unittest.TestCase):
         parser.Parse(xml2, 1)
         self.assertEqual(self.n, 4)
 
+class ElementDeclHandlerTest(unittest.TestCase):
+    def test_deeply_nested_content_model(self):
+        # This should raise a RuntimeError and not crash.
+        # See https://github.com/python/cpython/issues/145986.
+        limit = 500
+        n = 2000
+        data = (
+            b'<!DOCTYPE root [\n<!ELEMENT root '
+            + b'(a, ' * n + b'a' + b')' * n
+            + b'>\n]>\n<root/>\n'
+        )
+
+        parser = expat.ParserCreate()
+        parser.ElementDeclHandler = lambda _1, _2: None
+        old_limit = sys.getrecursionlimit()
+        try:
+            sys.setrecursionlimit(limit)
+            self.assertRaises(RuntimeError, parser.Parse, data)
+        finally:
+            sys.setrecursionlimit(old_limit)
+
+
 class MalformedInputText(unittest.TestCase):
     def test1(self):
         xml = "\0\r\n"
@@ -676,6 +698,7 @@ def test_main():
                  PositionTest,
                  sf1296433Test,
                  ChardataBufferTest,
+                 ElementDeclHandlerTest,
                  MalformedInputText,
                  ForeignDTDTests)
 
