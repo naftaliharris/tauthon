@@ -918,6 +918,9 @@ class ExFileObject(object):
             yield line
 #class ExFileObject
 
+# Header length is digits followed by a space.
+_header_length_prefix_re = re.compile(br"([0-9]{1,20}) ")
+
 #------------------
 # Exported Classes
 #------------------
@@ -1391,22 +1394,31 @@ class TarInfo(object):
         # "%d %s=%s\n" % (length, keyword, value). length is the size
         # of the complete record including the length field itself and
         # the newline. keyword and value are both UTF-8 encoded strings.
-        regex = re.compile(r"(\d+) ([^=]+)=", re.U)
         pos = 0
-        while True:
-            match = regex.match(buf, pos)
+        while len(buf) > pos and ord(buf[pos]) != 0x00:
+            match = _header_length_prefix_re.match(buf, pos)
             if not match:
-                break
-
-            length, keyword = match.groups()
-            length = int(length)
-            if length == 0:
                 raise InvalidHeaderError("invalid header")
-            value = buf[match.end(2) + 1:match.start(1) + length - 1]
+            try:
+                length = int(match.group(1))
+            except ValueError:
+                raise InvalidHeaderError("invalid header")
+            # Headers must be at least 5 bytes, shortest being '5 x=\n'.
+            # Value is allowed to be empty.
+            if length < 5:
+                raise InvalidHeaderError("invalid header")
+            if pos + length > len(buf):
+                raise InvalidHeaderError("invalid header")
 
-            keyword = keyword.decode("utf8")
-            value = value.decode("utf8")
+            header_value_end_offset = match.start(1) + length - 1  # Last byte of the header
+            keyword_and_value = buf[match.end(1) + 1:header_value_end_offset]
+            raw_keyword, equals, raw_value = keyword_and_value.partition(b"=")
+            # Check the framing of the header. The last character must be '\n' (0x0A)
+            if not raw_keyword or equals != b"=" or ord(buf[header_value_end_offset]) != 0x0A:
+                raise InvalidHeaderError("invalid header")
 
+            keyword = raw_keyword.decode("utf8")
+            value = raw_value.decode("utf8")
             pax_headers[keyword] = value
             pos += length
 
