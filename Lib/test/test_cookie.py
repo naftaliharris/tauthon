@@ -2,6 +2,7 @@
 
 from test.test_support import run_unittest, run_doctest, check_warnings, requires_resource
 from test import support
+import base64
 import unittest
 import Cookie
 import pickle
@@ -98,20 +99,22 @@ class CookieTests(unittest.TestCase):
 
         self.assertEqual(C.output(['path']),
             'Set-Cookie: Customer="WILE_E_COYOTE"; Path=/acme')
+        cookie_encoded = base64.b64encode(b'Customer="WILE_E_COYOTE"; Path=/acme; Version=1').decode('ascii')
         self.assertEqual(C.js_output(), r"""
         <script type="text/javascript">
         <!-- begin hiding
-        document.cookie = "Customer=\"WILE_E_COYOTE\"; Path=/acme; Version=1";
+        document.cookie = atob("{}");
         // end hiding -->
         </script>
-        """)
+        """.format(cookie_encoded))
+        cookie_encoded = base64.b64encode(b'Customer="WILE_E_COYOTE"; Path=/acme').decode('ascii')
         self.assertEqual(C.js_output(['path']), r"""
         <script type="text/javascript">
         <!-- begin hiding
-        document.cookie = "Customer=\"WILE_E_COYOTE\"; Path=/acme";
+        document.cookie = atob("{}");
         // end hiding -->
         </script>
-        """)
+        """.format(cookie_encoded))
 
         # loading 'expires'
         C = Cookie.SimpleCookie()
@@ -183,6 +186,25 @@ class CookieTests(unittest.TestCase):
         self.assertEqual(C['Customer'].value, 'WILE_E_COYOTE')
         self.assertEqual(C['Customer']['version'], '1')
         self.assertEqual(C['Customer']['path'], '/acme')
+
+        self.assertEqual(C.output(['path']),
+                         'Set-Cookie: Customer="WILE_E_COYOTE"; Path=/acme')
+        expected_encoded_cookie = base64.b64encode(b'Customer=\"WILE_E_COYOTE\"; Path=/acme; Version=1').decode('ascii')
+        self.assertEqual(C.js_output(), r"""
+        <script type="text/javascript">
+        <!-- begin hiding
+        document.cookie = atob("{}");
+        // end hiding -->
+        </script>
+        """.format(expected_encoded_cookie))
+        expected_encoded_cookie = base64.b64encode(b'Customer=\"WILE_E_COYOTE\"; Path=/acme').decode('ascii')
+        self.assertEqual(C.js_output(['path']), r"""
+        <script type="text/javascript">
+        <!-- begin hiding
+        document.cookie = atob("{}");
+        // end hiding -->
+        </script>
+        """.format(expected_encoded_cookie))
 
     def test_invalid_cookies(self):
         # Accepting these could be a security issue
