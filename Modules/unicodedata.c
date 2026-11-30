@@ -483,6 +483,71 @@ get_decomp_record(PyObject *self, Py_UCS4 code, int *index, int *prefix, int *co
     (*index)++;
 }
 
+/* Small combining runs are usually cheaper with insertion sort. */
+#define CANONICAL_ORDERING_COUNTING_SORT_THRESHOLD 20
+
+static void
+canonical_ordering_sort_insertion(Py_UNICODE *start, Py_UNICODE *end)
+{
+    Py_UNICODE *i, *j;
+    Py_UNICODE code, previous;
+    unsigned char combining;
+
+    for (i = start + 1; i < end; i++) {
+        code = *i;
+        combining = _getrecord_ex(code)->combining;
+        j = i;
+
+        while (j > start) {
+            previous = *(j - 1);
+            if (_getrecord_ex(previous)->combining <= combining) {
+                break;
+            }
+            *j = previous;
+            j--;
+        }
+        if (j != i) {
+            *j = code;
+        }
+    }
+}
+
+static void
+canonical_ordering_sort_counting(Py_UNICODE *start, Py_UNICODE *end,
+                                 Py_UNICODE *sortbuf)
+{
+    Py_ssize_t counts[256] = {0};
+    Py_UNICODE *i;
+    Py_ssize_t count, run_length, total;
+    Py_UNICODE code;
+    unsigned char combining;
+
+    run_length = end - start;
+    total = 0;
+
+    for (i = start; i < end; i++) {
+        code = *i;
+        combining = _getrecord_ex(code)->combining;
+        counts[combining]++;
+    }
+
+    for (count = 0; count < 256; count++) {
+        Py_ssize_t c = counts[count];
+        counts[count] = total;
+        total += c;
+    }
+
+    /* Reuse counts[] as the next output slot for each CCC. */
+    for (i = start; i < end; i++) {
+        code = *i;
+        combining = _getrecord_ex(code)->combining;
+        sortbuf[counts[combining]++] = code;
+    }
+    for (count = 0; count < run_length; count++) {
+        start[count] = sortbuf[count];
+    }
+}
+
 #define SBase   0xAC00
 #define LBase   0x1100
 #define VBase   0x1161
@@ -503,6 +568,8 @@ nfd_nfkd(PyObject *self, PyObject *input, int k)
     Py_ssize_t space, isize;
     int index, prefix, count, stackptr;
     unsigned char prev, cur;
+    Py_UNICODE *sortbuf = NULL;
+    Py_ssize_t sortbuflen = 0;
 
     stackptr = 0;
     isize = PyUnicode_GET_SIZE(input);
@@ -581,31 +648,59 @@ nfd_nfkd(PyObject *self, PyObject *input, int k)
     /* Drop overallocation. Cannot fail. */
     PyUnicode_Resize(&result, PyUnicode_GET_SIZE(result) - space);
 
-    /* Sort canonically. */
+    /* Sort each consecutive combining-character run canonically. */
     i = PyUnicode_AS_UNICODE(result);
-    prev = _getrecord_ex(*i)->combining;
     end = i + PyUnicode_GET_SIZE(result);
-    for (i++; i < end; i++) {
-        cur = _getrecord_ex(*i)->combining;
-        if (prev == 0 || cur == 0 || prev <= cur) {
-            prev = cur;
+    while (i < end) {
+        Py_UNICODE *run_start, *run_end;
+        Py_ssize_t run_length;
+        int needs_sort = 0;
+        prev = _getrecord_ex(*i)->combining;
+        if (prev == 0) {
+            i++;
             continue;
         }
-        /* Non-canonical order. Need to switch *i with previous. */
-        o = i - 1;
-        while (1) {
-            Py_UNICODE tmp = o[1];
-            o[1] = o[0];
-            o[0] = tmp;
-            o--;
-            if (o < PyUnicode_AS_UNICODE(result))
+
+        run_start = i++;
+        while (i < end) {
+            cur = _getrecord_ex(*i)->combining;
+            if (cur == 0) {
                 break;
-            prev = _getrecord_ex(*o)->combining;
-            if (prev == 0 || prev <= cur)
-                break;
+            }
+            if (prev > cur) {
+                needs_sort = 1;
+            }
+            prev = cur;
+            i++;
         }
-        prev = _getrecord_ex(*i)->combining;
+        if (!needs_sort) {
+            continue;
+        }
+
+        run_end = i;
+        run_length = run_end - run_start;
+        if (run_length < CANONICAL_ORDERING_COUNTING_SORT_THRESHOLD) {
+            canonical_ordering_sort_insertion(run_start, run_end);
+            continue;
+        }
+
+        if (run_length > sortbuflen) {
+            Py_UNICODE *new_sortbuf = PyMem_Resize(sortbuf,
+                                                Py_UNICODE,
+                                                run_length);
+            if (new_sortbuf == NULL) {
+                PyErr_NoMemory();
+                PyMem_Free(sortbuf);
+                Py_DECREF(result);
+                return NULL;
+            }
+            sortbuf = new_sortbuf;
+            sortbuflen = run_length;
+        }
+
+        canonical_ordering_sort_counting(run_start, run_end, sortbuf);
     }
+    PyMem_Free(sortbuf);
     return result;
 }
 
