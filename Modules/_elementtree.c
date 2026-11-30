@@ -2592,8 +2592,15 @@ xmlparser(PyObject* self_, PyObject* args, PyObject* kw)
         PyErr_NoMemory();
         return NULL;
     }
-    /* expat < 2.1.0 has no XML_SetHashSalt() */
-    if (EXPAT(SetHashSalt) != NULL) {
+    /* Prefer 16-byte entropy, only expat >= 2.8.0. See gh-149018. */
+    if (EXPAT(SetHashSalt16Bytes) != NULL) {
+        unsigned char entropy[16] = {0};
+        memcpy(entropy, &_Py_HashSecret.prefix, sizeof(_Py_HashSecret.prefix));
+        memcpy(entropy + sizeof(_Py_HashSecret.prefix),
+               &_Py_HashSecret.suffix, sizeof(_Py_HashSecret.suffix));
+        EXPAT(SetHashSalt16Bytes)(self->parser, entropy);
+    }
+    else if (EXPAT(SetHashSalt) != NULL) {
         EXPAT(SetHashSalt)(self->parser,
                            (unsigned long)_Py_HashSecret.prefix);
     }

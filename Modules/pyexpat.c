@@ -1324,7 +1324,16 @@ newxmlparseobject(char *encoding, char *namespace_separator, PyObject *intern)
         Py_DECREF(self);
         return NULL;
     }
-#if XML_COMBINED_VERSION >= 20100
+#if XML_COMBINED_VERSION >= 20800
+    /* This feature was added upstream in libexpat 2.8.0. */
+    {
+        unsigned char entropy[16] = {0};
+        memcpy(entropy, &_Py_HashSecret.prefix, sizeof(_Py_HashSecret.prefix));
+        memcpy(entropy + sizeof(_Py_HashSecret.prefix),
+               &_Py_HashSecret.suffix, sizeof(_Py_HashSecret.suffix));
+        XML_SetHashSalt16Bytes(self->itself, entropy);
+    }
+#elif XML_COMBINED_VERSION >= 20100
     /* This feature was added upstream in libexpat 2.1.0. */
     XML_SetHashSalt(self->itself,
                     (unsigned long)_Py_HashSecret.prefix);
@@ -2050,6 +2059,11 @@ MODULE_INITFUNC(void)
     capi.SetHashSalt = XML_SetHashSalt;
 #else
     capi.SetHashSalt = NULL;
+#endif
+#if XML_COMBINED_VERSION >= 20800
+    capi.SetHashSalt16Bytes = XML_SetHashSalt16Bytes;
+#else
+    capi.SetHashSalt16Bytes = NULL;
 #endif
 
     /* export using capsule */
