@@ -29,6 +29,7 @@ test_urlparse.py provides a good indicator of parsing behavior.
 """
 
 import re
+import socket
 
 __all__ = ["urlparse", "urlunparse", "urljoin", "urldefrag",
            "urlsplit", "urlunsplit", "parse_qs", "parse_qsl"]
@@ -187,6 +188,26 @@ def _checknetloc(netloc):
                              "under NFKC normalization"
                              % netloc)
 
+# Valid bracketed hosts are defined in
+# https://www.rfc-editor.org/rfc/rfc3986#page-49 and https://url.spec.whatwg.org/
+def _check_bracketed_host(hostname):
+    if hostname.startswith('v'):
+        if not re.match(r"\Av[a-fA-F0-9]+\..+\Z", hostname):
+            raise ValueError("IPvFuture address is invalid")
+    else:
+        try:
+            # Throws Error if not IPv6 or IPv4
+            socket.getaddrinfo(hostname, 0, socket.AF_UNSPEC)
+        except socket.gaierror:
+            raise ValueError("%s does not appear to be an IPv4 or IPv6 address" % hostname)
+        try:
+            socket.inet_pton(socket.AF_INET, hostname)
+            # hostname is strictly IPv4 notation
+            raise ValueError("An IPv4 address cannot be in brackets")
+        except socket.error:
+            # not IPv4 notation, brackets allowed
+            pass
+
 def urlsplit(url, scheme='', allow_fragments=True):
     """Parse a URL into 5 components:
     <scheme>://<netloc>/<path>?<query>#<fragment>
@@ -215,6 +236,9 @@ def urlsplit(url, scheme='', allow_fragments=True):
                 if (('[' in netloc and ']' not in netloc) or
                         (']' in netloc and '[' not in netloc)):
                     raise ValueError("Invalid IPv6 URL")
+                if '[' in netloc and ']' in netloc:
+                    bracketed_host = netloc.partition('[')[2].partition(']')[0]
+                    _check_bracketed_host(bracketed_host)
             if allow_fragments and '#' in url:
                 url, fragment = url.split('#', 1)
             if '?' in url:
@@ -239,6 +263,9 @@ def urlsplit(url, scheme='', allow_fragments=True):
         if (('[' in netloc and ']' not in netloc) or
                 (']' in netloc and '[' not in netloc)):
             raise ValueError("Invalid IPv6 URL")
+        if '[' in netloc and ']' in netloc:
+            bracketed_host = netloc.partition('[')[2].partition(']')[0]
+            _check_bracketed_host(bracketed_host)
     if allow_fragments and '#' in url:
         url, fragment = url.split('#', 1)
     if '?' in url:

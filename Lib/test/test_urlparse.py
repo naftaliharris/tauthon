@@ -520,6 +520,36 @@ class UrlParseTestCase(unittest.TestCase):
         self.assertEqual(p2.scheme, 'tel')
         self.assertEqual(p2.path, '+31641044153')
 
+    def test_invalid_bracketed_hosts(self):
+        self.assertRaises(ValueError, urlparse.urlsplit, 'Scheme://user@[192.0.2.146]/Path?Query')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'Scheme://user@[important.com:8000]/Path?Query')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'Scheme://user@[v123r.IP]/Path?Query')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'Scheme://user@[v12ae]/Path?Query')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'Scheme://user@[v.IP]/Path?Query')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'Scheme://user@[v123.]/Path?Query')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'Scheme://user@[v]/Path?Query')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'Scheme://user@[0439:23af::2309::fae7:1234]/Path?Query')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'Scheme://user@[0439:23af:2309::fae7:1234:2342:438e:192.0.2.146]/Path?Query')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'Scheme://user@]v6a.ip[/Path')
+
+    def test_splitting_bracketed_hosts(self):
+        p1 = urlparse.urlsplit('scheme://user@[v6a.ip]/path?query')
+        self.assertEqual(p1.hostname, 'v6a.ip')
+        self.assertEqual(p1.username, 'user')
+        self.assertEqual(p1.path, '/path')
+        # 2.7 backport: IPv6 non-numeric scopes not supported
+        #p2 = urlparse.urlsplit('scheme://user@[0439:23af:2309::fae7%test]/path?query')
+        #self.assertEqual(p2.hostname, '0439:23af:2309::fae7%test')
+        p2 = urlparse.urlsplit('scheme://user@[0439:23af:2309::fae7%3]/path?query')
+        self.assertEqual(p2.hostname, '0439:23af:2309::fae7%3')
+        self.assertEqual(p2.username, 'user')
+        self.assertEqual(p2.path, '/path')
+        #p3 = urlparse.urlsplit('scheme://user@[0439:23af:2309::fae7:1234:192.0.2.146%test]/path?query')
+        #self.assertEqual(p3.hostname, '0439:23af:2309::fae7:1234:192.0.2.146%test')
+        p3 = urlparse.urlsplit('scheme://user@[0439:23af:2309::fae7:1234:192.0.2.146%3]/path?query')
+        self.assertEqual(p3.hostname, '0439:23af:2309::fae7:1234:192.0.2.146%3')
+        self.assertEqual(p3.username, 'user')
+        self.assertEqual(p3.path, '/path')
 
     def test_telurl_params(self):
         p1 = urlparse.urlparse('tel:123-4;phone-context=+1-650-516')
