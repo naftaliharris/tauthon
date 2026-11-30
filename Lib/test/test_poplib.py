@@ -13,7 +13,7 @@ import errno
 
 from unittest import TestCase, skipUnless
 from test import test_support
-from test.test_support import HOST
+from test.test_support import HOST, control_characters_c0
 threading = test_support.import_module('threading')
 
 
@@ -232,6 +232,14 @@ class TestPOP3Class(TestCase):
     def test_uidl(self):
         self.client.uidl()
         self.client.uidl('foo')
+
+    def test_control_characters(self):
+        for c0 in control_characters_c0():
+            with self.assertRaises(ValueError):
+                self.client.user('user{}'.format(c0))
+            with self.assertRaises(ValueError):
+                self.client.pass_('{}pass'.format(c0))
+
 
 
 SUPPORTS_SSL = False
