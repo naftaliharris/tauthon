@@ -16,13 +16,16 @@ import binascii
 import email.quoprimime
 import email.base64mime
 
-from email.errors import HeaderParseError
+from email.errors import HeaderParseError, HeaderWriteError
 from email.charset import Charset
 
 NL = '\n'
 SPACE = ' '
 USPACE = u' '
 SPACE8 = ' ' * 8
+
+# a newline not followed by folding white space: a header injection
+_NEWLINE_WITHOUT_FWSP = re.compile(r'\r\n[^ \t]|\r[^ \n\t]|\n[^ \t]')
 UEMPTYSTRING = u''
 
 MAXLINELEN = 76
@@ -180,6 +183,9 @@ class Header:
         # BAW: I believe `chunks' and `maxlinelen' should be non-public.
         self._chunks = []
         if s is not None:
+            if _NEWLINE_WITHOUT_FWSP.search(s[:-1] if s.endswith('\n') else s):
+                raise HeaderWriteError(
+                    'folded header contains newline: {!r}'.format(s))
             self.append(s, charset, errors)
         if maxlinelen is None:
             maxlinelen = MAXLINELEN
