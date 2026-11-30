@@ -9,14 +9,22 @@ from test_ttk.support import (tcl_version, requires_tcl, get_tk_patchlevel,
                               widget_eq)
 from widget_tests import (
     add_standard_options, noconv, noconv_meth, int_round, pixels_round,
+    tk_version,
     AbstractWidgetTest, StandardOptionsTests,
     IntegerSizeTests, PixelSizeTests,
     setUpModule)
+
+# Tk 9 says "expected ... (or "") but got" for these
+SCREEN_DISTANCE_ERRMSG = '(bad|expected) screen distance ((or "" )?but got )?"{}"'
+
 
 requires('gui')
 
 
 class AbstractToplevelTest(AbstractWidgetTest, PixelSizeTests):
+    # with Tk 9, see AbstractWidgetTest
+    _clipped = frozenset(['borderwidth', 'height', 'highlightthickness',
+                          'padx', 'pady', 'width'])
     _conv_pad_pixels = noconv_meth
 
     def test_class(self):
@@ -136,6 +144,10 @@ class LabelFrameTest(AbstractToplevelTest, unittest.TestCase):
 
 
 class AbstractLabelTest(AbstractWidgetTest, IntegerSizeTests):
+    # with Tk 9, see AbstractWidgetTest
+    _clipped = frozenset(['borderwidth', 'height', 'highlightthickness',
+                          'insertborderwidth', 'padx', 'pady', 'width'])
+    _clipped_from = {'height': (9, 0, 2), 'width': (9, 0, 2)}
     _conv_pixels = noconv_meth
 
     def test_highlightthickness(self):
@@ -162,6 +174,9 @@ class LabelTest(AbstractLabelTest, unittest.TestCase):
 
 @add_standard_options(StandardOptionsTests)
 class ButtonTest(AbstractLabelTest, unittest.TestCase):
+    # with Tk 9, see AbstractWidgetTest
+    _clipped = frozenset(['borderwidth', 'height', 'highlightthickness',
+                          'padx', 'pady', 'width'])
     OPTIONS = (
         'activebackground', 'activeforeground', 'anchor',
         'background', 'bitmap', 'borderwidth',
@@ -235,6 +250,10 @@ class RadiobuttonTest(AbstractLabelTest, unittest.TestCase):
 
 @add_standard_options(StandardOptionsTests)
 class MenubuttonTest(AbstractLabelTest, unittest.TestCase):
+    # with Tk 9, see AbstractWidgetTest
+    _clipped = frozenset(['borderwidth', 'highlightthickness',
+                          'insertborderwidth', 'padx', 'pady'])
+    _clipped_from = {'borderwidth': (9, 0, 1)}
     OPTIONS = (
         'activebackground', 'activeforeground', 'anchor',
         'background', 'bitmap', 'borderwidth',
@@ -258,7 +277,8 @@ class MenubuttonTest(AbstractLabelTest, unittest.TestCase):
 
     def test_height(self):
         widget = self.create()
-        self.checkIntegerParam(widget, 'height', 100, -100, 0, conv=str)
+        conv = str if tk_version < (9, 0) else False
+        self.checkIntegerParam(widget, 'height', 100, -100, 0, conv=conv)
 
     test_highlightthickness = StandardOptionsTests.test_highlightthickness.im_func
 
@@ -272,11 +292,11 @@ class MenubuttonTest(AbstractLabelTest, unittest.TestCase):
         with self.assertRaises(tkinter.TclError) as cm:
             widget['image'] = 'spam'
         if errmsg is not None:
-            self.assertEqual(str(cm.exception), errmsg)
+            self.assertErrmsg(str(cm.exception), errmsg)
         with self.assertRaises(tkinter.TclError) as cm:
             widget.configure({'image': 'spam'})
         if errmsg is not None:
-            self.assertEqual(str(cm.exception), errmsg)
+            self.assertErrmsg(str(cm.exception), errmsg)
 
     def test_menu(self):
         widget = self.create()
@@ -296,7 +316,8 @@ class MenubuttonTest(AbstractLabelTest, unittest.TestCase):
 
     def test_width(self):
         widget = self.create()
-        self.checkIntegerParam(widget, 'width', 402, -402, 0, conv=str)
+        conv = str if tk_version < (9, 0) else False
+        self.checkIntegerParam(widget, 'width', 402, -402, 0, conv=conv)
 
 
 class OptionMenuTest(MenubuttonTest, unittest.TestCase):
@@ -307,6 +328,10 @@ class OptionMenuTest(MenubuttonTest, unittest.TestCase):
 
 @add_standard_options(IntegerSizeTests, StandardOptionsTests)
 class EntryTest(AbstractWidgetTest, unittest.TestCase):
+    # with Tk 9, see AbstractWidgetTest
+    _clipped = frozenset(['borderwidth', 'highlightthickness',
+                          'insertborderwidth', 'insertwidth',
+                          'selectborderwidth'])
     OPTIONS = (
         'background', 'borderwidth', 'cursor',
         'disabledbackground', 'disabledforeground',
@@ -331,12 +356,17 @@ class EntryTest(AbstractWidgetTest, unittest.TestCase):
         widget = self.create(insertwidth=100)
         self.checkPixelsParam(widget, 'insertborderwidth',
                               0, 1.3, 2.6, 6, -2, '10p')
-        # insertborderwidth is bounded above by a half of insertwidth.
-        self.checkParam(widget, 'insertborderwidth', 60, expected=100//2)
+        # insertborderwidth is bounded above by a half of insertwidth
+        # before Tk 9.
+        self.checkParam(widget, 'insertborderwidth', 60,
+                        expected=100//2 if tk_version < (9, 0) else 60)
 
     def test_insertwidth(self):
         widget = self.create()
         self.checkPixelsParam(widget, 'insertwidth', 1.3, 3.6, '10p')
+        if tk_version >= (9, 0):
+            self.checkPixelsParam(widget, 'insertwidth', 0, 0.1, -2, 0.9)
+            return
         self.checkParam(widget, 'insertwidth', 0.1, expected=2)
         self.checkParam(widget, 'insertwidth', -2, expected=2)
         if pixels_round(0.9) <= 0:
@@ -434,8 +464,11 @@ class SpinboxTest(EntryTest, unittest.TestCase):
         widget = self.create()
         self.checkParam(widget, 'to', 100.0)
         self.checkFloatParam(widget, 'from', -10, 10.2, 11.7)
-        self.checkInvalidParam(widget, 'from', 200,
-                errmsg='-to value must be greater than -from value')
+        if tk_version >= (9, 0):
+            self.checkFloatParam(widget, 'from', 200, expected=100)
+        else:
+            self.checkInvalidParam(widget, 'from', 200,
+                    errmsg='-to value must be greater than -from value')
 
     def test_increment(self):
         widget = self.create()
@@ -445,18 +478,28 @@ class SpinboxTest(EntryTest, unittest.TestCase):
         widget = self.create()
         self.checkParam(widget, 'from', -100.0)
         self.checkFloatParam(widget, 'to', -10, 10.2, 11.7)
-        self.checkInvalidParam(widget, 'to', -200,
-                errmsg='-to value must be greater than -from value')
+        if tk_version >= (9, 0):
+            self.checkFloatParam(widget, 'to', -200, expected=-100)
+        else:
+            self.checkInvalidParam(widget, 'to', -200,
+                    errmsg='-to value must be greater than -from value')
 
     def test_values(self):
         # XXX
         widget = self.create()
         self.assertEqual(widget['values'], '')
-        self.checkParam(widget, 'values', 'mon tue wed thur')
+        if tk_version >= (9, 0) and get_tk_patchlevel() >= (9, 0, 1):
+            expected = ('mon', 'tue', 'wed', 'thur')
+            expected2 = (42, 3.14, '', 'any string')
+        else:
+            expected = 'mon tue wed thur'
+            expected2 = '42 3.14 {} {any string}'
+        self.checkParam(widget, 'values', 'mon tue wed thur',
+                        expected=expected)
         self.checkParam(widget, 'values', ('mon', 'tue', 'wed', 'thur'),
-                        expected='mon tue wed thur')
+                        expected=expected)
         self.checkParam(widget, 'values', (42, 3.14, '', 'any string'),
-                        expected='42 3.14 {} {any string}')
+                        expected=expected2)
         self.checkParam(widget, 'values', '')
 
     def test_wrap(self):
@@ -482,6 +525,15 @@ class SpinboxTest(EntryTest, unittest.TestCase):
 
 @add_standard_options(StandardOptionsTests)
 class TextTest(AbstractWidgetTest, unittest.TestCase):
+    # with Tk 9, see AbstractWidgetTest
+    _clipped = frozenset(['borderwidth', 'height', 'highlightthickness',
+                          'insertborderwidth', 'insertwidth', 'padx',
+                          'pady', 'selectborderwidth', 'spacing1',
+                          'spacing2', 'spacing3'])
+    _clipped_from = dict.fromkeys(['borderwidth', 'height', 'padx', 'pady'],
+                                  (9, 0, 2))
+    _clipped_from.update(dict.fromkeys(['insertborderwidth', 'insertwidth',
+                                        'selectborderwidth'], (9, 0, 1)))
     OPTIONS = (
         'autoseparators', 'background', 'blockcursor', 'borderwidth',
         'cursor', 'endline', 'exportselection',
@@ -527,8 +579,11 @@ class TextTest(AbstractWidgetTest, unittest.TestCase):
     def test_height(self):
         widget = self.create()
         self.checkPixelsParam(widget, 'height', 100, 101.2, 102.6, '3c')
-        self.checkParam(widget, 'height', -100, expected=1)
-        self.checkParam(widget, 'height', 0, expected=1)
+        if tk_version >= (9, 0):
+            self.checkPixelsParam(widget, 'height', 0, -100)
+        else:
+            self.checkParam(widget, 'height', -100, expected=1)
+            self.checkParam(widget, 'height', 0, expected=1)
 
     def test_maxundo(self):
         widget = self.create()
@@ -638,6 +693,13 @@ class TextTest(AbstractWidgetTest, unittest.TestCase):
 
 @add_standard_options(PixelSizeTests, StandardOptionsTests)
 class CanvasTest(AbstractWidgetTest, unittest.TestCase):
+    # with Tk 9, see AbstractWidgetTest
+    _clipped = frozenset(['borderwidth', 'height', 'highlightthickness',
+                          'insertborderwidth', 'insertwidth',
+                          'selectborderwidth', 'width',
+                          'xscrollincrement', 'yscrollincrement'])
+    _clipped_from = dict.fromkeys(['insertborderwidth', 'insertwidth',
+                                   'selectborderwidth'], (9, 0, 1))
     OPTIONS = (
         'background', 'borderwidth',
         'closeenough', 'confine', 'cursor', 'height',
@@ -705,6 +767,9 @@ class CanvasTest(AbstractWidgetTest, unittest.TestCase):
 
 @add_standard_options(IntegerSizeTests, StandardOptionsTests)
 class ListboxTest(AbstractWidgetTest, unittest.TestCase):
+    # with Tk 9, see AbstractWidgetTest
+    _clipped = frozenset(['borderwidth', 'highlightthickness',
+                          'selectborderwidth'])
     OPTIONS = (
         'activestyle', 'background', 'borderwidth', 'cursor',
         'disabledforeground', 'exportselection',
@@ -843,6 +908,8 @@ class ListboxTest(AbstractWidgetTest, unittest.TestCase):
 
 @add_standard_options(PixelSizeTests, StandardOptionsTests)
 class ScaleTest(AbstractWidgetTest, unittest.TestCase):
+    # with Tk 9, see AbstractWidgetTest
+    _clipped = frozenset(['highlightthickness'])
     OPTIONS = (
         'activebackground', 'background', 'bigincrement', 'borderwidth',
         'command', 'cursor', 'digits', 'font', 'foreground', 'from',
@@ -911,6 +978,10 @@ class ScaleTest(AbstractWidgetTest, unittest.TestCase):
 
 @add_standard_options(PixelSizeTests, StandardOptionsTests)
 class ScrollbarTest(AbstractWidgetTest, unittest.TestCase):
+    # with Tk 9, see AbstractWidgetTest
+    _clipped = frozenset(['borderwidth', 'elementborderwidth',
+                          'highlightthickness', 'width'])
+    _clipped_to_default = frozenset(['elementborderwidth'])
     OPTIONS = (
         'activebackground', 'activerelief',
         'background', 'borderwidth',
@@ -1085,7 +1156,7 @@ class PanedWindowTest(AbstractWidgetTest, unittest.TestCase):
         self.check_paneconfigure(p, b, 'height', 10, 10,
                                  stringify=get_tk_patchlevel() < (8, 5, 11))
         self.check_paneconfigure_bad(p, b, 'height',
-                                     'bad screen distance "badValue"')
+                                     SCREEN_DISTANCE_ERRMSG.format('badValue'))
 
     @requires_tcl(8, 5)
     def test_paneconfigure_hide(self):
@@ -1098,19 +1169,21 @@ class PanedWindowTest(AbstractWidgetTest, unittest.TestCase):
         p, b, c = self.create2()
         self.check_paneconfigure(p, b, 'minsize', 10, 10)
         self.check_paneconfigure_bad(p, b, 'minsize',
-                                     'bad screen distance "badValue"')
+                                     SCREEN_DISTANCE_ERRMSG.format('badValue'))
 
     def test_paneconfigure_padx(self):
         p, b, c = self.create2()
-        self.check_paneconfigure(p, b, 'padx', 1.3, 1)
+        self.check_paneconfigure(p, b, 'padx', 1.3,
+                                 1 if tk_version < (9, 0) else 1.3)
         self.check_paneconfigure_bad(p, b, 'padx',
-                                     'bad screen distance "badValue"')
+                                     SCREEN_DISTANCE_ERRMSG.format('badValue'))
 
     def test_paneconfigure_pady(self):
         p, b, c = self.create2()
-        self.check_paneconfigure(p, b, 'pady', 1.3, 1)
+        self.check_paneconfigure(p, b, 'pady', 1.3,
+                                 1 if tk_version < (9, 0) else 1.3)
         self.check_paneconfigure_bad(p, b, 'pady',
-                                     'bad screen distance "badValue"')
+                                     SCREEN_DISTANCE_ERRMSG.format('badValue'))
 
     def test_paneconfigure_sticky(self):
         p, b, c = self.create2()
@@ -1133,7 +1206,7 @@ class PanedWindowTest(AbstractWidgetTest, unittest.TestCase):
         self.check_paneconfigure(p, b, 'width', 10, 10,
                                  stringify=get_tk_patchlevel() < (8, 5, 11))
         self.check_paneconfigure_bad(p, b, 'width',
-                                     'bad screen distance "badValue"')
+                                     SCREEN_DISTANCE_ERRMSG.format('badValue'))
 
 
 @add_standard_options(StandardOptionsTests)
@@ -1215,6 +1288,10 @@ class MenuTest(AbstractWidgetTest, unittest.TestCase):
 
 @add_standard_options(PixelSizeTests, StandardOptionsTests)
 class MessageTest(AbstractWidgetTest, unittest.TestCase):
+    # with Tk 9, see AbstractWidgetTest
+    _clipped = frozenset(['borderwidth', 'highlightthickness', 'padx',
+                          'pady', 'width'])
+    _clipped_to_default = frozenset(['padx', 'pady'])
     OPTIONS = (
         'anchor', 'aspect', 'background', 'borderwidth',
         'cursor', 'font', 'foreground',

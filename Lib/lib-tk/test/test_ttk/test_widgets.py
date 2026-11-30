@@ -11,7 +11,7 @@ from support import (AbstractTkTest, tcl_version, get_tk_patchlevel,
 from widget_tests import (add_standard_options, noconv, noconv_meth,
     AbstractWidgetTest, StandardOptionsTests,
     IntegerSizeTests, PixelSizeTests,
-    setUpModule)
+    setUpModule, tk_version, _sentinel)
 
 requires('gui')
 
@@ -282,7 +282,10 @@ class CheckbuttonTest(AbstractLabelTest, unittest.TestCase):
 
         cbtn['command'] = ''
         res = cbtn.invoke()
-        self.assertFalse(str(res))
+        if tk_version >= (9, 0) and self.wantobjects:
+            self.assertEqual(res, ())
+        else:
+            self.assertFalse(str(res))
         self.assertLessEqual(len(success), 1)
         self.assertEqual(cbtn['offvalue'],
             cbtn.tk.globalgetvar(cbtn['variable']))
@@ -494,7 +497,8 @@ class ComboboxTest(EntryTest, unittest.TestCase):
             self.assertEqual(self.combo.current(), currval)
 
         self.assertEqual(self.combo['values'],
-                         () if tcl_version < (8, 5) else '')
+                         () if tcl_version < (8, 5) or tk_version >= (9, 0)
+                         else '')
         check_get_current('', -1)
 
         self.checkParam(self.combo, 'values', 'mon tue wed thur',
@@ -621,7 +625,12 @@ class PanedWindowTest(AbstractWidgetTest, unittest.TestCase):
         child2 = ttk.Label(self.root)
         child3 = ttk.Label(self.root)
 
-        self.assertRaises(tkinter.TclError, self.paned.insert, 0, child)
+        if tk_version >= (9, 0):
+            self.paned.insert(0, child)
+            self.assertEqual(self.paned.panes(), (str(child),))
+            self.paned.forget(0)
+        else:
+            self.assertRaises(tkinter.TclError, self.paned.insert, 0, child)
 
         self.paned.insert('end', child2)
         self.paned.insert(0, child)
@@ -728,7 +737,10 @@ class RadiobuttonTest(AbstractLabelTest, unittest.TestCase):
 
         cbtn2['command'] = ''
         res = cbtn2.invoke()
-        self.assertEqual(str(res), '')
+        if tk_version >= (9, 0) and self.wantobjects:
+            self.assertEqual(res, ())
+        else:
+            self.assertEqual(str(res), '')
         self.assertLessEqual(len(success), 1)
         self.assertEqual(conv(cbtn2['value']), myvar.get())
         self.assertEqual(myvar.get(),
@@ -1056,7 +1068,12 @@ class NotebookTest(AbstractWidgetTest, unittest.TestCase):
         self.nb.insert(self.child1, child3)
         self.assertEqual(self.nb.tabs(), (str(child3), ) + tabs)
         self.nb.forget(child3)
-        self.assertRaises(tkinter.TclError, self.nb.insert, 2, child3)
+        if tk_version >= (9, 0):
+            self.nb.insert(2, child3)
+            self.assertEqual(self.nb.tabs(), tabs + (str(child3),))
+            self.nb.forget(child3)
+        else:
+            self.assertRaises(tkinter.TclError, self.nb.insert, 2, child3)
         self.assertRaises(tkinter.TclError, self.nb.insert, -1, child3)
 
         # bad inserts
@@ -1156,7 +1173,8 @@ class TreeviewTest(AbstractWidgetTest, unittest.TestCase):
         self.checkParam(widget, 'columns', 'a b c',
                         expected=('a', 'b', 'c'))
         self.checkParam(widget, 'columns', ('a', 'b', 'c'))
-        self.checkParam(widget, 'columns', () if tcl_version < (8, 5) else '')
+        self.checkParam(widget, 'columns', () if tcl_version < (8, 5) else '',
+                        expected=() if tk_version >= (9, 0) else _sentinel)
 
     def test_displaycolumns(self):
         widget = self.create()
@@ -1168,11 +1186,17 @@ class TreeviewTest(AbstractWidgetTest, unittest.TestCase):
                         expected=('#all',))
         self.checkParam(widget, 'displaycolumns', (2, 1, 0))
         self.checkInvalidParam(widget, 'displaycolumns', ('a', 'b', 'd'),
-                               errmsg='Invalid column index d')
+                               errmsg='Invalid column index d'
+                                      if tk_version < (9, 0) else
+                                      'Invalid column index "d"')
         self.checkInvalidParam(widget, 'displaycolumns', (1, 2, 3),
-                               errmsg='Column index 3 out of bounds')
+                               errmsg='Column index 3 out of bounds'
+                                      if tk_version < (9, 0) else
+                                      'Column index "3" out of bounds')
         self.checkInvalidParam(widget, 'displaycolumns', (1, -2),
-                               errmsg='Column index -2 out of bounds')
+                               errmsg='Column index -2 out of bounds'
+                                      if tk_version < (9, 0) else
+                                      'Column index "-2" out of bounds')
 
     def test_height(self):
         widget = self.create()
