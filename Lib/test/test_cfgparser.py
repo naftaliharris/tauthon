@@ -273,6 +273,17 @@ class TestCaseBase(unittest.TestCase):
                 )
         self.assertEqual(output.getvalue(), expect_string)
 
+    def test_crlf_normalization(self):
+        cf = self.newconfig({"key1": "a\nb", "key2": "a\rb", "key3": "a\r\nb", "key4": "a\r\nb"})
+        buf = StringIO.StringIO()
+        cf.write(buf)
+        cf_str = buf.getvalue()
+        self.assertNotIn("\r", cf_str)
+        self.assertNotIn("\r\n", cf_str)
+        self.assertEqual(cf_str.count("\n"), 10)
+        self.assertEqual(cf_str.count("\n\t"), 4)
+        self.assertTrue(cf_str.endswith("\n\n"))
+
     def test_set_string_types(self):
         cf = self.fromstring("[sect]\n"
                              "option1=foo\n")
