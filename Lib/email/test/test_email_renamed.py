@@ -2614,6 +2614,21 @@ Here's the message body
         eq(headers, ['A', 'B', 'CC'])
         eq(msg.get_payload(), 'body')
 
+    def test_verify_generated_headers(self):
+        """Test that the generator prevents header injection"""
+        msg = Message()
+        value_to_test = 'Value\r\nBad Injection\r\n'
+        h = Header("sample_header_value", header_name=value_to_test)
+        msg[value_to_test] = h
+        sfp = StringIO()
+        g = Generator(sfp)
+
+        # Expect an exception for invalid header values
+        try:
+            g.flatten(msg)
+            self.fail("HeaderWriteError was not raised for input: %s" % value_to_test)
+        except email.errors.HeaderWriteError:
+            pass
 
 
 class TestBase64(unittest.TestCase):

@@ -13,11 +13,13 @@ import warnings
 
 from cStringIO import StringIO
 from email.header import Header
+from email.errors import HeaderWriteError
 
 UNDERSCORE = '_'
 NL = '\n'
 
 fcre = re.compile(r'^From ', re.MULTILINE)
+NEWLINE_WITHOUT_FWSP = re.compile(r'\r\n[^ \t]|\r[^ \n\t]|\n[^ \t]')
 
 def _is8bitstring(s):
     if isinstance(s, str):
@@ -138,17 +140,17 @@ class Generator:
 
     def _write_headers(self, msg):
         for h, v in msg.items():
-            print >> self._fp, '%s:' % h,
+            line = '%s: ' % h
             if self._maxheaderlen == 0:
                 # Explicit no-wrapping: a byte string as it is, as in 2.7,
                 # unicode and Header instances encoded
                 if isinstance(v, str):
-                    print >> self._fp, v
+                    line += v
                 else:
-                    print >> self._fp, v.encode()
+                    line += v.encode()
             elif isinstance(v, Header):
                 # Header instances know what to do
-                print >> self._fp, v.encode()
+                line += v.encode()
             elif _is8bitstring(v):
                 # If we have raw 8bit data in a byte string, we have no idea
                 # what the encoding is.  There is no safe way to split this
@@ -156,15 +158,19 @@ class Generator:
                 # ascii split, but if it's multibyte then we could break the
                 # string.  There's no way to know so the least harm seems to
                 # be to not split the string and risk it being too long.
-                print >> self._fp, v
+                line += v
             else:
                 # Header's got lots of smarts, so use it.  Note that this is
                 # fundamentally broken though because we lose idempotency when
                 # the header string is continued with tabs.  It will now be
                 # continued with spaces.  This was reversedly broken before we
                 # fixed bug 1974.  Either way, we lose.
-                print >> self._fp, Header(
+                line += Header(
                     v, maxlinelen=self._maxheaderlen, header_name=h).encode()
+            if NEWLINE_WITHOUT_FWSP.search(line):
+                raise HeaderWriteError(
+                        'header contains newline: %s' % line)
+            print >> self._fp, line
         # A blank line always separates headers from body
         print >> self._fp
 

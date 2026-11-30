@@ -2836,6 +2836,23 @@ Do you like this message?
             lines.extend(iter(bsf.readline, NeedMoreData))
         self.assertEqual(lines, target)
 
+    def test_keep_encoded_newlines(self):
+        msg = email.message_from_string(textwrap.dedent("""\
+            To: nobody
+            Subject: Bad subject=?UTF-8?Q?=0A?=Bcc: injection@example.com
+
+            None
+            """))
+        expected = textwrap.dedent("""\
+            To: nobody
+            Subject: Bad subject=?UTF-8?Q?=0A?=Bcc: injection@example.com
+
+            None
+            """)
+        s = StringIO()
+        g = Generator(s).flatten(msg)
+        self.assertEqual(s.getvalue(), expected)
+
 
 class TestFeedParsers(TestEmailBase):
 
