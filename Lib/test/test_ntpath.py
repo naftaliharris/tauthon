@@ -2,7 +2,7 @@
 import ntpath
 import os
 import sys
-from test.test_support import TestFailed
+from test.test_support import TestFailed, EnvironmentVarGuard
 from test import test_support, test_genericpath
 import unittest
 
@@ -183,7 +183,7 @@ class TestNtpath(unittest.TestCase):
         tester("ntpath.normpath('\\\\?\\D:/XY\\Z')", r'\\?\D:/XY\Z')
 
     def test_expandvars(self):
-        with test_support.EnvironmentVarGuard() as env:
+        with EnvironmentVarGuard() as env:
             env.clear()
             env["foo"] = "bar"
             env["{foo"] = "baz1"
@@ -215,7 +215,7 @@ class TestNtpath(unittest.TestCase):
             tester0("ntpath.expandvars(%r)" % value, expected)
             tester0("ntpath.expandvars(%r)" % value.decode(encoding),
                     expected.decode(encoding))
-        with test_support.EnvironmentVarGuard() as env:
+        with EnvironmentVarGuard() as env:
             env.clear()
             unonascii = test_support.FS_NONASCII
             snonascii = unonascii.encode(encoding)
@@ -232,10 +232,23 @@ class TestNtpath(unittest.TestCase):
             check('%spam%bar', '%sbar' % snonascii)
             check('%{}%bar'.format(snonascii), 'ham%sbar' % snonascii)
 
+    @test_support.requires_resource('cpu')
+    def test_expandvars_large(self):
+        expandvars = ntpath.expandvars
+        with EnvironmentVarGuard() as env:
+            env.clear()
+            env["A"] = "B"
+            n = 100000
+            self.assertEqual(expandvars('%A%'*n), 'B'*n)
+            self.assertEqual(expandvars('%A%A'*n), 'BA'*n)
+            self.assertEqual(expandvars("''"*n + '%%'), "''"*n + '%')
+            self.assertEqual(expandvars("%%"*n), "%"*n)
+            self.assertEqual(expandvars("$$"*n), "$"*n)
+
     def test_expanduser(self):
         tester('ntpath.expanduser("test")', 'test')
 
-        with test_support.EnvironmentVarGuard() as env:
+        with EnvironmentVarGuard() as env:
             env.clear()
             tester('ntpath.expanduser("~test")', '~test')
 

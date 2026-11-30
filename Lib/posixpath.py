@@ -284,49 +284,46 @@ def expanduser(path):
 # This expands the forms $variable and ${variable} only.
 # Non-existent variables are left unchanged.
 
-_varprog = None
-_uvarprog = None
+_varpattern = r'\$(\w+|\{[^}]*\}?)'
+_varsub = None
+_varsubu = None
 
 def expandvars(path):
     """Expand shell variables of form $var and ${var}.  Unknown variables
     are left unchanged."""
-    global _varprog, _uvarprog
+    global _varsub, _varsubu
     if '$' not in path:
         return path
     if isinstance(path, _unicode):
-        if not _uvarprog:
+        if not _varsubu:
             import re
-            _uvarprog = re.compile(ur'\$(\w+|\{[^}]*\})', re.UNICODE)
-        varprog = _uvarprog
+            _varsubu = re.compile(_varpattern, re.UNICODE).sub
+        sub = _varsubu
         encoding = sys.getfilesystemencoding()
     else:
-        if not _varprog:
+        if not _varsub:
             import re
-            _varprog = re.compile(r'\$(\w+|\{[^}]*\})')
-        varprog = _varprog
+            _varsub = re.compile(_varpattern).sub
+        sub = _varsub
         encoding = None
-    i = 0
-    while True:
-        m = varprog.search(path, i)
-        if not m:
-            break
-        i, j = m.span(0)
+
+    def repl(m):
         name = m.group(1)
-        if name.startswith('{') and name.endswith('}'):
+        if name.startswith('{'):
+            if not name.endswith('}'):
+                return m.group(0)
             name = name[1:-1]
         if encoding:
             name = name.encode(encoding)
         if name in os.environ:
-            tail = path[j:]
             value = os.environ[name]
             if encoding:
                 value = value.decode(encoding)
-            path = path[:i] + value
-            i = len(path)
-            path += tail
+            return value
         else:
-            i = j
-    return path
+            return m.group(0)
+
+    return sub(repl, path)
 
 
 # Normalize a path, e.g. A//B, A/./B and A/foo/../B all become A/B.
