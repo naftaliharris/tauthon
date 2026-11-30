@@ -10,7 +10,8 @@ import os.path
 import SocketServer
 import time
 
-from test_support import reap_threads, verbose, transient_internet
+from test_support import (reap_threads, verbose, transient_internet,
+                          control_characters_c0)
 import unittest
 
 try:
@@ -178,6 +179,19 @@ class BaseThreadedNetworkedTests(unittest.TestCase):
             with self.assertRaisesRegexp(imaplib.IMAP4.error,
                     'got more than 10 bytes'):
                 self.imap_class(*server.server_address)
+
+    @reap_threads
+    def test_control_characters(self):
+        with self.reaped_server(SimpleIMAPHandler) as server:
+            client = self.imap_class(*server.server_address)
+            try:
+                for c0 in control_characters_c0():
+                    with self.assertRaises(ValueError):
+                        client.login('user{}'.format(c0), 'pass')
+                    with self.assertRaises(ValueError):
+                        client.login('user', '{}pass'.format(c0))
+            finally:
+                client.shutdown()
 
 class ThreadedNetworkedTests(BaseThreadedNetworkedTests):
 
