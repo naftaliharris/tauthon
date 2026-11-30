@@ -77,6 +77,7 @@ class UnicodeDatabaseTest(unittest.TestCase):
         del self.db
 
 class UnicodeFunctionsTest(UnicodeDatabaseTest):
+    old = False
 
     # update this, if the database changes
     expectedchecksum = '6ccf1b1a36460d2694f9b0b0f0324942fe70ede6'
@@ -100,7 +101,8 @@ class UnicodeFunctionsTest(UnicodeDatabaseTest):
             ]
             h.update(''.join(data))
         result = h.hexdigest()
-        self.assertEqual(result, self.expectedchecksum)
+        if not self.old:
+            self.assertEqual(result, self.expectedchecksum)
 
     def test_digit(self):
         self.assertEqual(self.db.digit(u'A', None), None)
@@ -118,8 +120,15 @@ class UnicodeFunctionsTest(UnicodeDatabaseTest):
         self.assertEqual(self.db.numeric(u'9'), 9)
         self.assertEqual(self.db.numeric(u'\u215b'), 0.125)
         self.assertEqual(self.db.numeric(u'\u2468'), 9.0)
-        self.assertEqual(self.db.numeric(u'\ua627'), 7.0)
+        # New in 5.1.0
+        self.assertEqual(self.db.numeric(u'\ua627', None),
+                         None if self.old else 7.0)
         self.assertEqual(self.db.numeric(u'\U00020000', None), None)
+        # New in 4.1.0; a narrow build looks up the numeric value of BMP
+        # characters only
+        if sys.maxunicode > 0xffff:
+            self.assertEqual(self.db.numeric(u'\U0001012A', None),
+                             None if self.old else 9000)
 
         self.assertRaises(TypeError, self.db.numeric)
         self.assertRaises(TypeError, self.db.numeric, u'xx')
@@ -141,6 +150,8 @@ class UnicodeFunctionsTest(UnicodeDatabaseTest):
         self.assertEqual(self.db.category(u'a'), 'Ll')
         self.assertEqual(self.db.category(u'A'), 'Lu')
         self.assertEqual(self.db.category(u'\U00020000'), 'Lo')
+        self.assertEqual(self.db.category(u'\U0001012A'),
+                         'Cn' if self.old else 'No')
 
         self.assertRaises(TypeError, self.db.category)
         self.assertRaises(TypeError, self.db.category, u'xx')
@@ -153,6 +164,15 @@ class UnicodeFunctionsTest(UnicodeDatabaseTest):
 
         self.assertRaises(TypeError, self.db.bidirectional)
         self.assertRaises(TypeError, self.db.bidirectional, u'xx')
+
+    def test_bidirectional_unassigned(self):
+        self.assertEqual(self.db.bidirectional(u'\u0378'), '')
+        self.assertEqual(self.db.bidirectional(u'\u077F'), '' if self.old else 'AL')
+        self.assertEqual(self.db.bidirectional(u'\u20CF'), '')
+        self.assertEqual(self.db.bidirectional(u'\u0590'), '')
+        self.assertEqual(self.db.bidirectional(u'\uFFFF'), '')
+        self.assertEqual(self.db.bidirectional(u'\U0001FFFE'), '')
+        self.assertEqual(self.db.bidirectional(u'\U00010D01'), '')
 
     def test_decomposition(self):
         self.assertEqual(self.db.decomposition(u'\uFFFE'),'')
@@ -229,6 +249,15 @@ class UnicodeFunctionsTest(UnicodeDatabaseTest):
         self.assertEqual(eaw(u'\uFF1F'), 'F')
         self.assertEqual(eaw(u'\u2010'), 'A')
         self.assertEqual(eaw(u'\U00020000'), 'W')
+
+
+class Unicode_3_2_0_FunctionsTest(UnicodeFunctionsTest):
+    old = True
+
+    def setUp(self):
+        import unicodedata
+        self.db = unicodedata.ucd_3_2_0
+
 
 class UnicodeMiscTest(UnicodeDatabaseTest):
 
@@ -323,7 +352,8 @@ def test_main():
     test.test_support.run_unittest(
         UnicodeMiscTest,
         UnicodeMethodsTest,
-        UnicodeFunctionsTest
+        UnicodeFunctionsTest,
+        Unicode_3_2_0_FunctionsTest
     )
 
 if __name__ == "__main__":

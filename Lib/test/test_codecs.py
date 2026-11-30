@@ -1318,6 +1318,16 @@ class IDNACodecTest(unittest.TestCase):
         self.assertEqual(u"pyth\xf6n.org".encode("idna"), "xn--pythn-mua.org")
         self.assertEqual(u"pyth\xf6n.org.".encode("idna"), "xn--pythn-mua.org.")
 
+    def test_new_unicode_case_folding(self):
+        cases = [
+            (u'\N{CHEROKEE LETTER A}\N{CHEROKEE LETTER A}', b"xn--58da"),
+            (u'\N{GEORGIAN CAPITAL LETTER AN}.', b"xn--7md."),
+            (u'\N{CYRILLIC LETTER PALOCHKA}.example', b"xn--d5a.example"),
+            (u'\N{ROMAN NUMERAL REVERSED ONE HUNDRED}.example.', b"xn--q5g.example."),
+        ]
+        for text, encoded in cases:
+            self.assertEqual(text.encode("idna"), encoded, repr(text))
+
     def test_builtin_decode_length_limit(self):
         with self.assertRaisesRegexp(UnicodeError, "too long"):
             (b"xn--016c"+b"a"*1100).decode("idna")

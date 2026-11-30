@@ -7,6 +7,26 @@ from test import test_support
 from stringprep import *
 
 class StringprepTests(unittest.TestCase):
+    def test_rfc3454_case_folding(self):
+        for char in (u'\u023a', u'\u04c0', u'\u10a0', u'\u13a0',
+                     u'\u1e9e', u'\u2132', u'\u2183'):
+            self.assertEqual(map_table_b2(char), char, repr(char))
+            self.assertEqual(map_table_b3(char), char, repr(char))
+        # Python 2.7 lower() does not expand this character.
+        self.assertEqual(map_table_b2(u'\u0130'), u'i\u0307')
+        self.assertEqual(map_table_b3(u'\u0130'), u'i\u0307')
+        self.assertEqual(map_table_b2(u'\u00df'), u'ss')
+        self.assertIsInstance(map_table_b3(u'\u00df'), unicode)
+
+    def test_rfc3454_properties(self):
+        # U+200B changed from Zs to Cf after Unicode 3.2.
+        self.assertTrue(in_table_c12(u'\u200b'))
+        self.assertTrue(in_table_c11_c12(u'\u200b'))
+        # These characters were unassigned in Unicode 3.2.
+        self.assertTrue(in_table_a1(u'\u023a'))
+        self.assertFalse(in_table_d1(u'\u077f'))
+        self.assertFalse(in_table_d2(u'\u023a'))
+
     def test(self):
         self.assertTrue(in_table_a1(u"\u0221"))
         self.assertFalse(in_table_a1(u"\u0222"))
