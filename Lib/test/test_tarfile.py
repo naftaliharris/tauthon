@@ -1167,6 +1167,64 @@ class WriteTest(WriteTestBase):
             os.unlink(temparchive)
             shutil.rmtree(tempdir)
 
+    @support.skip_unless_hardlink
+    def test_sneaky_hardlink_relocation(self):
+        # CVE-2026-82049: hard link to a symlink should not duplicate
+        # the symlink at a shallower location where its relative target
+        # would escape the destination directory.
+        destdir = os.path.join(TEMPDIR, "testhardlinkreloc")
+        temparchive = os.path.join(TEMPDIR, "testhardlinkreloc.tar")
+        os.mkdir(destdir)
+        try:
+            tar = tarfile.open(temparchive, "w")
+            try:
+                t1 = tarfile.TarInfo("a/escape")
+                t1.size = len("decoy")
+                tar.addfile(t1, StringIO.StringIO("decoy"))
+
+                t2 = tarfile.TarInfo("a/b/s")
+                t2.type = tarfile.SYMTYPE
+                t2.linkname = os.path.join("..", "escape")
+                tar.addfile(t2)
+
+                t3 = tarfile.TarInfo("s")
+                t3.type = tarfile.LNKTYPE
+                t3.linkname = os.path.join("a", "b", "s")
+                tar.addfile(t3)
+            finally:
+                tar.close()
+
+            tar = tarfile.open(temparchive, "r")
+            try:
+                tar.extractall(path=destdir)
+            finally:
+                tar.close()
+
+            escape_path = os.path.join(destdir, "a", "escape")
+            symlink_path = os.path.join(destdir, "a", "b", "s")
+            hardlink_path = os.path.join(destdir, "s")
+
+            self.assertTrue(os.path.exists(escape_path))
+            with open(escape_path, "rb") as f:
+                self.assertEqual(f.read(), "decoy")
+
+            if support.can_symlink():
+                self.assertTrue(os.path.islink(symlink_path))
+                self.assertEqual(os.readlink(symlink_path), os.path.join("..", "escape"))
+            else:
+                with open(symlink_path, "rb") as f:
+                    self.assertEqual(f.read(), "decoy")
+
+            self.assertTrue(os.path.exists(hardlink_path))
+            with open(hardlink_path, "rb") as f:
+                self.assertEqual(f.read(), "decoy")
+            self.assertFalse(os.path.islink(hardlink_path))
+        finally:
+            if os.path.exists(temparchive):
+                os.unlink(temparchive)
+            if os.path.exists(destdir):
+                shutil.rmtree(destdir)
+
     def test_open_nonwritable_fileobj(self):
         for exctype in IOError, EOFError, RuntimeError:
             class BadFile(StringIO.StringIO):

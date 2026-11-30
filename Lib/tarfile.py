@@ -2323,7 +2323,11 @@ class TarFile(object):
                 if os.path.exists(tarinfo._link_target):
                     if os.path.lexists(targetpath):
                         os.unlink(targetpath)
-                    os.link(tarinfo._link_target, targetpath)
+                    # Resolve the target so the hard link points to the file
+                    # itself. Otherwise os.link() may duplicate a symlink to a
+                    # shallower location, where it's relative target escapes the
+                    # destination directory. (CVE-2026-82049)
+                    os.link(os.path.realpath(tarinfo._link_target), targetpath)
                 else:
                     self._extract_member(self._find_link_target(tarinfo), targetpath)
         else:
