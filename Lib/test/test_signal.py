@@ -74,6 +74,12 @@ class InterProcessSignalTests(unittest.TestCase):
                 if e.errno != errno.EINTR:
                     raise
 
+    def send_signal_args(self, pid, signame):
+        # a child process sends the signal: the interpreter itself, so
+        # that no kill(1) command is needed
+        code = 'import os, signal; os.kill(%d, signal.%s)' % (pid, signame)
+        return [sys.executable, '-E', '-c', code]
+
     def run_test(self):
         # Install handlers. This function runs in a sub-process, so we
         # don't worry about re-setting the default handlers.
@@ -91,7 +97,8 @@ class InterProcessSignalTests(unittest.TestCase):
         if test_support.verbose:
             print "test runner's pid is", pid
 
-        child = ignoring_eintr(subprocess.Popen, ['kill', '-HUP', str(pid)])
+        child = ignoring_eintr(subprocess.Popen,
+                               self.send_signal_args(pid, 'SIGHUP'))
         if child:
             self.wait(child)
             if not self.a_called:
@@ -105,7 +112,7 @@ class InterProcessSignalTests(unittest.TestCase):
         # exceptions.
         del child
         try:
-            child = subprocess.Popen(['kill', '-USR1', str(pid)])
+            child = subprocess.Popen(self.send_signal_args(pid, 'SIGUSR1'))
             # This wait should be interrupted by the signal's exception.
             self.wait(child)
             time.sleep(1)  # Give the signal time to be delivered.
@@ -116,7 +123,8 @@ class InterProcessSignalTests(unittest.TestCase):
             if test_support.verbose:
                 print "HandlerBCalled exception caught"
 
-        child = ignoring_eintr(subprocess.Popen, ['kill', '-USR2', str(pid)])
+        child = ignoring_eintr(subprocess.Popen,
+                               self.send_signal_args(pid, 'SIGUSR2'))
         if child:
             self.wait(child)  # Nothing should happen.
 
