@@ -1174,6 +1174,11 @@ class MenuTest(AbstractWidgetTest, unittest.TestCase):
             errmsg='bad type "{}": must be normal, tearoff, or menubar',
             )
 
+    def test_indexcommand_none(self):
+        widget = self.create()
+        i = widget.index('none')
+        self.assertIsNone(i)
+
     def test_entryconfigure(self):
         m1 = self.create()
         m1.add_command(label='test')
