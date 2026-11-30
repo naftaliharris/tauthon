@@ -2011,6 +2011,22 @@ class OffsetValidationTests(unittest.TestCase):
             self.assertEqual(members[0].name, "filename")
             self.assertEqual(members[0].offset, expected_offset)
 
+    def test_getmembers_big_size(self):
+        for format in [tarfile.GNU_FORMAT, tarfile.PAX_FORMAT]:
+            # gh-151981: A loop in seek() for streaming files tried to read
+            # the declared number of blocks even at EOF.
+            tinfo = tarfile.TarInfo("huge-file")
+            tinfo.size = 1 << 64
+            bio = io.BytesIO()
+            # Write header without data
+            bio.write(tinfo.tobuf(format))
+
+            # Reset & try to get contents
+            bio.seek(0)
+            with tarfile.open(fileobj=bio, mode="r|") as tar:
+                with self.assertRaises(tarfile.ReadError):
+                    tar.getmembers()
+
 
 def test_main():
     support.unlink(TEMPDIR)
