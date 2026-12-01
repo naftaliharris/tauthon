@@ -160,9 +160,10 @@ WIN32 is still required for the locale module.
 #endif /* MS_WIN64 */
 
 /* Set the version macros for the windows headers */
-/* We require at least Windows Vista */
-#define Py_WINVER 0x0600 /* _WIN32_WINNT_VISTA */
-#define Py_NTDDI NTDDI_VISTA
+/* We require at least Windows XP; newer functions are looked up at run
+   time (GetTickCount64 in Modules/pytime.c) */
+#define Py_WINVER 0x0501 /* _WIN32_WINNT_WINXP */
+#define Py_NTDDI NTDDI_WINXP
 
 /* We only set these values when building Python - we don't want to force
    these values on extensions, as that will affect the prototypes and

@@ -502,7 +502,12 @@ def find_unused_port(family=socket.AF_INET, socktype=socket.SOCK_STREAM):
     calling code has a chance to bind the returned port.  We can deal with this
     issue if/when we come across it."""
     tempsock = socket.socket(family, socktype)
-    port = bind_port(tempsock)
+    # Bind directly rather than with bind_port(): bind_port() sets
+    # SO_EXCLUSIVEADDRUSE on Windows, and Windows XP keeps a port bound with
+    # it unavailable even after the socket is closed, so the caller could
+    # not bind the port returned here.
+    tempsock.bind((HOST, 0))
+    port = tempsock.getsockname()[1]
     tempsock.close()
     del tempsock
     return port

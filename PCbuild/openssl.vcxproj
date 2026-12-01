@@ -65,6 +65,7 @@
     <OutDir>$(opensslOutDir)</OutDir>
     <NMakeBuildCommandLine>setlocal
 set VCINSTALLDIR=$(VCInstallDir)
+$(NMakeXPEnvironment)
 if not exist "$(IntDir.TrimEnd('\'))" mkdir "$(IntDir.TrimEnd('\'))"
 cd /D "$(IntDir.TrimEnd('\'))"
 $(Perl) "$(opensslDir)\configure" $(OpenSSLPlatform) no-asm

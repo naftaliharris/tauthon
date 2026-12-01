@@ -45,6 +45,10 @@ known_numerics = {
     'ps_AF.UTF-8' : ('\xd9\xab', '\xd9\xac'),
 }
 
+if sys.platform == 'win32':
+    # ps_AF doesn't work on Windows: see bpo-38324 (msg361830)
+    del known_numerics['ps_AF.UTF-8']
+
 class _LocaleTests(unittest.TestCase):
 
     def setUp(self):

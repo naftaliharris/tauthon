@@ -643,7 +643,7 @@ class GeneralModuleTests(unittest.TestCase):
             port = test_support.find_unused_port()
             try:
                 sock.bind((HOST, port))
-            except OSError as e:
+            except socket.error as e:
                 if e.errno != errno.EADDRINUSE or i == 5:
                     raise
             else:
