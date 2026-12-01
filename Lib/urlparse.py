@@ -33,7 +33,6 @@ It serves as a useful guide when making changes.
 """
 
 import re
-import socket
 
 __all__ = ["urlparse", "urlunparse", "urljoin", "urldefrag",
            "urlsplit", "urlunsplit", "parse_qs", "parse_qsl"]
@@ -219,19 +218,72 @@ def _check_bracketed_host(hostname):
     if hostname.startswith('v'):
         if not re.match(r"\Av[a-fA-F0-9]+\..+\Z", hostname):
             raise ValueError("IPvFuture address is invalid")
+    elif _is_ipv4_address(hostname):
+        raise ValueError("An IPv4 address cannot be in brackets")
+    elif not _is_ipv6_address(hostname):
+        raise ValueError("%s does not appear to be an IPv4 or IPv6 address" % hostname)
+
+# The address literals ipaddress.ip_address() of Python 3 takes, which
+# urlsplit() of Python 3 uses here: no name lookups, no inet_aton() forms
+# such as "127.1", the same result on every platform
+_DECIMAL_DIGITS = frozenset('0123456789')
+_HEX_DIGITS = frozenset('0123456789abcdefABCDEF')
+
+def _is_ipv4_address(address):
+    octets = address.split('.')
+    if len(octets) != 4:
+        return False
+    for octet in octets:
+        if not (0 < len(octet) <= 3 and _DECIMAL_DIGITS.issuperset(octet)):
+            return False
+        # no leading zeros: they are octal to some parsers
+        if octet[0] == '0' and octet != '0' or int(octet) > 255:
+            return False
+    return True
+
+def _is_ipv6_address(address):
+    address, percent, scope_id = address.partition('%')
+    if percent and (not scope_id or '%' in scope_id):
+        return False
+    parts = address.split(':')
+    if len(parts) < 3:
+        return False
+    if '.' in parts[-1]:
+        # an IPv4 address in the last 32 bits
+        if not _is_ipv4_address(parts.pop()):
+            return False
+        parts += ['0', '0']
+    if len(parts) > 9:
+        return False
+    skips = [i for i in range(1, len(parts) - 1) if not parts[i]]
+    if len(skips) > 1:
+        # more than one "::"
+        return False
+    if skips:
+        parts_hi = skips[0]
+        parts_lo = len(parts) - parts_hi - 1
+        if not parts[0]:
+            # a leading ':' only as part of "::"
+            parts_hi -= 1
+            if parts_hi:
+                return False
+        if not parts[-1]:
+            # a trailing ':' only as part of "::"
+            parts_lo -= 1
+            if parts_lo:
+                return False
+        # "::" stands for at least one hextet
+        if parts_hi + parts_lo > 7:
+            return False
+        hextets = parts[:parts_hi] + parts[len(parts) - parts_lo:]
+    elif len(parts) == 8:
+        hextets = parts
     else:
-        try:
-            # Throws Error if not IPv6 or IPv4
-            socket.getaddrinfo(hostname, 0, socket.AF_UNSPEC)
-        except socket.gaierror:
-            raise ValueError("%s does not appear to be an IPv4 or IPv6 address" % hostname)
-        try:
-            socket.inet_pton(socket.AF_INET, hostname)
-            # hostname is strictly IPv4 notation
-            raise ValueError("An IPv4 address cannot be in brackets")
-        except socket.error:
-            # not IPv4 notation, brackets allowed
-            pass
+        return False
+    for hextet in hextets:
+        if not (0 < len(hextet) <= 4 and _HEX_DIGITS.issuperset(hextet)):
+            return False
+    return True
 
 def urlsplit(url, scheme='', allow_fragments=True):
     """Parse a URL into 5 components:
