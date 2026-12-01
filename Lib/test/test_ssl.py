@@ -3450,6 +3450,31 @@ class TestPreHandshakeClose(unittest.TestCase):
                     except OSError:
                         pass  # closed, protocol error, etc.
 
+    def non_linux_skip_if_other_okay_error(self, err):
+        if sys.platform.startswith("linux"):
+            return  # Expect the full test setup to always work on Linux.
+        if (isinstance(err, ConnectionResetError) or
+            getattr(err, "errno", None) in (errno.ECONNRESET, errno.EINVAL) or
+            re.search('wrong.version.number', str(getattr(err, "reason", "")), re.I)):
+            # On Windows the TCP RST leads to a ConnectionResetError
+            # (ECONNRESET) which Linux doesn't appear to surface to userspace.
+            # If wrap_socket() winds up on the "if connected:" path and doing
+            # the actual wrapping... we get an SSLError from OpenSSL. Typically
+            # WRONG_VERSION_NUMBER. While appropriate, neither is the scenario
+            # we're specifically trying to test. The way this test is written
+            # is known to work on Linux. We'll skip it anywhere else that it
+            # does not present as doing so.
+            try:
+                self.skipTest("Could not recreate conditions on %s: err=%r"
+                              % (sys.platform, err))
+            finally:
+                # gh-108342: Explicitly break the reference cycle
+                err = None
+
+        # If maintaining this conditional winds up being a problem.
+        # just turn this into an unconditional skip anything but Linux.
+        # The important thing is that our CI has the logic covered.
+
     def test_preauth_data_to_tls_server(self):
         server_accept_called = threading.Event()
         ready_for_server_wrap_socket = threading.Event()
@@ -3484,6 +3509,7 @@ class TestPreHandshakeClose(unittest.TestCase):
         try:
             self.assertEqual(b"", server.received_data)
             self.assertIsInstance(wrap_error, socket.error)  # All platforms.
+            self.non_linux_skip_if_other_okay_error(wrap_error)
             self.assertIsInstance(wrap_error, ssl.SSLError)
             self.assertIn("before TLS handshake with data", wrap_error.args[1])
             self.assertIn("before TLS handshake with data", wrap_error.reason)
@@ -3542,6 +3568,7 @@ class TestPreHandshakeClose(unittest.TestCase):
         try:
             self.assertEqual(b"", received_data)
             self.assertIsInstance(wrap_error, socket.error)  # All platforms.
+            self.non_linux_skip_if_other_okay_error(wrap_error)
             self.assertIsInstance(wrap_error, ssl.SSLError)
             self.assertIn("before TLS handshake with data", wrap_error.args[1])
             self.assertIn("before TLS handshake with data", wrap_error.reason)
