@@ -97,6 +97,16 @@
     <WindowsSDKDesktopARMSupport>true</WindowsSDKDesktopARMSupport>
   </PropertyGroup>
 
+  <!--
+  The XP toolsets (v141_xp, v140_xp) build our projects for Windows XP. The
+  externals built with nmake (OpenSSL, Tcl/Tk, Tix) do not see the toolset's
+  settings, so tell their compiler the same Windows version; otherwise they
+  call functions Windows XP does not have (BCryptGenRandom in OpenSSL).
+  -->
+  <PropertyGroup Condition="$(PlatformToolset.EndsWith('_xp'))">
+    <NMakeXPEnvironment>set CL=/D_WIN32_WINNT=0x0501 /DWINVER=0x0501 %CL%</NMakeXPEnvironment>
+  </PropertyGroup>
+
   <PropertyGroup Condition="$(DefaultWindowsSDKVersion) == ''">
     <!--
     Attempt to select the latest installed WinSDK. If we don't find any, then we will
