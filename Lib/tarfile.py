@@ -555,10 +555,12 @@ class _Stream:
         """
         if pos - self.pos >= 0:
             blocks, remainder = divmod(pos - self.pos, self.bufsize)
-            for i in xrange(blocks):
-                data = self.read(self.bufsize)
-                if not data:
+            # no xrange(): it is limited to a C long, too small for the
+            # block count of a large member on 32-bit systems
+            while blocks > 0:
+                if not self.read(self.bufsize):
                     break
+                blocks -= 1
             self.read(remainder)
         else:
             raise StreamError("seeking backwards is not allowed")
