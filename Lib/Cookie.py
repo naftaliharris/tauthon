@@ -486,18 +486,19 @@ class Morsel(dict):
                                 self.key, repr(self.value) )
 
     def js_output(self, attrs=None):
-        import base64
+        import urllib
         # Print javascript
         output_string = self.OutputString(attrs)
         if _has_control_character(output_string):
             raise CookieError("Control characters are not allowed in cookies")
-        # Base64-encode value to avoid template
-        # injection in cookie values.
-        output_encoded = base64.b64encode(output_string.encode('utf-8')).decode("ascii")
+        # Percent-encode value to avoid template injection in cookie values.
+        if isinstance(output_string, unicode):
+            output_string = output_string.encode('utf-8')
+        output_encoded = urllib.quote(output_string, safe='')
         return """
         <script type="text/javascript">
         <!-- begin hiding
-        document.cookie = atob(\"%s\");
+        document.cookie = decodeURIComponent(\"%s\");
         // end hiding -->
         </script>
         """ % (output_encoded,)

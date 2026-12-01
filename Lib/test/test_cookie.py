@@ -2,7 +2,7 @@
 
 from test.test_support import run_unittest, run_doctest, check_warnings, requires_resource
 from test import support
-import base64
+import urllib
 import unittest
 import Cookie
 import pickle
@@ -99,19 +99,19 @@ class CookieTests(unittest.TestCase):
 
         self.assertEqual(C.output(['path']),
             'Set-Cookie: Customer="WILE_E_COYOTE"; Path=/acme')
-        cookie_encoded = base64.b64encode(b'Customer="WILE_E_COYOTE"; Path=/acme; Version=1').decode('ascii')
+        cookie_encoded = urllib.quote(b'Customer="WILE_E_COYOTE"; Path=/acme; Version=1', safe='')
         self.assertEqual(C.js_output(), r"""
         <script type="text/javascript">
         <!-- begin hiding
-        document.cookie = atob("{}");
+        document.cookie = decodeURIComponent("{}");
         // end hiding -->
         </script>
         """.format(cookie_encoded))
-        cookie_encoded = base64.b64encode(b'Customer="WILE_E_COYOTE"; Path=/acme').decode('ascii')
+        cookie_encoded = urllib.quote(b'Customer="WILE_E_COYOTE"; Path=/acme', safe='')
         self.assertEqual(C.js_output(['path']), r"""
         <script type="text/javascript">
         <!-- begin hiding
-        document.cookie = atob("{}");
+        document.cookie = decodeURIComponent("{}");
         // end hiding -->
         </script>
         """.format(cookie_encoded))
@@ -189,22 +189,34 @@ class CookieTests(unittest.TestCase):
 
         self.assertEqual(C.output(['path']),
                          'Set-Cookie: Customer="WILE_E_COYOTE"; Path=/acme')
-        expected_encoded_cookie = base64.b64encode(b'Customer=\"WILE_E_COYOTE\"; Path=/acme; Version=1').decode('ascii')
+        expected_encoded_cookie = urllib.quote(b'Customer=\"WILE_E_COYOTE\"; Path=/acme; Version=1', safe='')
         self.assertEqual(C.js_output(), r"""
         <script type="text/javascript">
         <!-- begin hiding
-        document.cookie = atob("{}");
+        document.cookie = decodeURIComponent("{}");
         // end hiding -->
         </script>
         """.format(expected_encoded_cookie))
-        expected_encoded_cookie = base64.b64encode(b'Customer=\"WILE_E_COYOTE\"; Path=/acme').decode('ascii')
+        expected_encoded_cookie = urllib.quote(b'Customer=\"WILE_E_COYOTE\"; Path=/acme', safe='')
         self.assertEqual(C.js_output(['path']), r"""
         <script type="text/javascript">
         <!-- begin hiding
-        document.cookie = atob("{}");
+        document.cookie = decodeURIComponent("{}");
         // end hiding -->
         </script>
         """.format(expected_encoded_cookie))
+
+    def test_js_output_non_ascii(self):
+        morsel = Cookie.Morsel()
+        morsel.set('Customer', '\xc5\x81/\xf0\x9f\x98\x80',
+                   '\xc5\x81/\xf0\x9f\x98\x80')
+        self.assertEqual(morsel.js_output(), r"""
+        <script type="text/javascript">
+        <!-- begin hiding
+        document.cookie = decodeURIComponent("Customer%3D%C5%81%2F%F0%9F%98%80");
+        // end hiding -->
+        </script>
+        """)
 
     def test_invalid_cookies(self):
         # Accepting these could be a security issue
