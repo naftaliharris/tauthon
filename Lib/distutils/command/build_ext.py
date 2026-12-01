@@ -201,10 +201,8 @@ class build_ext (Command):
                     # win-amd64 or win-ia64
                     suffix = self.plat_name[4:]
                 if MSVC_VERSION >= 14:
-                    ldir = os.path.join(sys.exec_prefix, 'PCbuild')
-                    if suffix != 'win32':
-                        ldir = os.path.join(ldir, suffix)
-                    self.library_dirs.append(ldir)
+                    self.library_dirs.append(
+                        os.path.join(sys.exec_prefix, 'PCbuild', suffix))
                 else:
                     # We could have been built in one of two places; add both
                     for d in ('PCbuild',), ('PC', 'VS9.0'):
