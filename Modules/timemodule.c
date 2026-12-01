@@ -753,6 +753,14 @@ time_strftime(PyObject *self, PyObject *args)
                || !checktm(&buf)) {
         return NULL;
     }
+#ifdef HAVE_STRUCT_TM_TM_ZONE
+    else if (buf.tm_isdst >= 0) {
+        /* A time tuple carries no zone name.  For %Z glibc and the BSDs
+           then take tzname[tm_isdst != 0], musl gives an empty string:
+           pass that name in, so %Z is the same everywhere. */
+        buf.tm_zone = _Py_tzname[buf.tm_isdst != 0];
+    }
+#endif
 
     /* Checks added to make sure strftime() does not crash Python by
        indexing blindly into some array for a textual representation

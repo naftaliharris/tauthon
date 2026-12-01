@@ -668,6 +668,10 @@ class TestInvalidFD(unittest.TestCase):
         self.check(os.fchown, -1, -1)
 
     @unittest.skipUnless(hasattr(os, 'fpathconf'), 'test needs os.fpathconf()')
+    @unittest.skipIf(
+        test_support.linked_to_musl(),
+        'musl fpathconf ignores the file descriptor and returns a constant',
+        )
     def test_fpathconf(self):
         self.check(os.fpathconf, "PC_NAME_MAX")
 

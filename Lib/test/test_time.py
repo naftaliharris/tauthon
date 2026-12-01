@@ -111,6 +111,12 @@ class TimeTestCase(unittest.TestCase):
     def test_sleep(self):
         time.sleep(1.2)
 
+    def test_strftime_tuple_zone(self):
+        # %Z of a time tuple, which has no zone name: the local zone's
+        # name, as for the current time (musl gave an empty string)
+        self.assertEqual(time.strftime('%Z', time.localtime()),
+                         time.strftime('%Z'))
+
     def test_strftime(self):
         tt = time.gmtime(self.t)
         for directive in ('a', 'A', 'b', 'B', 'c', 'd', 'H', 'I',

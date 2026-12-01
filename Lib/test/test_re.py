@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 from test.test_support import (
-    verbose, run_unittest, import_module,
+    verbose, run_unittest, import_module, linked_to_musl,
     precisionbigmemtest, _2G, cpython_only,
     captured_stdout, have_unicode, requires_unicode, u,
     check_warnings, check_py3k_warnings)
@@ -1158,6 +1158,7 @@ subpattern None
         self.assertEqual(re.match("(foo)", "foo").group(1L), "foo")
         self.assertRaises(IndexError, re.match("", "").group, sys.maxint + 1)
 
+    @unittest.skipIf(linked_to_musl(), "musl libc issue, bpo-46390")
     def test_locale_caching(self):
         # Issue #22410
         oldlocale = locale.setlocale(locale.LC_CTYPE)
