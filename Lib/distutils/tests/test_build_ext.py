@@ -43,6 +43,9 @@ class BuildExtTestCase(support.TempdirManager,
         super(BuildExtTestCase, self).tearDown()
 
     def test_build_ext(self):
+        cmd = test_support.missing_compiler_executable()
+        if cmd is not None:
+            self.skipTest('The %r command is not found' % cmd)
         global ALREADY_TESTED
         support.copy_xxmodule_c(self.tmp_dir)
         self.xx_created = True
@@ -269,6 +272,9 @@ class BuildExtTestCase(support.TempdirManager,
         self.assertEqual(cmd.compiler, 'unix')
 
     def test_get_outputs(self):
+        cmd = test_support.missing_compiler_executable()
+        if cmd is not None:
+            self.skipTest('The %r command is not found' % cmd)
         tmp_dir = self.mkdtemp()
         c_file = os.path.join(tmp_dir, 'foo.c')
         self.write_file(c_file, 'void initfoo(void) {};\n')

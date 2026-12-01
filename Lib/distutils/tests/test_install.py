@@ -5,7 +5,8 @@ import sys
 import unittest
 import site
 
-from test.test_support import captured_stdout, run_unittest
+from test.test_support import (captured_stdout, run_unittest,
+                               missing_compiler_executable)
 
 from distutils import sysconfig
 from distutils.command.install import install
@@ -198,6 +199,9 @@ class InstallTestCase(support.TempdirManager,
         self.assertEqual(found, expected)
 
     def test_record_extensions(self):
+        cmd = missing_compiler_executable()
+        if cmd is not None:
+            self.skipTest('The %r command is not found' % cmd)
         install_dir = self.mkdtemp()
         project_dir, dist = self.create_dist(ext_modules=[
             Extension('xx', ['xxmodule.c'])])
