@@ -134,8 +134,22 @@ static void _PySSLFixErrno(void) {
 #define _PySSL_FIX_ERRNO _PySSLFixErrno()
 #endif
 
-/* Include generated data (error codes) */
-#include "_ssl_data.h"
+/* Include generated data (error codes): CPython's tables of each OpenSSL
+   version, see Tools/ssl/make_ssl_data.py; _ssl_data.h for older ones and
+   LibreSSL */
+#if (OPENSSL_VERSION_NUMBER >= 0x40000000L) && !defined(LIBRESSL_VERSION_NUMBER)
+#  include "_ssl_data_40.h"
+#elif (OPENSSL_VERSION_NUMBER >= 0x30401000L) && !defined(LIBRESSL_VERSION_NUMBER)
+#  include "_ssl_data_36.h"
+#elif (OPENSSL_VERSION_NUMBER >= 0x30100000L) && !defined(LIBRESSL_VERSION_NUMBER)
+#  include "_ssl_data_340.h"
+#elif (OPENSSL_VERSION_NUMBER >= 0x30000000L) && !defined(LIBRESSL_VERSION_NUMBER)
+#  include "_ssl_data_300.h"
+#elif (OPENSSL_VERSION_NUMBER >= 0x10101000L) && !defined(LIBRESSL_VERSION_NUMBER)
+#  include "_ssl_data_111.h"
+#else
+#  include "_ssl_data.h"
+#endif
 
 #if (OPENSSL_VERSION_NUMBER >= 0x10100000L) && !defined(LIBRESSL_VERSION_NUMBER)
 #  define OPENSSL_VERSION_1_1 1
@@ -1101,6 +1115,44 @@ _get_peer_alt_names (X509 *certificate) {
                 PyTuple_SET_ITEM(t, 1, v);
                 break;
 
+            case GEN_IPADD:
+                /* GENERAL_NAME_print() ends IPv6 addresses with a newline in
+                   some OpenSSL versions: format them here, as CPython does */
+                t = PyTuple_New(2);
+                if (t == NULL)
+                    goto fail;
+
+                v = PyString_FromString("IP Address");
+                if (v == NULL) {
+                    Py_DECREF(t);
+                    goto fail;
+                }
+                PyTuple_SET_ITEM(t, 0, v);
+
+                if (name->d.ip->length == 4) {
+                    unsigned char *p = name->d.ip->data;
+                    v = PyString_FromFormat("%d.%d.%d.%d",
+                                            p[0], p[1], p[2], p[3]);
+                } else if (name->d.ip->length == 16) {
+                    /* PyString_FromFormat() does not support %X */
+                    unsigned char *p = name->d.ip->data;
+                    len = sprintf(buf, "%X:%X:%X:%X:%X:%X:%X:%X",
+                                  p[0] << 8 | p[1], p[2] << 8 | p[3],
+                                  p[4] << 8 | p[5], p[6] << 8 | p[7],
+                                  p[8] << 8 | p[9], p[10] << 8 | p[11],
+                                  p[12] << 8 | p[13], p[14] << 8 | p[15]);
+                    v = PyString_FromStringAndSize(buf, len);
+                } else {
+                    v = PyString_FromString("<invalid>");
+                }
+
+                if (v == NULL) {
+                    Py_DECREF(t);
+                    goto fail;
+                }
+                PyTuple_SET_ITEM(t, 1, v);
+                break;
+
             default:
                 /* for everything else, we use the OpenSSL print form */
                 switch (gntype) {
@@ -1108,7 +1160,6 @@ _get_peer_alt_names (X509 *certificate) {
                     case GEN_OTHERNAME:
                     case GEN_X400:
                     case GEN_EDIPARTY:
-                    case GEN_IPADD:
                     case GEN_RID:
                         break;
                     default:
@@ -2223,22 +2274,37 @@ context_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
         &proto_version))
         return NULL;
 
+#ifdef PY_OPENSSL_1_1_API
+    /* OpenSSL 1.1 deprecated the methods of one protocol version and
+       OpenSSL 4 has none: TLS_method(), pinned to the version below */
+#  define PY_TLSv1_method TLS_method
+#  define PY_TLSv1_1_method TLS_method
+#  define PY_TLSv1_2_method TLS_method
+#  define PY_SSLv3_method TLS_method
+#  define PY_SSLv2_method TLS_method
+#else
+#  define PY_TLSv1_method TLSv1_method
+#  define PY_TLSv1_1_method TLSv1_1_method
+#  define PY_TLSv1_2_method TLSv1_2_method
+#  define PY_SSLv3_method SSLv3_method
+#  define PY_SSLv2_method SSLv2_method
+#endif
     PySSL_BEGIN_ALLOW_THREADS
     if (proto_version == PY_SSL_VERSION_TLS1)
-        ctx = SSL_CTX_new(TLS_method());
+        ctx = SSL_CTX_new(PY_TLSv1_method());
 #if HAVE_TLSv1_2
     else if (proto_version == PY_SSL_VERSION_TLS1_1)
-        ctx = SSL_CTX_new(TLS_method());
+        ctx = SSL_CTX_new(PY_TLSv1_1_method());
     else if (proto_version == PY_SSL_VERSION_TLS1_2)
-        ctx = SSL_CTX_new(TLS_method());
+        ctx = SSL_CTX_new(PY_TLSv1_2_method());
 #endif
 #ifndef OPENSSL_NO_SSL3
     else if (proto_version == PY_SSL_VERSION_SSL3)
-        ctx = SSL_CTX_new(TLS_method());
+        ctx = SSL_CTX_new(PY_SSLv3_method());
 #endif
 #ifndef OPENSSL_NO_SSL2
     else if (proto_version == PY_SSL_VERSION_SSL2)
-        ctx = SSL_CTX_new(TLS_method());
+        ctx = SSL_CTX_new(PY_SSLv2_method());
 #endif
     else if (proto_version == PY_SSL_VERSION_TLS)
         ctx = SSL_CTX_new(TLS_method());
@@ -2255,6 +2321,38 @@ context_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
         _setSSLError(NULL, 0, __FILE__, __LINE__);
         return NULL;
     }
+#ifdef PY_OPENSSL_1_1_API
+    {
+        int version = 0;
+        switch (proto_version) {
+        case PY_SSL_VERSION_TLS1:
+            version = TLS1_VERSION;
+            break;
+#if HAVE_TLSv1_2
+        case PY_SSL_VERSION_TLS1_1:
+            version = TLS1_1_VERSION;
+            break;
+        case PY_SSL_VERSION_TLS1_2:
+            version = TLS1_2_VERSION;
+            break;
+#endif
+#ifndef OPENSSL_NO_SSL3
+        case PY_SSL_VERSION_SSL3:
+            version = SSL3_VERSION;
+            break;
+#endif
+        default:
+            break;
+        }
+        if (version != 0 &&
+            !(SSL_CTX_set_min_proto_version(ctx, version) &&
+              SSL_CTX_set_max_proto_version(ctx, version))) {
+            _setSSLError(NULL, 0, __FILE__, __LINE__);
+            SSL_CTX_free(ctx);
+            return NULL;
+        }
+    }
+#endif
 
     assert(type != NULL && type->tp_alloc != NULL);
     self = (PySSLContext *) type->tp_alloc(type, 0);
@@ -2294,6 +2392,10 @@ context_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
 #endif
 #ifdef SSL_OP_SINGLE_ECDH_USE
     options |= SSL_OP_SINGLE_ECDH_USE;
+#endif
+#ifdef SSL_OP_IGNORE_UNEXPECTED_EOF
+    /* Make OpenSSL 3.0.0 behave like 1.1.1 */
+    options |= SSL_OP_IGNORE_UNEXPECTED_EOF;
 #endif
     SSL_CTX_set_options(self->ctx, options);
 
@@ -2901,7 +3003,7 @@ _add_ca_certs(PySSLContext *self, void *data, Py_ssize_t len,
 {
     BIO *biobuf = NULL;
     X509_STORE *store;
-    int retval = 0, err, loaded = 0;
+    int retval = 0, err, loaded = 0, was_bio_eof = 0;
 
     assert(filetype == SSL_FILETYPE_ASN1 || filetype == SSL_FILETYPE_PEM);
 
@@ -2929,6 +3031,10 @@ _add_ca_certs(PySSLContext *self, void *data, Py_ssize_t len,
         int r;
 
         if (filetype == SSL_FILETYPE_ASN1) {
+            if (BIO_eof(biobuf)) {
+                was_bio_eof = 1;
+                break;
+            }
             cert = d2i_X509_bio(biobuf, NULL);
         } else {
             cert = PEM_read_bio_X509(biobuf, NULL,
@@ -2957,8 +3063,7 @@ _add_ca_certs(PySSLContext *self, void *data, Py_ssize_t len,
     err = ERR_peek_last_error();
     if ((filetype == SSL_FILETYPE_ASN1) &&
             (loaded > 0) &&
-            (ERR_GET_LIB(err) == ERR_LIB_ASN1) &&
-            (ERR_GET_REASON(err) == ASN1_R_HEADER_TOO_LONG)) {
+            was_bio_eof) {
         /* EOF ASN1 file, not an error */
         ERR_clear_error();
         retval = 0;
@@ -4449,6 +4554,10 @@ init_ssl(void)
 #ifdef SSL_OP_ENABLE_MIDDLEBOX_COMPAT
     PyModule_AddIntConstant(m, "OP_ENABLE_MIDDLEBOX_COMPAT",
                             SSL_OP_ENABLE_MIDDLEBOX_COMPAT);
+#endif
+#ifdef SSL_OP_IGNORE_UNEXPECTED_EOF
+    PyModule_AddIntConstant(m, "OP_IGNORE_UNEXPECTED_EOF",
+                            SSL_OP_IGNORE_UNEXPECTED_EOF);
 #endif
 
 #if HAVE_SNI

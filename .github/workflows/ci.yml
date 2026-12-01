@@ -121,7 +121,7 @@ jobs:
           make -j${ncpu}
           make pythoninfo
           make smelly
-          xvfb-run make buildbottest TESTOPTS="-j${ncpu} -uall,-cpu -x test_ttk_guionly -x test_ftplib -x test_imaplib -x test_ssl -x test_tk -x test_urllib2_localnet -x test_ssl"
+          xvfb-run make buildbottest TESTOPTS="-j${ncpu} -uall,-cpu -x test_ttk_guionly -x test_tk"
 
       - name: Select the Xcode version
         if: runner.os == 'macOS'
@@ -138,12 +138,12 @@ jobs:
         if: runner.os == 'macOS'
         shell: bash
         run: |
-          ./configure
+          ./configure CPPFLAGS="-I$(brew --prefix openssl@3)/include" LDFLAGS="-L$(brew --prefix openssl@3)/lib"
           make -j${ncpu}
           make pythoninfo
           make smelly
           # Weird test failures on ARM64 macOS.
-          make buildbottest TESTOPTS="-j${ncpu} -uall,-cpu -x test_ctypes -x test_str -x test_time -x test_ftplib -x test_ssl -x test_concurrent_futures -x test_hashlib -x test_hmac -x test_lib2to3 -x test_multiprocessing -x test_random"
+          make buildbottest TESTOPTS="-j${ncpu} -uall,-cpu -x test_ctypes -x test_str -x test_time -x test_concurrent_futures -x test_hashlib -x test_hmac -x test_lib2to3 -x test_multiprocessing -x test_random"
 
       - name: Add msbuild to PATH
         if: runner.os == 'Windows'
@@ -155,5 +155,5 @@ jobs:
         run: |
           .\PCbuild\build.bat -e -p x64
           .\tauthon.bat -m test.pythoninfo
-          .\PCbuild\rt.bat -p x64 -q -uall -u-cpu -u-largefile -rwW --slowest -j2 -x test_concurrent_futures -x test_list -x test_tuple -x test_ftplib -x test_ssl
+          .\PCbuild\rt.bat -p x64 -q -uall -u-cpu -u-largefile -rwW --slowest -j2 -x test_concurrent_futures -x test_list -x test_tuple
 

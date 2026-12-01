@@ -895,7 +895,8 @@ class PyBuildExt(build_ext):
                                    include_dirs = ssl_incs,
                                    library_dirs = ssl_libs,
                                    libraries = ['ssl', 'crypto'],
-                                   depends = ['socketmodule.h']), )
+                                   depends = ['socketmodule.h'] +
+                                       glob(os.path.join(srcdir, 'Modules', '_ssl_data*.h'))), )
         else:
             missing.append('_ssl')
 
