@@ -3134,7 +3134,8 @@ AC_MSG_RESULT(MACHDEP_OBJS)
 
 # checks for library functions
 AC_CHECK_FUNCS(alarm setitimer getitimer chown \
- clock confstr ctermid execv faccessat fchmod fchmodat fchown fchownat fork \
+ clock close_range closefrom confstr ctermid execv faccessat fchmod fchmodat \
+ fchown fchownat fdwalk fork \
  fpathconf fstatat ftime ftruncate futimesat \
  gai_strerror getgroups getlogin getloadavg getpeername getpgid getpid \
  getentropy \

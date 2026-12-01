@@ -11,6 +11,25 @@ import errno
 import math
 import select
 import sys
+import time
+
+
+def _retry_on_eintr(call, timeout):
+    """Return call(timeout), calling it again with the time left on EINTR.
+
+    Python 3.5's selectors get this from PEP 475, Tauthon's select module
+    does not retry by itself.  Other errors are raised.  timeout is None
+    or a number of seconds.
+    """
+    deadline = None if timeout is None else time.monotonic() + timeout
+    while True:
+        try:
+            return call(timeout)
+        except (EnvironmentError, select.error) as e:
+            if e.args[0] != errno.EINTR:
+                raise
+        if deadline is not None:
+            timeout = max(deadline - time.monotonic(), 0)
 
 
 # generic events, that must be mapped to implementation-specific ones
@@ -322,11 +341,10 @@ class SelectSelector(_BaseSelectorImpl):
     def select(self, timeout=None):
         timeout = None if timeout is None else max(timeout, 0)
         ready = []
-        try:
-            r, w, _ = self._select(self._readers, self._writers, [], timeout)
-        except (EnvironmentError, select.error) as e:
-            if e.args[0] == errno.EINTR:
-                return ready
+        r, w, _ = _retry_on_eintr(
+            lambda timeout: self._select(self._readers, self._writers, [],
+                                         timeout),
+            timeout)
         r = set(r)
         w = set(w)
         for fd in r | w:
@@ -367,21 +385,17 @@ if hasattr(select, 'poll'):
             return key
 
         def select(self, timeout=None):
-            if timeout is None:
-                timeout = None
-            elif timeout <= 0:
-                timeout = 0
-            else:
-                # poll() has a resolution of 1 millisecond, round away from
-                # zero to wait *at least* timeout seconds.
-                timeout = math.ceil(timeout * 1e3)
+            def poll(timeout):
+                if timeout is not None:
+                    if timeout <= 0:
+                        timeout = 0
+                    else:
+                        # poll() has a resolution of 1 millisecond, round
+                        # away from zero to wait *at least* timeout seconds.
+                        timeout = math.ceil(timeout * 1e3)
+                return self._poll.poll(timeout)
             ready = []
-            fd_event_list = []
-            try:
-                fd_event_list = self._poll.poll(timeout)
-            except (EnvironmentError, select.error) as e:
-                if e.args[0] == errno.EINTR:
-                    return ready
+            fd_event_list = _retry_on_eintr(poll, timeout)
             for fd, event in fd_event_list:
                 events = 0
                 if event & ~select.POLLIN:
@@ -428,27 +442,23 @@ if hasattr(select, 'epoll'):
             return key
 
         def select(self, timeout=None):
-            if timeout is None:
-                timeout = -1
-            elif timeout <= 0:
-                timeout = 0
-            else:
-                # epoll_wait() has a resolution of 1 millisecond, round away
-                # from zero to wait *at least* timeout seconds.
-                timeout = math.ceil(timeout * 1e3) * 1e-3
-
             # epoll_wait() expects `maxevents` to be greater than zero;
             # we want to make sure that `select()` can be called when no
             # FD is registered.
             max_ev = max(len(self._fd_to_key), 1)
 
+            def poll(timeout):
+                if timeout is None:
+                    timeout = -1
+                elif timeout <= 0:
+                    timeout = 0
+                else:
+                    # epoll_wait() has a resolution of 1 millisecond, round
+                    # away from zero to wait *at least* timeout seconds.
+                    timeout = math.ceil(timeout * 1e3) * 1e-3
+                return self._epoll.poll(timeout, max_ev)
             ready = []
-            fd_event_list = []
-            try:
-                fd_event_list = self._epoll.poll(timeout, max_ev)
-            except (EnvironmentError, select.error) as e:
-                if e.args[0] == errno.EINTR:
-                    return ready
+            fd_event_list = _retry_on_eintr(poll, timeout)
             for fd, event in fd_event_list:
                 events = 0
                 if event & ~select.EPOLLIN:
@@ -494,21 +504,17 @@ if hasattr(select, 'devpoll'):
             return key
 
         def select(self, timeout=None):
-            if timeout is None:
-                timeout = None
-            elif timeout <= 0:
-                timeout = 0
-            else:
-                # devpoll() has a resolution of 1 millisecond, round away from
-                # zero to wait *at least* timeout seconds.
-                timeout = math.ceil(timeout * 1e3)
+            def poll(timeout):
+                if timeout is not None:
+                    if timeout <= 0:
+                        timeout = 0
+                    else:
+                        # devpoll() has a resolution of 1 millisecond, round
+                        # away from zero to wait *at least* timeout seconds.
+                        timeout = math.ceil(timeout * 1e3)
+                return self._devpoll.poll(timeout)
             ready = []
-            fd_event_list = []
-            try:
-                fd_event_list = self._devpoll.poll(timeout)
-            except (EnvironmentError, select.error) as e:
-                if e.args[0] == errno.EINTR:
-                    return ready
+            fd_event_list = _retry_on_eintr(poll, timeout)
             for fd, event in fd_event_list:
                 events = 0
                 if event & ~select.POLLIN:
@@ -575,11 +581,9 @@ if hasattr(select, 'kqueue'):
             timeout = None if timeout is None else max(timeout, 0)
             max_ev = len(self._fd_to_key)
             ready = []
-            try:
-                kev_list = self._kqueue.control(None, max_ev, timeout)
-            except (EnvironmentError, select.error) as e:
-                if e.args[0] == errno.EINTR:
-                    return ready
+            kev_list = _retry_on_eintr(
+                lambda timeout: self._kqueue.control(None, max_ev, timeout),
+                timeout)
             for kev in kev_list:
                 fd = kev.ident
                 flag = kev.filter

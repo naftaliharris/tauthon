@@ -11995,6 +11995,18 @@ then :
   printf "%s\n" "#define HAVE_CLOCK 1" >>confdefs.h
 
 fi
+ac_fn_c_check_func "$LINENO" "close_range" "ac_cv_func_close_range"
+if test "x$ac_cv_func_close_range" = xyes
+then :
+  printf "%s\n" "#define HAVE_CLOSE_RANGE 1" >>confdefs.h
+
+fi
+ac_fn_c_check_func "$LINENO" "closefrom" "ac_cv_func_closefrom"
+if test "x$ac_cv_func_closefrom" = xyes
+then :
+  printf "%s\n" "#define HAVE_CLOSEFROM 1" >>confdefs.h
+
+fi
 ac_fn_c_check_func "$LINENO" "confstr" "ac_cv_func_confstr"
 if test "x$ac_cv_func_confstr" = xyes
 then :
@@ -12041,6 +12053,12 @@ ac_fn_c_check_func "$LINENO" "fchownat" "ac_cv_func_fchownat"
 if test "x$ac_cv_func_fchownat" = xyes
 then :
   printf "%s\n" "#define HAVE_FCHOWNAT 1" >>confdefs.h
+
+fi
+ac_fn_c_check_func "$LINENO" "fdwalk" "ac_cv_func_fdwalk"
+if test "x$ac_cv_func_fdwalk" = xyes
+then :
+  printf "%s\n" "#define HAVE_FDWALK 1" >>confdefs.h
 
 fi
 ac_fn_c_check_func "$LINENO" "fork" "ac_cv_func_fork"
