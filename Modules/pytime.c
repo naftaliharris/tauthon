@@ -791,17 +791,35 @@ static int
 pymonotonic(_PyTime_t *tp, _Py_clock_info_t *info, int raise)
 {
 #if defined(MS_WINDOWS)
+    /* GetTickCount64() was added to Windows Vista: on Windows XP, count the
+       overflows of GetTickCount() (every 49.7 days), as CPython 3.3 and 3.4
+       did */
+    static ULONGLONG (CALLBACK *Py_GetTickCount64)(void);
+    static int has_gettickcount64 = -1;
     ULONGLONG ticks;
     _PyTime_t t;
 
     assert(info == NULL || raise);
 
-    // FIXME: GetTickCount64 is only available on Windows Vista and greater. In
-    //        order to enable backwards-compatibility, we need another monotonic
-    //        source that returns a 64-bit Integer. Maybe QueryPerformanceCounter
-    //        can be utilised as a workaround?
+    if (has_gettickcount64 == -1) {
+        *(FARPROC*)&Py_GetTickCount64 =
+            GetProcAddress(GetModuleHandleW(L"KERNEL32"), "GetTickCount64");
+        has_gettickcount64 = (Py_GetTickCount64 != NULL);
+    }
 
-    ticks = GetTickCount64();
+    if (has_gettickcount64) {
+        ticks = Py_GetTickCount64();
+    }
+    else {
+        static DWORD last_ticks = 0;
+        static DWORD n_overflow = 0;
+        DWORD ticks32 = GetTickCount();
+
+        if (ticks32 < last_ticks)
+            n_overflow++;
+        last_ticks = ticks32;
+        ticks = ((ULONGLONG)n_overflow << 32) + ticks32;
+    }
     Py_BUILD_ASSERT(sizeof(ticks) <= sizeof(_PyTime_t));
     t = (_PyTime_t)ticks;
 
@@ -818,7 +836,8 @@ pymonotonic(_PyTime_t *tp, _Py_clock_info_t *info, int raise)
     if (info) {
         DWORD timeAdjustment, timeIncrement;
         BOOL isTimeAdjustmentDisabled, ok;
-        info->implementation = "GetTickCount64()";
+        info->implementation = has_gettickcount64 ? "GetTickCount64()"
+                                                  : "GetTickCount()";
         info->monotonic = 1;
         ok = GetSystemTimeAdjustment(&timeAdjustment, &timeIncrement,
                                      &isTimeAdjustmentDisabled);
