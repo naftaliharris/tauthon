@@ -805,6 +805,21 @@ Reply-To: Britische Regierung gibt gr\xfcnes Licht f\xfcr Offshore-Windkraftproj
 
 """)
 
+    def test_8bit_header_no_wrapping(self):
+        # A byte string is written as it is, as in Python 2.7 (wheel writes
+        # its metadata like this); unicode is encoded.
+        eq = self.ndiffAssertEqual
+        msg = Message()
+        msg['Author'] = 'Ionel Cristian M\xc4\x83rie\xc8\x99'
+        msg['Summary'] = u'A fast and thorough lazy object proxy.'
+        s = StringIO()
+        Generator(s, maxheaderlen=0).flatten(msg)
+        eq(s.getvalue(), """\
+Author: Ionel Cristian M\xc4\x83rie\xc8\x99
+Summary: A fast and thorough lazy object proxy.
+
+""")
+
     def test_long_to_header(self):
         eq = self.ndiffAssertEqual
         to = '"Someone Test #A" <someone@eecs.umich.edu>,<someone@eecs.umich.edu>,"Someone Test #B" <someone@umich.edu>, "Someone Test #C" <someone@eecs.umich.edu>, "Someone Test #D" <someone@eecs.umich.edu>'
