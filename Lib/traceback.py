@@ -201,11 +201,9 @@ def format_exception_only(etype, value):
                 if nl >= 0:
                     text = text[(nl+1):]
                     offset -= (nl+1)
-                for i, c in enumerate(text):
-                    if c not in (' ', '\t'):
-                        break
-                text = text[i:]
-                offset -= i
+                stripped = text.lstrip(' \t')
+                offset -= len(text) - len(stripped)
+                text = stripped
             added_newline = '\n' if text == "" or text[-1] != '\n' else ''
             lines.append('    %s%s' % (text, added_newline))
             if offset != -1:
