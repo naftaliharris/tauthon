@@ -46,6 +46,11 @@
    we need to add 0 to make it work there as well. */
 #if (_POSIX_SEMAPHORES+0) == -1
 #define HAVE_BROKEN_POSIX_SEMAPHORES
+#elif defined(__NetBSD__)
+/* NetBSD's unnamed semaphores are kernel objects that a child shares with
+   its parent after fork() instead of getting a copy: locks would be shared
+   across fork, and fail with EINVAL once one side destroyed them. */
+#define HAVE_BROKEN_POSIX_SEMAPHORES
 #else
 #include <semaphore.h>
 #include <errno.h>

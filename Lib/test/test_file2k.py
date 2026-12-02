@@ -436,17 +436,23 @@ class OtherFileTests(unittest.TestCase):
                 stat.S_ISCHR(os.stat(devfull).st_mode)):
             # Issue #21934: OpenBSD does not have a /dev/full character device
             self.skipTest('requires %r' % devfull)
-        with open(devfull, 'wb', 1) as f:
-            with self.assertRaises(IOError):
-                f.write('hello\n')
-        with open(devfull, 'wb', 1) as f:
-            with self.assertRaises(IOError):
-                # Issue #17976
-                f.write('hello')
-                f.write('\n')
-        with open(devfull, 'wb', 0) as f:
-            with self.assertRaises(IOError):
-                f.write('h')
+        def check(buffering, *data):
+            f = open(devfull, 'wb', buffering)
+            try:
+                with self.assertRaises(IOError):
+                    for d in data:
+                        f.write(d)
+            finally:
+                # The BSD stdio keeps the data it could not write and
+                # fails again when closing; glibc drops it.
+                try:
+                    f.close()
+                except IOError:
+                    pass
+        check(1, 'hello\n')
+        # Issue #17976
+        check(1, 'hello', '\n')
+        check(0, 'h')
 
     @unittest.skipUnless(sys.maxsize > 2**31, "requires 64-bit system")
     @test_support.precisionbigmemtest(2**31, 2.5, dry_run=False)

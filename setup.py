@@ -73,7 +73,7 @@ def macosx_sdk_root():
         return MACOS_SDK_ROOT
 
     cflags = sysconfig.get_config_var('CFLAGS')
-    m = re.search(r'-isysroot\s+(\S+)', cflags)
+    m = re.search(r'-isysroot\s*(\S+)', cflags)
     if m is not None:
         MACOS_SDK_ROOT = m.group(1)
     else:
@@ -1698,9 +1698,8 @@ class PyBuildExt(build_ext):
         else:
             missing.append('linuxaudiodev')
 
-        if (host_platform in ('linux2', 'freebsd4', 'freebsd5', 'freebsd6',
-                        'freebsd7', 'freebsd8')
-            or host_platform.startswith("gnukfreebsd")):
+        if (host_platform == 'linux2'
+            or host_platform.startswith(('freebsd', 'gnukfreebsd'))):
             exts.append( Extension('ossaudiodev', ['ossaudiodev.c']) )
         else:
             missing.append('ossaudiodev')
@@ -1906,8 +1905,14 @@ class PyBuildExt(build_ext):
         # frameworks. In later release we should hopefully be able to pass
         # the -F option to gcc, which specifies a framework lookup path.
         #
+        # Since macOS 10.14 the headers of the system's frameworks are only
+        # in the SDK, not in /System/Library/Frameworks
+        if is_macosx_sdk_path(F):
+            fw_dir = join(sysroot, F[1:])
+        else:
+            fw_dir = F
         include_dirs = [
-            join(F, fw + '.framework', H)
+            join(fw_dir, fw + '.framework', H)
             for fw in 'Tcl', 'Tk'
             for H in 'Headers', 'Versions/Current/PrivateHeaders'
         ]

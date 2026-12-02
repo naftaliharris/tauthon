@@ -6,6 +6,7 @@ import platform
 import signal
 import os
 import errno
+import select
 import tempfile
 import time
 import re
@@ -619,6 +620,15 @@ class ProcessTestCase(BaseTestCase):
             # Close a couple of them (should be enough for a subprocess)
             for i in range(10):
                 os.close(handles.pop())
+            if not subprocess._has_poll:
+                # communicate() uses select() then, which takes no
+                # descriptor at or above FD_SETSIZE (256 on NetBSD, below
+                # its descriptor limit)
+                try:
+                    select.select([handles[-1]], [], [], 0)
+                except ValueError:
+                    self.skipTest("select() cannot take descriptors "
+                                  "near the limit")
             # Loop creating some subprocesses. If one of them leaks some fds,
             # the next loop iteration will fail by reaching the max fd limit.
             for i in range(15):
