@@ -30,7 +30,7 @@ typedef struct _excepthandler *excepthandler_ty;
 
 typedef struct _arguments *arguments_ty;
 
-typedef struct _arg *arg_ty;
+typedef struct _argannotation *argannotation_ty;
 
 typedef struct _keyword *keyword_ty;
 
@@ -398,28 +398,18 @@ struct _excepthandler {
 struct _arguments {
         asdl_seq *args;
         identifier vararg;
-        expr_ty varargannotation;
-        asdl_seq *kwonlyargs;
         identifier kwarg;
-        expr_ty kwargannotation;
         asdl_seq *defaults;
+        asdl_seq *kwonlyargs;
         asdl_seq *kw_defaults;
+        asdl_seq *annotations;
+        expr_ty varargannotation;
+        expr_ty kwargannotation;
 };
 
-enum _arg_kind {SimpleArg_kind=1, NestedArgs_kind=2};
-struct _arg {
-        enum _arg_kind kind;
-        union {
-                struct {
-                        identifier arg;
-                        expr_ty annotation;
-                } SimpleArg;
-                
-                struct {
-                        asdl_seq *args;
-                } NestedArgs;
-                
-        } v;
+struct _argannotation {
+        identifier arg;
+        expr_ty annotation;
 };
 
 struct _keyword {
@@ -607,15 +597,15 @@ comprehension_ty _Py_comprehension(expr_ty target, expr_ty iter, asdl_seq *
 #define ExceptHandler(a0, a1, a2, a3, a4, a5) _Py_ExceptHandler(a0, a1, a2, a3, a4, a5)
 excepthandler_ty _Py_ExceptHandler(expr_ty type, expr_ty name, asdl_seq * body,
                                    int lineno, int col_offset, PyArena *arena);
-#define arguments(a0, a1, a2, a3, a4, a5, a6, a7, a8) _Py_arguments(a0, a1, a2, a3, a4, a5, a6, a7, a8)
-arguments_ty _Py_arguments(asdl_seq * args, identifier vararg, expr_ty
-                           varargannotation, asdl_seq * kwonlyargs, identifier
-                           kwarg, expr_ty kwargannotation, asdl_seq * defaults,
-                           asdl_seq * kw_defaults, PyArena *arena);
-#define SimpleArg(a0, a1, a2) _Py_SimpleArg(a0, a1, a2)
-arg_ty _Py_SimpleArg(identifier arg, expr_ty annotation, PyArena *arena);
-#define NestedArgs(a0, a1) _Py_NestedArgs(a0, a1)
-arg_ty _Py_NestedArgs(asdl_seq * args, PyArena *arena);
+#define arguments(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9) _Py_arguments(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9)
+arguments_ty _Py_arguments(asdl_seq * args, identifier vararg, identifier
+                           kwarg, asdl_seq * defaults, asdl_seq * kwonlyargs,
+                           asdl_seq * kw_defaults, asdl_seq * annotations,
+                           expr_ty varargannotation, expr_ty kwargannotation,
+                           PyArena *arena);
+#define argannotation(a0, a1, a2) _Py_argannotation(a0, a1, a2)
+argannotation_ty _Py_argannotation(identifier arg, expr_ty annotation, PyArena
+                                   *arena);
 #define keyword(a0, a1, a2) _Py_keyword(a0, a1, a2)
 keyword_ty _Py_keyword(identifier arg, expr_ty value, PyArena *arena);
 #define alias(a0, a1, a2) _Py_alias(a0, a1, a2)

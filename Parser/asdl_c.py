@@ -11,6 +11,15 @@ import asdl
 TABSIZE = 8
 MAX_COL = 80
 
+# Lists Tauthon added to node types of Python 2.7 (at their end, so that
+# positional arguments keep their meaning): AST built by code written for
+# Python 2.7 lacks them, so a missing one is an empty list.
+TAUTHON_ADDED_LISTS = set([
+    ("arguments", "kwonlyargs"),
+    ("arguments", "kw_defaults"),
+    ("arguments", "annotations"),
+])
+
 def get_c_type(name):
     """Return a string for the C name of the type.
 
@@ -530,7 +539,10 @@ class Obj2ModVisitor(PickleVisitor):
         self.emit("Py_XDECREF(tmp);", depth+1)
         self.emit("tmp = NULL;", depth+1)
         self.emit("} else {", depth)
-        if not field.opt:
+        if field.seq and (str(name), str(field.name)) in TAUTHON_ADDED_LISTS:
+            # code written for Python 2.7 does not know the field
+            self.emit("%s = NULL;" % field.name, depth+1)
+        elif not field.opt:
             message = "required field \\\"%s\\\" missing from %s" % (field.name, name)
             format = "PyErr_SetString(PyExc_TypeError, \"%s\");"
             self.emit(format % message, depth+1, reflow=False)

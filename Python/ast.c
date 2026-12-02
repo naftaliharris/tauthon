@@ -628,11 +628,60 @@ seq_for_testlist(struct compiling *c, const node *n)
     return seq;
 }
 
-static arg_ty
-compiler_simple_arg(struct compiling *c, const node *n)
+/* The annotations of the parameters (PEP 3107), nested and keyword-only
+   ones included, as (name, annotation) pairs in the order of the source. */
+typedef struct {
+    asdl_seq *seq;
+    int n;
+} argannotations;
+
+/* the number of annotated names in a tfpdef */
+static int
+count_annotations(const node *n)
+{
+    int i, count = 0;
+
+    switch (TYPE(n)) {
+    case tname:
+        return NCH(n) == 3;
+    case tfpdef:
+    case tfplist:
+        for (i = 0; i < NCH(n); i++)
+            count += count_annotations(CHILD(n, i));
+        return count;
+    default:
+        return 0;
+    }
+}
+
+/* Add the annotation of n (tname: NAME [':' test]) if it has one. */
+static int
+ast_for_argannotation(struct compiling *c, const node *n, identifier name,
+                      argannotations *anns)
+{
+    expr_ty annotation;
+    argannotation_ty ann;
+
+    if (TYPE(n) != tname || NCH(n) != 3)
+        return 1;
+    annotation = ast_for_expr(c, CHILD(n, 2));
+    if (!annotation)
+        return 0;
+    ann = argannotation(name, annotation, c->c_arena);
+    if (!ann)
+        return 0;
+    assert(anns->n < asdl_seq_LEN(anns->seq));
+    asdl_seq_SET(anns->seq, anns->n++, ann);
+    return 1;
+}
+
+/* A parameter name, as in Python 2.7 a Name in the Param context, or in
+   the Store context when it is part of a tuple. */
+static expr_ty
+compiler_simple_arg(struct compiling *c, const node *n, expr_context_ty ctx,
+                    argannotations *anns)
 {
     identifier name;
-    expr_ty annotation = NULL;
     node *ch;
 
     assert(TYPE(n) == tname || TYPE(n) == vname);
@@ -643,21 +692,18 @@ compiler_simple_arg(struct compiling *c, const node *n)
     name = NEW_IDENTIFIER(ch);
     if (!name)
         return NULL;
-
-    if (NCH(n) == 3 && TYPE(CHILD(n, 1)) == COLON) {
-        annotation = ast_for_expr(c, CHILD(n, 2));
-        if (!annotation)
-            return NULL;
-    }
-
-    return SimpleArg(name, annotation, c->c_arena);
+    if (!ast_for_argannotation(c, n, name, anns))
+        return NULL;
+    return Name(name, ctx, LINENO(ch), ch->n_col_offset, c->c_arena);
 }
 
-static arg_ty
-compiler_complex_args(struct compiling *c, const node *n)
+/* A nested parameter, as in Python 2.7 a Tuple in the Store context. */
+static expr_ty
+compiler_complex_args(struct compiling *c, const node *n,
+                      argannotations *anns)
 {
     int i, len = (NCH(n) + 1) / 2;
-    arg_ty arg;
+    expr_ty arg, result;
     asdl_seq *args = asdl_seq_new(len, c->c_arena);
     if (!args)
         return NULL;
@@ -673,10 +719,10 @@ compiler_complex_args(struct compiling *c, const node *n)
         switch (TYPE(CHILD(child, 0))) {
         case tname:
         case vname:
-            arg = compiler_simple_arg(c, CHILD(child, 0));
+            arg = compiler_simple_arg(c, CHILD(child, 0), Store, anns);
             break;
         case LPAR:
-            arg = compiler_complex_args(c, CHILD(child, 1));
+            arg = compiler_complex_args(c, CHILD(child, 1), anns);
             break;
         default:
             PyErr_Format(PyExc_SystemError,
@@ -689,7 +735,10 @@ compiler_complex_args(struct compiling *c, const node *n)
         asdl_seq_SET(args, i, arg);
     }
 
-    return NestedArgs(args, c->c_arena);
+    result = Tuple(args, Store, LINENO(n), n->n_col_offset, c->c_arena);
+    if (!result || !set_context(c, result, Store, n))
+        return NULL;
+    return result;
 }
 
 /* returns -1 if failed to handle keyword only arguments
@@ -700,11 +749,12 @@ compiler_complex_args(struct compiling *c, const node *n)
  */
 static int
 handle_keywordonly_args(struct compiling *c, const node *n, int start,
-                        asdl_seq *kwonlyargs, asdl_seq *kwdefaults)
+                        asdl_seq *kwonlyargs, asdl_seq *kwdefaults,
+                        argannotations *anns)
 {
     node *ch;
-    expr_ty expression, annotation;
-    arg_ty arg;
+    expr_ty expression, arg;
+    identifier name;
     int i = start;
     int j = 0; /* index for kwdefaults and kwonlyargs */
     assert((kwonlyargs != NULL && kwdefaults != NULL) ||
@@ -726,27 +776,21 @@ handle_keywordonly_args(struct compiling *c, const node *n, int start,
                 else { /* setting NULL if no default value exists */
                     asdl_seq_SET(kwdefaults, j, NULL);
                 }
-                if (NCH(ch) == 3) {
-                    /* ch is NAME ':' test */
-                    annotation = ast_for_expr(c, CHILD(ch, 2));
-                    if (!annotation) {
-                        ast_error(ch, "expected expression");
-                        goto error;
-                    }
-                }
-                else {
-                    annotation = NULL;
-                }
-                ch = CHILD(ch, 0);
-                if (!strcmp(STR(ch), "None")) {
-                    ast_error(ch, "assignment to None");
+                if (!strcmp(STR(CHILD(ch, 0)), "None")) {
+                    ast_error(CHILD(ch, 0), "assignment to None");
                     goto error;
                 }
-                arg = SimpleArg(NEW_IDENTIFIER(ch), annotation, c->c_arena);
-                if (!arg) {
-                    ast_error(ch, "expecting name");
+                name = NEW_IDENTIFIER(CHILD(ch, 0));
+                if (!name) {
+                    ast_error(CHILD(ch, 0), "expecting name");
                     goto error;
                 }
+                if (!ast_for_argannotation(c, ch, name, anns))
+                    goto error;
+                arg = Name(name, Param, LINENO(ch), ch->n_col_offset,
+                           c->c_arena);
+                if (!arg)
+                    goto error;
                 asdl_seq_SET(kwonlyargs, j++, arg);
                 i += 2; /* the name and the comma */
                 break;
@@ -780,18 +824,18 @@ ast_for_arguments(struct compiling *c, const node *n)
            | '**' vname)
            | vfpdef ['=' test] (',' vfpdef ['=' test])* [','])
     */
-    int i, j, k, nposargs = 0, nkwonlyargs = 0;
+    int i, j, k, nposargs = 0, nkwonlyargs = 0, nannotations = 0;
     int nposdefaults = 0, found_default = 0;
     asdl_seq *posargs, *posdefaults, *kwonlyargs, *kwdefaults;
     identifier vararg = NULL, kwarg = NULL;
-    arg_ty arg;
-    expr_ty varargannotation = NULL, kwargannotation = NULL;
+    expr_ty arg, varargannotation = NULL, kwargannotation = NULL;
+    argannotations anns;
     node *ch;
 
     if (TYPE(n) == parameters) {
         if (NCH(n) == 2) /* () as argument list */
             return arguments(NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                             NULL, c->c_arena);
+                             NULL, NULL, c->c_arena);
         n = CHILD(n, 1);
     }
     assert(TYPE(n) == typedargslist || TYPE(n) == varargslist);
@@ -811,7 +855,10 @@ ast_for_arguments(struct compiling *c, const node *n)
             }
             break;
         }
-        if (TYPE(ch) == vfpdef || TYPE(ch) == tfpdef) nposargs++;
+        if (TYPE(ch) == vfpdef || TYPE(ch) == tfpdef) {
+            nposargs++;
+            nannotations += count_annotations(ch);
+        }
         if (TYPE(ch) == EQUAL) nposdefaults++;
     }
     /* count the number of keyword only args &
@@ -819,7 +866,10 @@ ast_for_arguments(struct compiling *c, const node *n)
     for ( ; i < NCH(n); ++i) {
         ch = CHILD(n, i);
         if (TYPE(ch) == DOUBLESTAR) break;
-        if (TYPE(ch) == tname || TYPE(ch) == vname) nkwonlyargs++;
+        if (TYPE(ch) == tname || TYPE(ch) == vname) {
+            nkwonlyargs++;
+            nannotations += count_annotations(ch);
+        }
     }
 
     posargs = (nposargs ? asdl_seq_new(nposargs, c->c_arena) : NULL);
@@ -840,6 +890,11 @@ ast_for_arguments(struct compiling *c, const node *n)
                    asdl_seq_new(nkwonlyargs, c->c_arena) : NULL);
     if (!kwdefaults && nkwonlyargs)
         return NULL;
+    anns.seq = (nannotations ?
+                 asdl_seq_new(nannotations, c->c_arena) : NULL);
+    if (!anns.seq && nannotations)
+        return NULL;
+    anns.n = 0;
 
     /* tname: NAME [':' test]
        tfpdef: tname | '(' tfplist ')'
@@ -890,7 +945,7 @@ ast_for_arguments(struct compiling *c, const node *n)
                             "tuple parameter unpacking has been removed in 3.x"))
                             return NULL;
                         complex_args = 1;
-                        arg = compiler_complex_args(c, ch);
+                        arg = compiler_complex_args(c, ch, &anns);
                     } else {
                         /* def foo((x)): setup for checking NAME below. */
                         /* Loop because there can be many parens and tuple
@@ -902,7 +957,7 @@ ast_for_arguments(struct compiling *c, const node *n)
                     }
                 }
                 else if (NCH(ch) == 1)
-                    arg = compiler_simple_arg(c, CHILD(ch, 0));
+                    arg = compiler_simple_arg(c, CHILD(ch, 0), Param, &anns);
                 else {
                     ast_error(ch, "Unexpected number of children");
                     return NULL;
@@ -929,7 +984,8 @@ ast_for_arguments(struct compiling *c, const node *n)
                     int res = 0;
                     i += 2; /* now follows keyword only arguments */
                     res = handle_keywordonly_args(c, n, i,
-                                                  kwonlyargs, kwdefaults);
+                                                  kwonlyargs, kwdefaults,
+                                                  &anns);
                     if (res == -1) return NULL;
                     i = res; /* res has new position to process */
                 }
@@ -940,15 +996,18 @@ ast_for_arguments(struct compiling *c, const node *n)
                     if (!vararg)
                         return NULL;
                     if (NCH(ch) > 1) {
-                            /* there is an annotation on the vararg */
-                            varargannotation = ast_for_expr(c, CHILD(ch, 2));
+                        /* there is an annotation on the vararg */
+                        varargannotation = ast_for_expr(c, CHILD(ch, 2));
+                        if (!varargannotation)
+                            return NULL;
                     }
                     i += 3;
                     if (i < NCH(n) && (TYPE(CHILD(n, i)) == tname
                                     || TYPE(CHILD(n, i)) == vname)) {
                         int res = 0;
                         res = handle_keywordonly_args(c, n, i,
-                                                      kwonlyargs, kwdefaults);
+                                                      kwonlyargs, kwdefaults,
+                                                      &anns);
                         if (res == -1) return NULL;
                         i = res; /* res has new position to process */
                     }
@@ -965,6 +1024,8 @@ ast_for_arguments(struct compiling *c, const node *n)
                 if (NCH(ch) > 1) {
                     /* there is an annotation on the kwarg */
                     kwargannotation = ast_for_expr(c, CHILD(ch, 2));
+                    if (!kwargannotation)
+                        return NULL;
                 }
                 i += 3;
                 break;
@@ -975,8 +1036,10 @@ ast_for_arguments(struct compiling *c, const node *n)
                 return NULL;
         }
     }
-    return arguments(posargs, vararg, varargannotation, kwonlyargs, kwarg,
-                    kwargannotation, posdefaults, kwdefaults, c->c_arena);
+    assert(anns.n == nannotations);
+    return arguments(posargs, vararg, kwarg, posdefaults, kwonlyargs,
+                     kwdefaults, anns.seq, varargannotation, kwargannotation,
+                     c->c_arena);
 }
 
 static expr_ty
@@ -1200,7 +1263,7 @@ ast_for_lambdef(struct compiling *c, const node *n)
 
     if (NCH(n) == 3) {
         args = arguments(NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                         NULL, c->c_arena);
+                         NULL, NULL, c->c_arena);
         if (!args)
             return NULL;
         expression = ast_for_expr(c, CHILD(n, 2));

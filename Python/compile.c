@@ -1404,37 +1404,14 @@ compiler_decorators(struct compiler *c, asdl_seq* decos)
 }
 
 static int
-compiler_unpack_nested(struct compiler *c, asdl_seq *args) {
-    int i, len;
-    len = asdl_seq_LEN(args);
-    ADDOP_I(c, UNPACK_SEQUENCE, len);
-    for (i = 0; i < len; i++) {
-         arg_ty elt = (arg_ty)asdl_seq_GET(args, i);
-         switch (elt->kind) {
-         case SimpleArg_kind:
-              if (!compiler_nameop(c, elt->v.SimpleArg.arg, Store))
-                   return 0;
-              break;
-         case NestedArgs_kind:
-              if (!compiler_unpack_nested(c, elt->v.NestedArgs.args))
-                   return 0;
-              break;
-         default:
-              return 0;
-         }
-    }
-    return 1;
-}
-
-static int
 compiler_arguments(struct compiler *c, arguments_ty args)
 {
     int i;
     int n = asdl_seq_LEN(args->args);
-
+    /* Correctly handle nested argument lists */
     for (i = 0; i < n; i++) {
-        arg_ty arg = (arg_ty)asdl_seq_GET(args->args, i);
-        if (arg->kind == NestedArgs_kind) {
+        expr_ty arg = (expr_ty)asdl_seq_GET(args->args, i);
+        if (arg->kind == Tuple_kind) {
             PyObject *id = PyString_FromFormat(".%d", i);
             if (id == NULL) {
                 return 0;
@@ -1444,8 +1421,7 @@ compiler_arguments(struct compiler *c, arguments_ty args)
                 return 0;
             }
             Py_DECREF(id);
-            if (!compiler_unpack_nested(c, arg->v.NestedArgs.args))
-                return 0;
+            VISIT(c, expr, arg);
         }
     }
     return 1;
@@ -1457,10 +1433,10 @@ compiler_visit_kwonlydefaults(struct compiler *c, asdl_seq *kwonlyargs,
 {
     int i, default_count = 0;
     for (i = 0; i < asdl_seq_LEN(kwonlyargs); i++) {
-        arg_ty arg = asdl_seq_GET(kwonlyargs, i);
+        expr_ty arg = asdl_seq_GET(kwonlyargs, i);
         expr_ty default_ = asdl_seq_GET(kw_defaults, i);
         if (default_) {
-            PyObject *mangled = _Py_Mangle(c->u->u_private, arg->v.SimpleArg.arg);
+            PyObject *mangled = _Py_Mangle(c->u->u_private, arg->v.Name.id);
             if (!mangled)
                 return -1;
             ADDOP_O(c, LOAD_CONST, mangled, consts);
@@ -1493,26 +1469,41 @@ compiler_visit_argannotation(struct compiler *c, identifier id,
     return 0;
 }
 
+/* Whether the annotated parameter is a keyword-only one: the annotations
+   of positional parameters, *args, keyword-only parameters and **kwargs
+   are evaluated in this order. */
 static int
-compiler_visit_argannotations(struct compiler *c, asdl_seq* args,
-                              PyObject *names)
+compiler_is_kwonly(arguments_ty args, identifier name)
 {
-    int i, error;
-    for (i = 0; i < asdl_seq_LEN(args); i++) {
-	arg_ty arg = (arg_ty)asdl_seq_GET(args, i);
-	if (arg->kind == NestedArgs_kind)
-	    error = compiler_visit_argannotations(
-			c,
-			arg->v.NestedArgs.args,
-			names);
-	else
-	    error = compiler_visit_argannotation(
-			c,
-			arg->v.SimpleArg.arg,
-			arg->v.SimpleArg.annotation,
-			names);
-	if (error)
-	    return error;
+    int i, res;
+    for (i = 0; i < asdl_seq_LEN(args->kwonlyargs); i++) {
+        expr_ty arg = (expr_ty)asdl_seq_GET(args->kwonlyargs, i);
+        if (arg->kind != Name_kind)
+            continue;
+        res = PyObject_RichCompareBool(arg->v.Name.id, name, Py_EQ);
+        if (res)
+            return res;
+    }
+    return 0;
+}
+
+/* Visit the annotations of the positional (kwonly == 0) or keyword-only
+   (kwonly == 1) parameters. */
+static int
+compiler_visit_argannotations(struct compiler *c, arguments_ty args,
+                              int kwonly, PyObject *names)
+{
+    int i, res;
+    for (i = 0; i < asdl_seq_LEN(args->annotations); i++) {
+        argannotation_ty ann = asdl_seq_GET(args->annotations, i);
+        res = compiler_is_kwonly(args, ann->arg);
+        if (res < 0)
+            return -1;
+        if (res != kwonly)
+            continue;
+        if (compiler_visit_argannotation(c, ann->arg, ann->annotation,
+                                         names))
+            return -1;
     }
     return 0;
 }
@@ -1534,13 +1525,13 @@ compiler_visit_annotations(struct compiler *c, arguments_ty args,
     if (!names)
 	return -1;
 
-    if (compiler_visit_argannotations(c, args->args, names))
+    if (compiler_visit_argannotations(c, args, 0, names))
 	goto error;
     if (args->varargannotation &&
 	    compiler_visit_argannotation(c, args->vararg,
 					 args->varargannotation, names))
 	goto error;
-    if (compiler_visit_argannotations(c, args->kwonlyargs, names))
+    if (compiler_visit_argannotations(c, args, 1, names))
 	goto error;
     if (args->kwargannotation &&
 	    compiler_visit_argannotation(c, args->kwarg,

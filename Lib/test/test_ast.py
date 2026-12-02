@@ -34,6 +34,10 @@ exec_tests = [
     "def f(**kwargs): pass",
     # FunctionDef with all kind of args
     "def f(a, b=1, c=None, d=[], e={}, *args, **kwargs): pass",
+    # FunctionDef with nested args
+    "def f(a, (b, (c, d)), e=1): pass",
+    # FunctionDef with keyword-only args and annotations
+    "def f(a: int, *args: str, b, c: float = 1, **kwargs: dict) -> None: pass",
     # ClassDef
     "class C:pass",
     # ClassDef, new style class
@@ -266,15 +270,62 @@ class AST_Tests(unittest.TestCase):
 
     def test_arguments(self):
         x = ast.arguments()
-        self.assertEqual(x._fields, ('args', 'vararg', 'varargannotation',
-                                     'kwonlyargs', 'kwarg', 'kwargannotation',
-                                     'defaults', 'kw_defaults'))
+        # the fields of Python 2.7 first, then those of keyword-only
+        # parameters and annotations
+        self.assertEqual(x._fields, ('args', 'vararg', 'kwarg', 'defaults',
+                                     'kwonlyargs', 'kw_defaults',
+                                     'annotations', 'varargannotation',
+                                     'kwargannotation'))
 
         with self.assertRaises(AttributeError):
             x.vararg
 
-        x = ast.arguments(1, 2, 3, 4, 5, 6, 7, 8)
+        x = ast.arguments(1, 2, 3, 4)
         self.assertEqual(x.vararg, 2)
+
+    def test_arguments_of_python_27(self):
+        # AST built as for Python 2.7 compiles: parameters as Name and
+        # Tuple nodes, without the fields Tauthon adds
+        body = [ast.Return(ast.Tuple([ast.Name('a', ast.Load()),
+                                      ast.Name('b', ast.Load()),
+                                      ast.Name('c', ast.Load())],
+                                     ast.Load()))]
+        params = [ast.Name('a', ast.Param()),
+                  ast.Tuple([ast.Name('b', ast.Store()),
+                             ast.Name('c', ast.Store())], ast.Store())]
+        for args in (ast.arguments(params, None, None, []),
+                     ast.arguments(args=params, vararg=None, kwarg=None,
+                                   defaults=[])):
+            mod = ast.Module([ast.FunctionDef('f', args, body, [])])
+            ast.fix_missing_locations(mod)
+            ns = {}
+            exec compile(mod, '<test>', 'exec') in ns
+            self.assertEqual(ns['f'](1, (2, 3)), (1, 2, 3))
+        # and parsing gives the nodes of Python 2.7
+        args = ast.parse('def f(a, (b, c)): pass').body[0].args
+        self.assertEqual([type(arg) for arg in args.args],
+                         [ast.Name, ast.Tuple])
+        self.assertEqual(args.args[0].id, 'a')
+        self.assertIsInstance(args.args[0].ctx, ast.Param)
+        self.assertFalse(hasattr(ast, 'arg'))
+
+    def test_argannotations(self):
+        # annotations of positional parameters, nested ones included, and
+        # of keyword-only ones in the order of the source; those of *args
+        # and **kwargs as in Python 3.0 to 3.3
+        args = ast.parse('def f((a: 1, b), c: 2, *d: 3, e: 4, **f: 5): pass'
+                         ).body[0].args
+        self.assertEqual([(ann.arg, ann.annotation.n)
+                          for ann in args.annotations],
+                         [('a', 1), ('c', 2), ('e', 4)])
+        self.assertEqual(args.varargannotation.n, 3)
+        self.assertEqual(args.kwargannotation.n, 5)
+        ns = {}
+        exec compile(ast.parse('def f((a: 1, b), c: 2, *d: 3, e: 4, '
+                               '**f: 5) -> 6: pass'), '<test>', 'exec') in ns
+        self.assertEqual(ns['f'].__annotations__,
+                         {'a': 1, 'c': 2, 'd': 3, 'e': 4, 'f': 5,
+                          'return': 6})
 
     def test_field_attr_writable(self):
         x = ast.Num()
@@ -530,15 +581,17 @@ def main():
 #### EVERYTHING BELOW IS GENERATED #####
 exec_results = [
 ('Module', [('Expr', (1, 0), ('Name', (1, 0), 'None', ('Load',)))]),
-('Module', [('FunctionDef', (1, 0), 'f', ('arguments', [], None, None, [], None, None, [], []), [('Pass', (1, 9))], [], None)]),
-('Module', [('FunctionDef', (1, 0), 'f', ('arguments', [('SimpleArg', 'a', None)], None, None, [], None, None, [], []), [('Pass', (1, 10))], [], None)]),
-('Module', [('FunctionDef', (1, 0), 'f', ('arguments', [('SimpleArg', 'a', None)], None, None, [], None, None, [('Num', (1, 8), 0)], []), [('Pass', (1, 12))], [], None)]),
-('Module', [('FunctionDef', (1, 0), 'f', ('arguments', [], 'args', None, [], None, None, [], []), [('Pass', (1, 14))], [], None)]),
-('Module', [('FunctionDef', (1, 0), 'f', ('arguments', [], None, None, [], 'kwargs', None, [], []), [('Pass', (1, 17))], [], None)]),
-('Module', [('FunctionDef', (1, 0), 'f', ('arguments', [('SimpleArg', 'a', None), ('SimpleArg', 'b', None), ('SimpleArg', 'c', None), ('SimpleArg', 'd', None), ('SimpleArg', 'e', None)], 'args', None, [], 'kwargs', None, [('Num', (1, 11), 1), ('Name', (1, 16), 'None', ('Load',)), ('List', (1, 24), [], ('Load',)), ('Dict', (1, 30), [], [])], []), [('Pass', (1, 52))], [], None)]),
+('Module', [('FunctionDef', (1, 0), 'f', ('arguments', [], None, None, [], [], [], [], None, None), [('Pass', (1, 9))], [], None)]),
+('Module', [('FunctionDef', (1, 0), 'f', ('arguments', [('Name', (1, 6), 'a', ('Param',))], None, None, [], [], [], [], None, None), [('Pass', (1, 10))], [], None)]),
+('Module', [('FunctionDef', (1, 0), 'f', ('arguments', [('Name', (1, 6), 'a', ('Param',))], None, None, [('Num', (1, 8), 0)], [], [], [], None, None), [('Pass', (1, 12))], [], None)]),
+('Module', [('FunctionDef', (1, 0), 'f', ('arguments', [], 'args', None, [], [], [], [], None, None), [('Pass', (1, 14))], [], None)]),
+('Module', [('FunctionDef', (1, 0), 'f', ('arguments', [], None, 'kwargs', [], [], [], [], None, None), [('Pass', (1, 17))], [], None)]),
+('Module', [('FunctionDef', (1, 0), 'f', ('arguments', [('Name', (1, 6), 'a', ('Param',)), ('Name', (1, 9), 'b', ('Param',)), ('Name', (1, 14), 'c', ('Param',)), ('Name', (1, 22), 'd', ('Param',)), ('Name', (1, 28), 'e', ('Param',))], 'args', 'kwargs', [('Num', (1, 11), 1), ('Name', (1, 16), 'None', ('Load',)), ('List', (1, 24), [], ('Load',)), ('Dict', (1, 30), [], [])], [], [], [], None, None), [('Pass', (1, 52))], [], None)]),
+('Module', [('FunctionDef', (1, 0), 'f', ('arguments', [('Name', (1, 6), 'a', ('Param',)), ('Tuple', (1, 10), [('Name', (1, 10), 'b', ('Store',)), ('Tuple', (1, 14), [('Name', (1, 14), 'c', ('Store',)), ('Name', (1, 17), 'd', ('Store',))], ('Store',))], ('Store',)), ('Name', (1, 22), 'e', ('Param',))], None, None, [('Num', (1, 24), 1)], [], [], [], None, None), [('Pass', (1, 28))], [], None)]),
+('Module', [('FunctionDef', (1, 0), 'f', ('arguments', [('Name', (1, 6), 'a', ('Param',))], 'args', 'kwargs', [], [('Name', (1, 26), 'b', ('Param',)), ('Name', (1, 29), 'c', ('Param',))], [None, ('Num', (1, 40), 1)], [('argannotation', 'a', ('Name', (1, 9), 'int', ('Load',))), ('argannotation', 'c', ('Name', (1, 32), 'float', ('Load',)))], ('Name', (1, 21), 'str', ('Load',)), ('Name', (1, 53), 'dict', ('Load',))), [('Pass', (1, 68))], [], ('Name', (1, 62), 'None', ('Load',)))]),
 ('Module', [('ClassDef', (1, 0), 'C', [], [], None, None, [('Pass', (1, 8))], [])]),
 ('Module', [('ClassDef', (1, 0), 'C', [('Name', (1, 8), 'object', ('Load',))], [], None, None, [('Pass', (1, 17))], [])]),
-('Module', [('FunctionDef', (1, 0), 'f', ('arguments', [], None, None, [], None, None, [], []), [('Return', (1, 8), ('Num', (1, 15), 1))], [], None)]),
+('Module', [('FunctionDef', (1, 0), 'f', ('arguments', [], None, None, [], [], [], [], None, None), [('Return', (1, 8), ('Num', (1, 15), 1))], [], None)]),
 ('Module', [('Delete', (1, 0), [('Name', (1, 4), 'v', ('Del',))])]),
 ('Module', [('Assign', (1, 0), [('Name', (1, 0), 'v', ('Store',))], ('Num', (1, 4), 1))]),
 ('Module', [('AugAssign', (1, 0), ('Name', (1, 0), 'v', ('Store',)), ('Add',), ('Num', (1, 5), 1))]),
@@ -567,12 +620,12 @@ exec_results = [
 ('Module', [('Expr', (1, 0), ('DictComp', (1, 1), ('Name', (1, 1), 'a', ('Load',)), ('Name', (1, 5), 'b', ('Load',)), [('comprehension', ('Tuple', (1, 11), [('Name', (1, 11), 'v', ('Store',)), ('Name', (1, 13), 'w', ('Store',))], ('Store',)), ('Name', (1, 18), 'x', ('Load',)), [])]))]),
 ('Module', [('Expr', (1, 0), ('SetComp', (1, 1), ('Name', (1, 1), 'r', ('Load',)), [('comprehension', ('Name', (1, 7), 'l', ('Store',)), ('Name', (1, 12), 'x', ('Load',)), [('Name', (1, 17), 'g', ('Load',))])]))]),
 ('Module', [('Expr', (1, 0), ('SetComp', (1, 1), ('Name', (1, 1), 'r', ('Load',)), [('comprehension', ('Tuple', (1, 7), [('Name', (1, 7), 'l', ('Store',)), ('Name', (1, 9), 'm', ('Store',))], ('Store',)), ('Name', (1, 14), 'x', ('Load',)), [])]))]),
-('Module', [('FunctionDef', (1, 0), 'f', ('arguments', [], None, None, [], None, None, [], []), [('Pass', (4, 9))], [('Name', (1, 1), 'deco1', ('Load',)), ('Call', (2, 1), ('Name', (2, 1), 'deco2', ('Load',)), [], [], None, None), ('Call', (3, 1), ('Name', (3, 1), 'deco3', ('Load',)), [('Num', (3, 7), 1)], [], None, None)], None)]),
+('Module', [('FunctionDef', (1, 0), 'f', ('arguments', [], None, None, [], [], [], [], None, None), [('Pass', (4, 9))], [('Name', (1, 1), 'deco1', ('Load',)), ('Call', (2, 1), ('Name', (2, 1), 'deco2', ('Load',)), [], [], None, None), ('Call', (3, 1), ('Name', (3, 1), 'deco3', ('Load',)), [('Num', (3, 7), 1)], [], None, None)], None)]),
 ('Module', [('ClassDef', (1, 0), 'C', [], [], None, None, [('Pass', (4, 9))], [('Name', (1, 1), 'deco1', ('Load',)), ('Call', (2, 1), ('Name', (2, 1), 'deco2', ('Load',)), [], [], None, None), ('Call', (3, 1), ('Name', (3, 1), 'deco3', ('Load',)), [('Num', (3, 7), 1)], [], None, None)])]),
-('Module', [('FunctionDef', (1, 0), 'f', ('arguments', [], None, None, [], None, None, [], []), [('Pass', (2, 9))], [('Call', (1, 1), ('Name', (1, 1), 'deco', ('Load',)), [('GeneratorExp', (1, 6), ('Name', (1, 6), 'a', ('Load',)), [('comprehension', ('Name', (1, 12), 'a', ('Store',)), ('Name', (1, 17), 'b', ('Load',)), [])])], [], None, None)], None)]),
-('Module', [('AsyncFunctionDef', (1, 6), 'f', ('arguments', [], None, None, [], None, None, [], []), [('Expr', (2, 1), ('Await', (2, 1), ('Call', (2, 7), ('Name', (2, 7), 'something', ('Load',)), [], [], None, None)))], [], None)]),
-('Module', [('AsyncFunctionDef', (1, 6), 'f', ('arguments', [], None, None, [], None, None, [], []), [('AsyncFor', (2, 7), ('Name', (2, 11), 'e', ('Store',)), ('Name', (2, 16), 'i', ('Load',)), [('Expr', (2, 19), ('Num', (2, 19), 1))], [('Expr', (3, 7), ('Num', (3, 7), 2))])], [], None)]),
-('Module', [('AsyncFunctionDef', (1, 6), 'f', ('arguments', [], None, None, [], None, None, [], []), [('AsyncWith', (2, 7), [('withitem', ('Name', (2, 12), 'a', ('Load',)), ('Name', (2, 17), 'b', ('Store',)))], [('Expr', (2, 20), ('Num', (2, 20), 1))])], [], None)]),
+('Module', [('FunctionDef', (1, 0), 'f', ('arguments', [], None, None, [], [], [], [], None, None), [('Pass', (2, 9))], [('Call', (1, 1), ('Name', (1, 1), 'deco', ('Load',)), [('GeneratorExp', (1, 6), ('Name', (1, 6), 'a', ('Load',)), [('comprehension', ('Name', (1, 12), 'a', ('Store',)), ('Name', (1, 17), 'b', ('Load',)), [])])], [], None, None)], None)]),
+('Module', [('AsyncFunctionDef', (1, 6), 'f', ('arguments', [], None, None, [], [], [], [], None, None), [('Expr', (2, 1), ('Await', (2, 1), ('Call', (2, 7), ('Name', (2, 7), 'something', ('Load',)), [], [], None, None)))], [], None)]),
+('Module', [('AsyncFunctionDef', (1, 6), 'f', ('arguments', [], None, None, [], [], [], [], None, None), [('AsyncFor', (2, 7), ('Name', (2, 11), 'e', ('Store',)), ('Name', (2, 16), 'i', ('Load',)), [('Expr', (2, 19), ('Num', (2, 19), 1))], [('Expr', (3, 7), ('Num', (3, 7), 2))])], [], None)]),
+('Module', [('AsyncFunctionDef', (1, 6), 'f', ('arguments', [], None, None, [], [], [], [], None, None), [('AsyncWith', (2, 7), [('withitem', ('Name', (2, 12), 'a', ('Load',)), ('Name', (2, 17), 'b', ('Store',)))], [('Expr', (2, 20), ('Num', (2, 20), 1))])], [], None)]),
 ]
 single_results = [
 ('Interactive', [('Expr', (1, 0), ('BinOp', (1, 0), ('Num', (1, 0), 1), ('Add',), ('Num', (1, 2), 2)))]),
@@ -582,7 +635,7 @@ eval_results = [
 ('Expression', ('BoolOp', (1, 0), ('And',), [('Name', (1, 0), 'a', ('Load',)), ('Name', (1, 6), 'b', ('Load',))])),
 ('Expression', ('BinOp', (1, 0), ('Name', (1, 0), 'a', ('Load',)), ('Add',), ('Name', (1, 4), 'b', ('Load',)))),
 ('Expression', ('UnaryOp', (1, 0), ('Not',), ('Name', (1, 4), 'v', ('Load',)))),
-('Expression', ('Lambda', (1, 0), ('arguments', [], None, None, [], None, None, [], []), ('Name', (1, 7), 'None', ('Load',)))),
+('Expression', ('Lambda', (1, 0), ('arguments', [], None, None, [], [], [], [], None, None), ('Name', (1, 7), 'None', ('Load',)))),
 ('Expression', ('Dict', (1, 0), [('Num', (1, 2), 1)], [('Num', (1, 4), 2)])),
 ('Expression', ('Dict', (1, 0), [], [])),
 ('Expression', ('Set', (1, 0), [('Name', (1, 1), 'None', ('Load',))])),

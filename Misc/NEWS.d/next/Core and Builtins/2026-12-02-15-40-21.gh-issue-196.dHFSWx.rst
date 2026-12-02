@@ -1,0 +1,8 @@
+The ast module represents parameters as in Python 2.7 again: Name and Tuple
+nodes in arguments.args, with the keyword-only parameters and the annotations
+in fields after those of Python 2.7. ast.arg, SimpleArg and NestedArgs are
+gone.
+
+Problem observed with pyflakes 2.1.1, astroid 1.6.6 (pylint 1.9.5),
+RestrictedPython 4, Mako 1.1.6, Chameleon 3.6.2, astor 0.8.1, astunparse
+1.6.3, gast 0.3.3 and Werkzeug 1.0.1 (Flask).

@@ -118,12 +118,18 @@ module Python version "$Revision$"
 	excepthandler = ExceptHandler(expr? type, expr? name, stmt* body)
 	                attributes (int lineno, int col_offset)
 
-        arguments = (arg* args, identifier? vararg, expr? varargannotation,
-                      arg* kwonlyargs, identifier? kwarg,
-                      expr? kwargannotation, expr* defaults,
-                      expr* kw_defaults)
-        arg = SimpleArg(identifier arg, expr? annotation)
-             | NestedArgs(arg* args)
+        -- as in Python 2.7: a parameter is a Name (Param), a nested one a
+        -- Tuple (Store); keyword-only parameters (PEP 3102), their
+        -- defaults and the annotations (PEP 3107) follow, those of *args
+        -- and **kwargs as in Python 3.0 to 3.3
+        arguments = (expr* args, identifier? vararg, identifier? kwarg,
+                     expr* defaults, expr* kwonlyargs, expr* kw_defaults,
+                     argannotation* annotations, expr? varargannotation,
+                     expr? kwargannotation)
+
+        -- an annotated parameter, nested and keyword-only ones included,
+        -- in the order of the source
+        argannotation = (identifier arg, expr annotation)
 
         -- keyword arguments supplied to call
         keyword = (identifier arg, expr value)
