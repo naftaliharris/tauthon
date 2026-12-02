@@ -388,6 +388,106 @@ code_dealloc(PyCodeObject *co)
     PyObject_DEL(co);
 }
 
+PyDoc_STRVAR(code_replace_doc,
+"replace(co_argcount=..., co_name=..., ...) -> code object\n\
+\n\
+Return a new code object with new specified fields.");
+
+static PyObject *
+code_replace(PyCodeObject *self, PyObject *args, PyObject *kwds)
+{
+    static char *kwlist[] = {"co_argcount", "co_kwonlyargcount",
+                             "co_nlocals", "co_stacksize", "co_flags",
+                             "co_firstlineno", "co_code", "co_consts",
+                             "co_names", "co_varnames", "co_freevars",
+                             "co_cellvars", "co_filename", "co_name",
+                             "co_lnotab", NULL};
+    int co_argcount = self->co_argcount;
+    int co_kwonlyargcount = self->co_kwonlyargcount;
+    int co_nlocals = self->co_nlocals;
+    int co_stacksize = self->co_stacksize;
+    int co_flags = self->co_flags;
+    int co_firstlineno = self->co_firstlineno;
+    PyObject *co_code = self->co_code;
+    PyObject *co_consts = self->co_consts;
+    PyObject *co_names = self->co_names;
+    PyObject *co_varnames = self->co_varnames;
+    PyObject *co_freevars = self->co_freevars;
+    PyObject *co_cellvars = self->co_cellvars;
+    PyObject *co_filename = self->co_filename;
+    PyObject *co_name = self->co_name;
+    PyObject *co_lnotab = self->co_lnotab;
+    PyObject *names = NULL, *varnames = NULL;
+    PyObject *freevars = NULL, *cellvars = NULL;
+    PyObject *co = NULL;
+
+    if (PyTuple_GET_SIZE(args) != 0) {
+        PyErr_SetString(PyExc_TypeError,
+                        "replace() takes no positional arguments");
+        return NULL;
+    }
+    if (!PyArg_ParseTupleAndKeywords(args, kwds,
+                                     "|iiiiiiSO!O!O!O!O!SSS:replace", kwlist,
+                                     &co_argcount, &co_kwonlyargcount,
+                                     &co_nlocals, &co_stacksize, &co_flags,
+                                     &co_firstlineno, &co_code,
+                                     &PyTuple_Type, &co_consts,
+                                     &PyTuple_Type, &co_names,
+                                     &PyTuple_Type, &co_varnames,
+                                     &PyTuple_Type, &co_freevars,
+                                     &PyTuple_Type, &co_cellvars,
+                                     &co_filename, &co_name, &co_lnotab))
+        return NULL;
+
+#define CHECK_INT_ARG(ARG) \
+        if (ARG < 0) { \
+            PyErr_SetString(PyExc_ValueError, \
+                            #ARG " must be a positive integer"); \
+            return NULL; \
+        }
+
+    CHECK_INT_ARG(co_argcount);
+    CHECK_INT_ARG(co_kwonlyargcount);
+    CHECK_INT_ARG(co_nlocals);
+    CHECK_INT_ARG(co_stacksize);
+    CHECK_INT_ARG(co_flags);
+    CHECK_INT_ARG(co_firstlineno);
+
+#undef CHECK_INT_ARG
+
+    /* The names as checked by the constructor */
+    names = validate_and_copy_tuple(co_names);
+    if (names == NULL)
+        goto cleanup;
+    varnames = validate_and_copy_tuple(co_varnames);
+    if (varnames == NULL)
+        goto cleanup;
+    freevars = validate_and_copy_tuple(co_freevars);
+    if (freevars == NULL)
+        goto cleanup;
+    cellvars = validate_and_copy_tuple(co_cellvars);
+    if (cellvars == NULL)
+        goto cleanup;
+
+    co = (PyObject *)PyCode_New28(co_argcount, co_kwonlyargcount,
+                                  co_nlocals, co_stacksize, co_flags,
+                                  co_code, co_consts, names, varnames,
+                                  freevars, cellvars, co_filename,
+                                  co_name, co_firstlineno, co_lnotab);
+  cleanup:
+    Py_XDECREF(names);
+    Py_XDECREF(varnames);
+    Py_XDECREF(freevars);
+    Py_XDECREF(cellvars);
+    return co;
+}
+
+static PyMethodDef code_methods[] = {
+    {"replace", (PyCFunction)code_replace, METH_VARARGS | METH_KEYWORDS,
+     code_replace_doc},
+    {NULL, NULL}                /* sentinel */
+};
+
 static PyObject *
 code_repr(PyCodeObject *co)
 {
@@ -709,7 +809,7 @@ PyTypeObject PyCode_Type = {
     offsetof(PyCodeObject, co_weakreflist), /* tp_weaklistoffset */
     0,                                  /* tp_iter */
     0,                                  /* tp_iternext */
-    0,                                  /* tp_methods */
+    code_methods,                       /* tp_methods */
     code_memberlist,                    /* tp_members */
     0,                                  /* tp_getset */
     0,                                  /* tp_base */

@@ -1,0 +1,4 @@
+Added new ``replace()`` method to the code type (:class:`types.CodeType`),
+as in Python 3.8, so that Automat 22.10.0 (Twisted 20.3.0) copies code
+objects with their keyword-only arguments. modulefinder keeps the
+keyword-only arguments of the code objects whose paths it replaces.

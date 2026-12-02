@@ -291,6 +291,20 @@ b.py
 """ % range(2**16)]  # 2**16 constants
         self._do_test(extended_opargs_test)
 
+    def test_replace_paths_in_code(self):
+        # the code objects keep their keyword-only arguments
+        old_dir = os.path.normpath(TEST_DIR)
+        co = compile("def f(a, *, b):\n    return a, b\n",
+                     os.path.join(old_dir, "a.py"), "exec")
+        mf = modulefinder.ModuleFinder(replace_paths=[(old_dir, "new")])
+        new_co = mf.replace_paths_in_code(co)
+        f_co = [c for c in new_co.co_consts if isinstance(c, type(co))][0]
+        new_filename = "new" + os.sep + "a.py"
+        self.assertEqual(new_co.co_filename, new_filename)
+        self.assertEqual(f_co.co_filename, new_filename)
+        self.assertEqual(f_co.co_kwonlyargcount, 1)
+        self.assertEqual(f_co.co_argcount, 1)
+
 def test_main():
     distutils.log.set_threshold(distutils.log.WARN)
     test_support.run_unittest(ModuleFinderTest)
