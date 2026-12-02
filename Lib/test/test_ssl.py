@@ -3292,7 +3292,12 @@ else:
                 stats = server_params_test(client_context, server_context,
                                            chatty=False,
                                            sni_name='supermessage')
-            self.assertEqual(cm.exception.reason, 'SSLV3_ALERT_HANDSHAKE_FAILURE')
+
+            # Allow for flexible libssl error messages.
+            regex = ("(TLS_ALERT_HANDSHAKE_FAILURE"
+                     "|SSLV3_ALERT_HANDSHAKE_FAILURE"
+                     "|NO_PRIVATE_VALUE)")
+            self.assertRegexpMatches(cm.exception.reason, regex)
             self.assertIn("ZeroDivisionError", stderr.getvalue())
 
         @needs_sni
