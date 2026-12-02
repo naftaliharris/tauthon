@@ -1,0 +1,8 @@
+Update the wheels bundled with :mod:`ensurepip` to pip 20.3.4 and
+setuptools 44.1.1, the last releases for Python 2, with backported fixes
+for CVE-2021-3572, CVE-2022-40897, CVE-2022-40898, CVE-2023-5752,
+CVE-2024-6345, CVE-2025-8869, CVE-2025-47273, CVE-2026-1703,
+CVE-2026-3219, CVE-2026-8643 and CVE-2026-13346, urllib3 1.26.20 with
+backported fixes up to CVE-2026-97689, fixes for requests and idna, and a
+current CA bundle.  The wheels are built by ``Tools/ensurepip/build_wheels.py``
+from the patches in ``Tools/ensurepip/patches``.
