@@ -2150,7 +2150,7 @@ class NoneInfoExtractTests(ReadTest):
         tar.extractall(cls.control_dir, filter=cls.extraction_filter)
         tar.close()
         cls.control_paths = set(
-            p.startswith(os.path.join(cls.control_dir, "/"))
+            os.path.relpath(p, cls.control_dir)
             for p in files_glob(cls.control_dir))
 
     @classmethod
@@ -2159,8 +2159,12 @@ class NoneInfoExtractTests(ReadTest):
 
     def check_files_present(self, directory):
         got_paths = set(
-            p.startswith(os.path.join(directory, "/"))
+            os.path.relpath(p, directory)
             for p in files_glob(directory))
+        if self.extraction_filter == 'data':
+            # The 'data' filter is expected to reject special files
+            for path in 'ustar/fifotype', 'ustar/blktype', 'ustar/chrtype':
+                got_paths.discard(path)
         self.assertEqual(self.control_paths, got_paths)
 
     @contextmanager
