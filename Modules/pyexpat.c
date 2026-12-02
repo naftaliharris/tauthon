@@ -1281,6 +1281,28 @@ PyUnknownEncodingHandler(void *encodingHandlerData,
 
 #endif
 
+/* The salt of Expat's hash tables against hash flooding (CVE-2012-0876):
+   the hash secret, as in Python 3.  Hash randomization is off by default in
+   Tauthon, as in Python 2.7, and the secret is then all zero; Expat would
+   take that as the salt, or fall back to the poor entropy it is built with
+   (XML_POOR_ENTROPY, bpo-30947).  Take random bytes then.  Returns 0 when
+   there are none, to leave the salt to Expat. */
+static int
+expat_hash_salt(unsigned char entropy[16])
+{
+    static const unsigned char zero[16];
+
+    memset(entropy, 0, 16);
+    memcpy(entropy, &_Py_HashSecret.prefix, sizeof(_Py_HashSecret.prefix));
+    memcpy(entropy + sizeof(_Py_HashSecret.prefix),
+           &_Py_HashSecret.suffix, sizeof(_Py_HashSecret.suffix));
+    if (memcmp(entropy, zero, 16) == 0 && _PyOS_URandom(entropy, 16) < 0) {
+        PyErr_Clear();
+        return 0;
+    }
+    return 1;
+}
+
 static PyObject *
 newxmlparseobject(char *encoding, char *namespace_separator, PyObject *intern)
 {
@@ -1324,19 +1346,21 @@ newxmlparseobject(char *encoding, char *namespace_separator, PyObject *intern)
         Py_DECREF(self);
         return NULL;
     }
-#if XML_COMBINED_VERSION >= 20800
-    /* This feature was added upstream in libexpat 2.8.0. */
+#if XML_COMBINED_VERSION >= 20100
     {
-        unsigned char entropy[16] = {0};
-        memcpy(entropy, &_Py_HashSecret.prefix, sizeof(_Py_HashSecret.prefix));
-        memcpy(entropy + sizeof(_Py_HashSecret.prefix),
-               &_Py_HashSecret.suffix, sizeof(_Py_HashSecret.suffix));
-        XML_SetHashSalt16Bytes(self->itself, entropy);
+        unsigned char entropy[16];
+        if (expat_hash_salt(entropy)) {
+#if XML_COMBINED_VERSION >= 20800
+            /* This feature was added upstream in libexpat 2.8.0. */
+            XML_SetHashSalt16Bytes(self->itself, entropy);
+#else
+            /* This feature was added upstream in libexpat 2.1.0. */
+            unsigned long salt;
+            memcpy(&salt, entropy, sizeof(salt));
+            XML_SetHashSalt(self->itself, salt);
+#endif
+        }
     }
-#elif XML_COMBINED_VERSION >= 20100
-    /* This feature was added upstream in libexpat 2.1.0. */
-    XML_SetHashSalt(self->itself,
-                    (unsigned long)_Py_HashSecret.prefix);
 #endif
 #ifdef Py_TPFLAGS_HAVE_GC
     PyObject_GC_Track(self);

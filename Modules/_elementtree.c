@@ -2530,6 +2530,28 @@ ignore_attribute_error(PyObject *value)
     return 0;
 }
 
+/* The salt of Expat's hash tables against hash flooding (CVE-2012-0876):
+   the hash secret, as in Python 3.  Hash randomization is off by default in
+   Tauthon, as in Python 2.7, and the secret is then all zero; Expat would
+   take that as the salt, or fall back to the poor entropy it is built with
+   (XML_POOR_ENTROPY, bpo-30947).  Take random bytes then.  Returns 0 when
+   there are none, to leave the salt to Expat. */
+static int
+expat_hash_salt(unsigned char entropy[16])
+{
+    static const unsigned char zero[16];
+
+    memset(entropy, 0, 16);
+    memcpy(entropy, &_Py_HashSecret.prefix, sizeof(_Py_HashSecret.prefix));
+    memcpy(entropy + sizeof(_Py_HashSecret.prefix),
+           &_Py_HashSecret.suffix, sizeof(_Py_HashSecret.suffix));
+    if (memcmp(entropy, zero, 16) == 0 && _PyOS_URandom(entropy, 16) < 0) {
+        PyErr_Clear();
+        return 0;
+    }
+    return 1;
+}
+
 static PyObject*
 xmlparser(PyObject* self_, PyObject* args, PyObject* kw)
 {
@@ -2592,17 +2614,20 @@ xmlparser(PyObject* self_, PyObject* args, PyObject* kw)
         PyErr_NoMemory();
         return NULL;
     }
-    /* Prefer 16-byte entropy, only expat >= 2.8.0. See gh-149018. */
-    if (EXPAT(SetHashSalt16Bytes) != NULL) {
-        unsigned char entropy[16] = {0};
-        memcpy(entropy, &_Py_HashSecret.prefix, sizeof(_Py_HashSecret.prefix));
-        memcpy(entropy + sizeof(_Py_HashSecret.prefix),
-               &_Py_HashSecret.suffix, sizeof(_Py_HashSecret.suffix));
-        EXPAT(SetHashSalt16Bytes)(self->parser, entropy);
-    }
-    else if (EXPAT(SetHashSalt) != NULL) {
-        EXPAT(SetHashSalt)(self->parser,
-                           (unsigned long)_Py_HashSecret.prefix);
+    {
+        unsigned char entropy[16];
+        if (expat_hash_salt(entropy)) {
+            /* Prefer 16-byte entropy, only expat >= 2.8.0. See gh-149018. */
+            if (EXPAT(SetHashSalt16Bytes) != NULL) {
+                EXPAT(SetHashSalt16Bytes)(self->parser, entropy);
+            }
+            /* expat < 2.1.0 has no XML_SetHashSalt() */
+            else if (EXPAT(SetHashSalt) != NULL) {
+                unsigned long salt;
+                memcpy(&salt, entropy, sizeof(salt));
+                EXPAT(SetHashSalt)(self->parser, salt);
+            }
+        }
     }
 
     ALLOC(sizeof(XMLParserObject), "create expatparser");

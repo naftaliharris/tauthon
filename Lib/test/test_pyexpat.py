@@ -1,6 +1,7 @@
 # XXX TypeErrors on calling handlers, or on bad return values from a
 # handler, are obscure and unhelpful.
 
+import re
 import StringIO, sys
 import unittest
 
@@ -688,6 +689,40 @@ class ForeignDTDTests(unittest.TestCase):
         self.assertEqual(handler_call_args, [("bar", "baz")])
 
 
+class HashSaltTest(unittest.TestCase):
+    # Expat reports the salt of its hash tables with EXPAT_ENTROPY_DEBUG:
+    # one it generates itself, and from 2.8.0 one set by Python
+
+    code = ("from xml.parsers import expat\n"
+            "p = expat.ParserCreate(); p.Parse('<a/>', True)\n"
+            "import xml.etree.cElementTree as ET; ET.XML('<a/>')\n")
+
+    def salts(self, **env):
+        from test.script_helper import assert_python_ok
+        env['EXPAT_ENTROPY_DEBUG'] = '1'
+        rc, out, err = assert_python_ok('-c', self.code, **env)
+        return re.findall(r'Entropy: (\S+) --> (.+)', err)
+
+    def check(self, **env):
+        first = self.salts(**env)
+        second = self.salts(**env)
+        for (label, salt), (_, other) in zip(first, second):
+            # set by Python, not left to Expat, which is built with
+            # XML_POOR_ENTROPY (bpo-30947)
+            self.assertTrue(label.startswith('explicit'), label)
+            # and neither zero nor the same in every process
+            self.assertTrue(any(int(h, 16) for h in
+                                re.findall(r'0x([0-9a-f]+)', salt)), salt)
+            self.assertNotEqual(salt, other)
+
+    def test_salt_without_hash_randomization(self):
+        # the hash secret is all zero then (CVE-2012-0876)
+        self.check(PYTHONHASHSEED='0')
+
+    def test_salt_with_hash_randomization(self):
+        self.check(PYTHONHASHSEED='random')
+
+
 def test_main():
     run_unittest(SetAttributeTest,
                  ParseTest,
@@ -700,7 +735,8 @@ def test_main():
                  ChardataBufferTest,
                  ElementDeclHandlerTest,
                  MalformedInputText,
-                 ForeignDTDTests)
+                 ForeignDTDTests,
+                 HashSaltTest)
 
 if __name__ == "__main__":
     test_main()
