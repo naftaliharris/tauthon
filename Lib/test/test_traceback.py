@@ -1,6 +1,7 @@
 """Test cases for traceback module"""
 
 from StringIO import StringIO
+import re
 import sys
 import unittest
 from imp import reload
@@ -254,6 +255,146 @@ class TracebackFormatTests(unittest.TestCase):
         ])
 
 
+cause_message = (
+    "\nThe above exception was the direct cause "
+    "of the following exception:\n\n")
+
+boundaries = re.compile('(%s)' % re.escape(cause_message))
+
+
+class BaseExceptionReportingTests:
+    # after those of CPython 3.4, for raise ... from ... (PEP 3134)
+
+    def get_exception(self, exception_or_callable):
+        try:
+            exception_or_callable()
+        except Exception:
+            return sys.exc_info()[1:]
+
+    def zero_div(self):
+        1/0 # In zero_div
+
+    def check_zero_div(self, msg):
+        lines = msg.splitlines()
+        self.assertTrue(lines[-3].startswith('  File'))
+        self.assertIn('1/0 # In zero_div', lines[-2])
+        self.assertTrue(lines[-1].startswith('ZeroDivisionError'), lines[-1])
+
+    def test_simple(self):
+        def f():
+            1/0 # Marker
+        lines = self.get_report(f).splitlines()
+        self.assertEqual(len(lines), 6)
+        self.assertTrue(lines[0].startswith('Traceback'))
+        self.assertIn('1/0 # Marker', lines[4])
+        self.assertTrue(lines[5].startswith('ZeroDivisionError'))
+
+    def test_cause(self):
+        def inner_raise():
+            try:
+                self.zero_div()
+            except ZeroDivisionError as e:
+                raise KeyError from e
+        def outer_raise():
+            inner_raise() # Marker
+        blocks = boundaries.split(self.get_report(outer_raise))
+        self.assertEqual(len(blocks), 3)
+        self.assertEqual(blocks[1], cause_message)
+        self.check_zero_div(blocks[0])
+        self.assertIn('inner_raise() # Marker', blocks[2])
+
+    def test_context_suppression(self):
+        def f():
+            try:
+                raise Exception
+            except:
+                raise ZeroDivisionError from None
+        lines = self.get_report(f).splitlines()
+        self.assertEqual(len(lines), 6)
+        self.assertTrue(lines[0].startswith('Traceback'))
+        self.assertIn('ZeroDivisionError from None', lines[4])
+        self.assertTrue(lines[5].startswith('ZeroDivisionError'))
+
+    def test_cause_recursive(self):
+        def inner_raise():
+            try:
+                try:
+                    self.zero_div()
+                except ZeroDivisionError as e:
+                    z = e
+                    raise KeyError from e
+            except KeyError as e:
+                raise z from e
+        def outer_raise():
+            inner_raise() # Marker
+        blocks = boundaries.split(self.get_report(outer_raise))
+        self.assertEqual(len(blocks), 3)
+        self.assertEqual(blocks[1], cause_message)
+        # The first block is the KeyError raised from the ZeroDivisionError
+        self.assertIn('raise KeyError from e', blocks[0])
+        self.assertNotIn('1/0', blocks[0])
+        # The second block (apart from the boundary) is the ZeroDivisionError
+        # re-raised from the KeyError; as in Python 2.7, raising it again
+        # starts a new traceback, where Python 3 continues the old one
+        self.assertIn('inner_raise() # Marker', blocks[2])
+        self.assertIn('raise z from e', blocks[2])
+        self.assertTrue(blocks[2].splitlines()[-1].startswith(
+            'ZeroDivisionError'))
+
+    def test_assigned_cause(self):
+        # as in Python 2.7, a __cause__ that code assigns, as Django does,
+        # does not change the report
+        def f():
+            try:
+                self.zero_div()
+            except ZeroDivisionError as e:
+                exc = KeyError()
+                exc.__cause__ = e
+                raise exc
+        report = self.get_report(f)
+        self.assertNotIn(cause_message, report)
+        self.assertNotIn('1/0', report)
+
+
+class PyExcReportingTests(BaseExceptionReportingTests, unittest.TestCase):
+    #
+    # This checks reporting through the 'traceback' module, with both
+    # format_exception() and print_exception().
+    #
+
+    def get_report(self, e):
+        e, tb = self.get_exception(e)
+        s = ''.join(
+            traceback.format_exception(type(e), e, tb))
+        with captured_output("stderr") as sio:
+            traceback.print_exception(type(e), e, tb)
+        self.assertEqual(sio.getvalue(), s)
+        return s
+
+    def test_no_chain(self):
+        def f():
+            try:
+                self.zero_div()
+            except ZeroDivisionError as e:
+                raise KeyError from e
+        e, tb = self.get_exception(f)
+        s = ''.join(traceback.format_exception(type(e), e, tb, chain=False))
+        self.assertNotIn(cause_message, s)
+        self.assertNotIn('1/0', s)
+
+
+class CExcReportingTests(BaseExceptionReportingTests, unittest.TestCase):
+    #
+    # This checks built-in reporting by the interpreter.
+    #
+
+    def get_report(self, e):
+        e, tb = self.get_exception(e)
+        with captured_output("stderr") as s:
+            sys.__excepthook__(type(e), e, tb)
+        return s.getvalue()
+
+
 class MiscTracebackCases(unittest.TestCase):
     #
     # Check non-printing functions in traceback module
@@ -272,7 +413,8 @@ class MiscTracebackCases(unittest.TestCase):
 
 
 def test_main():
-    run_unittest(TracebackCases, TracebackFormatTests, MiscTracebackCases)
+    run_unittest(TracebackCases, TracebackFormatTests, PyExcReportingTests,
+                 CExcReportingTests, MiscTracebackCases)
 
 
 if __name__ == "__main__":

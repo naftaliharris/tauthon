@@ -1888,7 +1888,12 @@ validate_raise_stmt(node *tree)
         res = validate_name(CHILD(tree, 0), "raise");
         if (res && (nch >= 2))
             res = validate_test(CHILD(tree, 1));
-        if (res && nch > 2) {
+        if (res && nch == 4 && TYPE(CHILD(tree, 2)) == NAME) {
+            /* raise_stmt: 'raise' test 'from' test (PEP 3134) */
+            res = (validate_name(CHILD(tree, 2), "from")
+                   && validate_test(CHILD(tree, 3)));
+        }
+        else if (res && nch > 2) {
             res = (validate_comma(CHILD(tree, 2))
                    && validate_test(CHILD(tree, 3)));
             if (res && (nch > 4))
@@ -1898,9 +1903,6 @@ validate_raise_stmt(node *tree)
     }
     else
         (void) validate_numnodes(tree, 2, "raise");
-    if (res && (nch == 4))
-        res = (validate_comma(CHILD(tree, 2))
-               && validate_test(CHILD(tree, 3)));
 
     return (res);
 }

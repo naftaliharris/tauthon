@@ -126,6 +126,9 @@ exec_tests = [
     # Starred
     "a, *b, (c, *d) = e",
     "for [*a, b] in c: pass",
+    # Raise with a cause (PEP 3134)
+    "raise a from b",
+    "raise a from None",
 ]
 
 # These are compiled through "single"
@@ -659,7 +662,7 @@ exec_results = [
 ('Module', [('For', (1, 0), ('Name', (1, 4), 'v', ('Store',)), ('Name', (1, 9), 'v', ('Load',)), [('Pass', (1, 11))], [])]),
 ('Module', [('While', (1, 0), ('Name', (1, 6), 'v', ('Load',)), [('Pass', (1, 8))], [])]),
 ('Module', [('If', (1, 0), ('Name', (1, 3), 'v', ('Load',)), [('Pass', (1, 5))], [])]),
-('Module', [('Raise', (1, 0), ('Name', (1, 6), 'Exception', ('Load',)), ('Str', (1, 17), 'string'), None)]),
+('Module', [('Raise', (1, 0), ('Name', (1, 6), 'Exception', ('Load',)), ('Str', (1, 17), 'string'), None, None)]),
 ('Module', [('TryExcept', (1, 0), [('Pass', (2, 2))], [('ExceptHandler', (3, 0), ('Name', (3, 7), 'Exception', ('Load',)), None, [('Pass', (4, 2))])], [])]),
 ('Module', [('TryFinally', (1, 0), [('Pass', (2, 2))], [('Pass', (4, 2))])]),
 ('Module', [('Assert', (1, 0), ('Name', (1, 7), 'v', ('Load',)), None)]),
@@ -690,6 +693,8 @@ exec_results = [
 ('Module', [('With', (1, 5), ('Name', (1, 5), 'a', ('Load',)), ('Name', (1, 10), 'b', ('Store',)), [('With', (1, 13), ('Name', (1, 13), 'c', ('Load',)), ('Tuple', (1, 19), [('Name', (1, 19), 'd', ('Store',)), ('Name', (1, 22), 'e', ('Store',))], ('Store',)), [('Pass', (1, 26))])])]),
 ('Module', [('Assign', (1, 0), [('Tuple', (1, 0), [('Name', (1, 0), 'a', ('Store',)), ('Starred', (1, 3), ('Name', (1, 4), 'b', ('Store',)), ('Store',)), ('Tuple', (1, 8), [('Name', (1, 8), 'c', ('Store',)), ('Starred', (1, 11), ('Name', (1, 12), 'd', ('Store',)), ('Store',))], ('Store',))], ('Store',))], ('Name', (1, 17), 'e', ('Load',)))]),
 ('Module', [('For', (1, 0), ('List', (1, 4), [('Starred', (1, 5), ('Name', (1, 6), 'a', ('Store',)), ('Store',)), ('Name', (1, 9), 'b', ('Store',))], ('Store',)), ('Name', (1, 15), 'c', ('Load',)), [('Pass', (1, 18))], [])]),
+('Module', [('Raise', (1, 0), ('Name', (1, 6), 'a', ('Load',)), None, None, ('Name', (1, 13), 'b', ('Load',)))]),
+('Module', [('Raise', (1, 0), ('Name', (1, 6), 'a', ('Load',)), None, None, ('Name', (1, 13), 'None', ('Load',)))]),
 ]
 single_results = [
 ('Interactive', [('Expr', (1, 0), ('BinOp', (1, 0), ('Num', (1, 0), 1), ('Add',), ('Num', (1, 2), 2)))]),

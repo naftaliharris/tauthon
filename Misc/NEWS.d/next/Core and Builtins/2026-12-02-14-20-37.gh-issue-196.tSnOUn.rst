@@ -1,0 +1,5 @@
+Added ``raise ... from ...`` of :pep:`3134` (explicit chaining) and
+``raise ... from None`` of :pep:`415`. The interpreter and the traceback
+module print the cause of such exceptions. As in Python 2.7, exceptions
+raised otherwise do not get ``__cause__``, ``__suppress_context__`` or
+``__traceback__``.

@@ -29,7 +29,7 @@ The module defines the following functions:
    open file or file-like object to receive the output.
 
 
-.. function:: print_exception(etype, value, tb[, limit[, file]])
+.. function:: print_exception(etype, value, tb[, limit[, file[, chain]]])
 
    Print exception information and up to *limit* stack trace entries from the
    traceback *tb* to *file*. This differs from :func:`print_tb` in the following
@@ -39,27 +39,37 @@ The module defines the following functions:
    appropriate format, it prints the line where the syntax error occurred with a
    caret indicating the approximate position of the error.
 
+   If *chain* is true (the default), the cause of an exception raised with
+   ``raise ... from ...`` (:pep:`3134`) is printed as well, before the
+   exception, as the interpreter itself does when printing an unhandled
+   exception.  As in Python 2.7, a ``__cause__`` attribute that code merely
+   assigns is not printed: the chain is printed when the exception also has a
+   true ``__suppress_context__``, which ``raise ... from ...`` sets.
 
-.. function:: print_exc([limit[, file]])
+   .. versionchanged:: 2.8
+      Added the *chain* argument.
+
+
+.. function:: print_exc([limit[, file[, chain]]])
 
    This is a shorthand for ``print_exception(sys.exc_type, sys.exc_value,
-   sys.exc_traceback, limit, file)``.  (In fact, it uses :func:`sys.exc_info` to
+   sys.exc_traceback, limit, file, chain)``.  (In fact, it uses :func:`sys.exc_info` to
    retrieve the same information in a thread-safe way instead of using the
    deprecated variables.)
 
 
-.. function:: format_exc([limit])
+.. function:: format_exc([limit[, chain]])
 
-   This is like ``print_exc(limit)`` but returns a string instead of printing to
-   a file.
+   This is like ``print_exc(limit, chain=chain)`` but returns a string instead
+   of printing to a file.
 
    .. versionadded:: 2.4
 
 
-.. function:: print_last([limit[, file]])
+.. function:: print_last([limit[, file[, chain]]])
 
    This is a shorthand for ``print_exception(sys.last_type, sys.last_value,
-   sys.last_traceback, limit, file)``.  In general it will work only after
+   sys.last_traceback, limit, file, chain)``.  In general it will work only after
    an exception has reached an interactive prompt (see :data:`sys.last_type`).
 
 
@@ -111,7 +121,7 @@ The module defines the following functions:
    list.
 
 
-.. function:: format_exception(etype, value, tb[, limit])
+.. function:: format_exception(etype, value, tb[, limit[, chain]])
 
    Format a stack trace and the exception information.  The arguments  have the
    same meaning as the corresponding arguments to :func:`print_exception`.  The

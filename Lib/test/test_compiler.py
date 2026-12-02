@@ -190,6 +190,11 @@ class CompilerTest(unittest.TestCase):
                              'eval')
         self.assertEqual(eval(c), {(1, 2): 2, (1, 1): 1})
 
+    def testRaiseFrom(self):
+        # the compiler package does not support PEP 3134
+        self.assertRaises(SyntaxError, compiler.compile, 'raise a from b',
+                          '<string>', 'exec')
+
     def testStarredAssignment(self):
         # the compiler package does not support PEP 3132
         self.assertRaises(SyntaxError, compiler.compile, 'a, *b = c',

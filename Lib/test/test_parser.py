@@ -171,6 +171,10 @@ class RoundtripLegalSyntaxTestCase(unittest.TestCase):
         self.check_suite("a = b")
         self.check_suite("a = b = c = d = e")
 
+    def test_raise_from(self):
+        self.check_suite("raise a from b")
+        self.check_suite("raise a from None")
+
     def test_extended_unpacking(self):
         self.check_suite("*a = y")
         self.check_suite("x, *b, = m")
