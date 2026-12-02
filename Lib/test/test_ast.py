@@ -119,6 +119,10 @@ exec_tests = [
     "async def f():\n async for e in i: 1\n else: 2",
     # AsyncWith
     "async def f():\n async with a as b: 1",
+    # With
+    "with a as b: pass",
+    # With of several items, one With per item as in Python 2.7
+    "with a as b, c as (d, e): pass",
 ]
 
 # These are compiled through "single"
@@ -325,6 +329,42 @@ class AST_Tests(unittest.TestCase):
             exec compile(mod, '<test>', 'exec') in ns
             self.assertEqual(ns['C'].x, 1)
             self.assertTrue(issubclass(ns['C'], object))
+
+    def test_with_of_python_27(self):
+        # one With per item as in Python 2.7; async with has a list of
+        # items
+        self.assertEqual(ast.With._fields,
+                         ('context_expr', 'optional_vars', 'body'))
+        self.assertEqual(ast.AsyncWith._fields, ('items', 'body'))
+        outer = ast.parse('with a as b, c: pass').body[0]
+        self.assertEqual((outer.context_expr.id, outer.optional_vars.id),
+                         ('a', 'b'))
+        inner = outer.body[0]
+        self.assertIsInstance(inner, ast.With)
+        self.assertEqual((inner.context_expr.id, inner.optional_vars),
+                         ('c', None))
+        self.assertIsInstance(inner.body[0], ast.Pass)
+        log = []
+        class Manager(object):
+            def __enter__(self):
+                log.append('enter')
+                return 42
+            def __exit__(self, *exc):
+                log.append('exit')
+        body = [ast.Assign([ast.Name('x', ast.Store())],
+                           ast.Name('y', ast.Load()))]
+        for with_ in (ast.With(ast.Name('m', ast.Load()),
+                               ast.Name('y', ast.Store()), body),
+                      ast.With(context_expr=ast.Name('m', ast.Load()),
+                               optional_vars=ast.Name('y', ast.Store()),
+                               body=body)):
+            del log[:]
+            mod = ast.Module([with_])
+            ast.fix_missing_locations(mod)
+            ns = {'m': Manager()}
+            exec compile(mod, '<test>', 'exec') in ns
+            self.assertEqual(ns['x'], 42)
+            self.assertEqual(log, ['enter', 'exit'])
 
     def test_argannotations(self):
         # annotations of positional parameters, nested ones included, and
@@ -643,6 +683,8 @@ exec_results = [
 ('Module', [('AsyncFunctionDef', (1, 6), 'f', ('arguments', [], None, None, [], [], [], [], None, None), [('Expr', (2, 1), ('Await', (2, 1), ('Call', (2, 7), ('Name', (2, 7), 'something', ('Load',)), [], [], None, None)))], [], None)]),
 ('Module', [('AsyncFunctionDef', (1, 6), 'f', ('arguments', [], None, None, [], [], [], [], None, None), [('AsyncFor', (2, 7), ('Name', (2, 11), 'e', ('Store',)), ('Name', (2, 16), 'i', ('Load',)), [('Expr', (2, 19), ('Num', (2, 19), 1))], [('Expr', (3, 7), ('Num', (3, 7), 2))])], [], None)]),
 ('Module', [('AsyncFunctionDef', (1, 6), 'f', ('arguments', [], None, None, [], [], [], [], None, None), [('AsyncWith', (2, 7), [('withitem', ('Name', (2, 12), 'a', ('Load',)), ('Name', (2, 17), 'b', ('Store',)))], [('Expr', (2, 20), ('Num', (2, 20), 1))])], [], None)]),
+('Module', [('With', (1, 5), ('Name', (1, 5), 'a', ('Load',)), ('Name', (1, 10), 'b', ('Store',)), [('Pass', (1, 13))])]),
+('Module', [('With', (1, 5), ('Name', (1, 5), 'a', ('Load',)), ('Name', (1, 10), 'b', ('Store',)), [('With', (1, 13), ('Name', (1, 13), 'c', ('Load',)), ('Tuple', (1, 19), [('Name', (1, 19), 'd', ('Store',)), ('Name', (1, 22), 'e', ('Store',))], ('Store',)), [('Pass', (1, 26))])])]),
 ]
 single_results = [
 ('Interactive', [('Expr', (1, 0), ('BinOp', (1, 0), ('Num', (1, 0), 1), ('Add',), ('Num', (1, 2), 2)))]),

@@ -3531,28 +3531,59 @@ ast_for_with_stmt(struct compiling *c, const node *n, int is_async)
 {
     int i, n_items;
     asdl_seq *items, *body;
+    withitem_ty item;
+    stmt_ty ret;
 
     REQ(n, with_stmt);
 
-    n_items = (NCH(n) - 2) / 2;
-    items = asdl_seq_new(n_items, c->c_arena);
-    if (!items)
-        return NULL;
-    for (i = 1; i < NCH(n) - 2; i += 2) {
-        withitem_ty item = ast_for_with_item(c, CHILD(n, i));
-        if (!item)
+    if (is_async) {
+        n_items = (NCH(n) - 2) / 2;
+        items = asdl_seq_new(n_items, c->c_arena);
+        if (!items)
             return NULL;
-        asdl_seq_SET(items, (i - 1) / 2, item);
+        for (i = 1; i < NCH(n) - 2; i += 2) {
+            item = ast_for_with_item(c, CHILD(n, i));
+            if (!item)
+                return NULL;
+            asdl_seq_SET(items, (i - 1) / 2, item);
+        }
+
+        body = ast_for_suite(c, CHILD(n, NCH(n) - 1));
+        if (!body)
+            return NULL;
+
+        return AsyncWith(items, body, LINENO(n), n->n_col_offset, c->c_arena);
     }
 
-    body = ast_for_suite(c, CHILD(n, NCH(n) - 1));
+    /* As in Python 2.7, one With per item: process the with items
+       inside-out */
+    i = NCH(n) - 1;
+    /* the suite of the innermost with item is the suite of the with stmt */
+    body = ast_for_suite(c, CHILD(n, i));
     if (!body)
         return NULL;
 
-    if (is_async)
-        return AsyncWith(items, body, LINENO(n), n->n_col_offset, c->c_arena);
-    else
-        return With(items, body, LINENO(n), n->n_col_offset, c->c_arena);
+    for (;;) {
+        i -= 2;
+        item = ast_for_with_item(c, CHILD(n, i));
+        if (!item)
+            return NULL;
+        ret = With(item->context_expr, item->optional_vars, body,
+                   LINENO(CHILD(n, i)), CHILD(n, i)->n_col_offset,
+                   c->c_arena);
+        if (!ret)
+            return NULL;
+        /* was this the last item? */
+        if (i == 1)
+            break;
+        /* if not, wrap the result so far in a new sequence */
+        body = asdl_seq_new(1, c->c_arena);
+        if (!body)
+            return NULL;
+        asdl_seq_SET(body, 0, ret);
+    }
+
+    return ret;
 }
 
 static stmt_ty

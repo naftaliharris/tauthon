@@ -1348,7 +1348,10 @@ symtable_visit_stmt(struct symtable *st, stmt_ty s)
         /* nothing to do here */
         break;
     case With_kind:
-        VISIT_SEQ(st, withitem, s->v.With.items);
+        VISIT(st, expr, s->v.With.context_expr);
+        if (s->v.With.optional_vars) {
+            VISIT(st, expr, s->v.With.optional_vars);
+        }
         VISIT_SEQ(st, stmt, s->v.With.body);
         break;
     }

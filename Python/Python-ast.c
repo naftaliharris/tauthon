@@ -116,7 +116,8 @@ static char *If_fields[]={
 };
 static PyTypeObject *With_type;
 static char *With_fields[]={
-        "items",
+        "context_expr",
+        "optional_vars",
         "body",
 };
 static PyTypeObject *AsyncWith_type;
@@ -764,7 +765,7 @@ static int init_types(void)
         if (!While_type) return 0;
         If_type = make_type("If", stmt_type, If_fields, 3);
         if (!If_type) return 0;
-        With_type = make_type("With", stmt_type, With_fields, 2);
+        With_type = make_type("With", stmt_type, With_fields, 3);
         if (!With_type) return 0;
         AsyncWith_type = make_type("AsyncWith", stmt_type, AsyncWith_fields, 2);
         if (!AsyncWith_type) return 0;
@@ -1399,15 +1400,21 @@ If(expr_ty test, asdl_seq * body, asdl_seq * orelse, int lineno, int
 }
 
 stmt_ty
-With(asdl_seq * items, asdl_seq * body, int lineno, int col_offset, PyArena
-     *arena)
+With(expr_ty context_expr, expr_ty optional_vars, asdl_seq * body, int lineno,
+     int col_offset, PyArena *arena)
 {
         stmt_ty p;
+        if (!context_expr) {
+                PyErr_SetString(PyExc_ValueError,
+                                "field context_expr is required for With");
+                return NULL;
+        }
         p = (stmt_ty)PyArena_Malloc(arena, sizeof(*p));
         if (!p)
                 return NULL;
         p->kind = With_kind;
-        p->v.With.items = items;
+        p->v.With.context_expr = context_expr;
+        p->v.With.optional_vars = optional_vars;
         p->v.With.body = body;
         p->lineno = lineno;
         p->col_offset = col_offset;
@@ -2706,9 +2713,15 @@ ast2obj_stmt(void* _o)
         case With_kind:
                 result = PyType_GenericNew(With_type, NULL, NULL);
                 if (!result) goto failed;
-                value = ast2obj_list(o->v.With.items, ast2obj_withitem);
+                value = ast2obj_expr(o->v.With.context_expr);
                 if (!value) goto failed;
-                if (PyObject_SetAttrString(result, "items", value) == -1)
+                if (PyObject_SetAttrString(result, "context_expr", value) == -1)
+                        goto failed;
+                Py_DECREF(value);
+                value = ast2obj_expr(o->v.With.optional_vars);
+                if (!value) goto failed;
+                if (PyObject_SetAttrString(result, "optional_vars", value) ==
+                    -1)
                         goto failed;
                 Py_DECREF(value);
                 value = ast2obj_list(o->v.With.body, ast2obj_stmt);
@@ -4939,37 +4952,32 @@ obj2ast_stmt(PyObject* obj, stmt_ty* out, PyArena* arena)
                 return 1;
         }
         if (isinstance) {
-                asdl_seq* items;
+                expr_ty context_expr;
+                expr_ty optional_vars;
                 asdl_seq* body;
 
-                if (PyObject_HasAttrString(obj, "items")) {
+                if (PyObject_HasAttrString(obj, "context_expr")) {
                         int res;
-                        Py_ssize_t len;
-                        Py_ssize_t i;
-                        tmp = PyObject_GetAttrString(obj, "items");
+                        tmp = PyObject_GetAttrString(obj, "context_expr");
                         if (tmp == NULL) goto failed;
-                        if (!PyList_Check(tmp)) {
-                                PyErr_Format(PyExc_TypeError, "With field \"items\" must be a list, not a %.200s", tmp->ob_type->tp_name);
-                                goto failed;
-                        }
-                        len = PyList_GET_SIZE(tmp);
-                        items = asdl_seq_new(len, arena);
-                        if (items == NULL) goto failed;
-                        for (i = 0; i < len; i++) {
-                                withitem_ty val;
-                                res = obj2ast_withitem(PyList_GET_ITEM(tmp, i), &val, arena);
-                                if (res != 0) goto failed;
-                                if (len != PyList_GET_SIZE(tmp)) {
-                                        PyErr_SetString(PyExc_RuntimeError, "With field \"items\" changed size during iteration");
-                                        goto failed;
-                                }
-                                asdl_seq_SET(items, i, val);
-                        }
+                        res = obj2ast_expr(tmp, &context_expr, arena);
+                        if (res != 0) goto failed;
                         Py_XDECREF(tmp);
                         tmp = NULL;
                 } else {
-                        PyErr_SetString(PyExc_TypeError, "required field \"items\" missing from With");
+                        PyErr_SetString(PyExc_TypeError, "required field \"context_expr\" missing from With");
                         return 1;
+                }
+                if (PyObject_HasAttrString(obj, "optional_vars")) {
+                        int res;
+                        tmp = PyObject_GetAttrString(obj, "optional_vars");
+                        if (tmp == NULL) goto failed;
+                        res = obj2ast_expr(tmp, &optional_vars, arena);
+                        if (res != 0) goto failed;
+                        Py_XDECREF(tmp);
+                        tmp = NULL;
+                } else {
+                        optional_vars = NULL;
                 }
                 if (PyObject_HasAttrString(obj, "body")) {
                         int res;
@@ -5000,7 +5008,8 @@ obj2ast_stmt(PyObject* obj, stmt_ty* out, PyArena* arena)
                         PyErr_SetString(PyExc_TypeError, "required field \"body\" missing from With");
                         return 1;
                 }
-                *out = With(items, body, lineno, col_offset, arena);
+                *out = With(context_expr, optional_vars, body, lineno,
+                            col_offset, arena);
                 if (*out == NULL) goto failed;
                 return 0;
         }
