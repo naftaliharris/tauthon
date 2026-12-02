@@ -594,6 +594,16 @@ class TestClassesAndFunctions(unittest.TestCase):
                                  'g', 'h', (3, (4, (5,))),
                                  '(a, b, c, d=3, (e, (f,))=(4, (5,)), *g, **h)')
 
+    def test_getfullargspec_named_tuple(self):
+        # As in Python 3, the fields can be read by name (pluggy, Automat).
+        spec = inspect.getfullargspec(mod.eggs)
+        self.assertEqual(spec._fields,
+                         ('args', 'varargs', 'varkw', 'defaults',
+                          'kwonlyargs', 'kwonlydefaults', 'annotations'))
+        self.assertEqual(spec.args, ['x', 'y'])
+        self.assertIsNone(spec.varargs)
+        self.assertEqual(tuple(spec)[0], spec.args)
+
     def test_getargspec_method(self):
         class A(object):
             def m(self):

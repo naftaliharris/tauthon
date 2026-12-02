@@ -1,0 +1,4 @@
+inspect.getfullargspec() returns the named tuple FullArgSpec, as in Python 3.
+
+Problem observed with pytest 4.6.11 (pluggy 0.13.1) and Twisted 20.3.0
+(Automat 22.10.0), which read its fields by name.
