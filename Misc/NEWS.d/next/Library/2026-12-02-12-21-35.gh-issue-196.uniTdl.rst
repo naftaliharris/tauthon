@@ -1,0 +1,5 @@
+unittest.TestCase has the method names of Python 3.2 as aliases:
+assertRegex, assertNotRegex, assertRaisesRegex and assertCountEqual.
+
+Problem observed with Twisted 20.3.0, whose trial calls assertRegex when
+sys.version_info[:2] > (2, 7).

@@ -1075,6 +1075,20 @@ test case
         self.assertNotAlmostEquals(3.0, 5.0)
         self.assert_(True)
 
+    def testPython3MethodNames(self):
+        # The names of Python 3.2 are aliases of these
+        for py3_name, name in (('assertRegex', 'assertRegexpMatches'),
+                               ('assertNotRegex', 'assertNotRegexpMatches'),
+                               ('assertRaisesRegex', 'assertRaisesRegexp'),
+                               ('assertCountEqual', 'assertItemsEqual')):
+            self.assertIs(unittest.TestCase.__dict__[py3_name],
+                          unittest.TestCase.__dict__[name])
+        self.assertRegex('Tauthon', 'th')
+        self.assertNotRegex('Tauthon', 'Python')
+        with self.assertRaisesRegex(ValueError, 'spam'):
+            raise ValueError('spam')
+        self.assertCountEqual([1, 2, 2], [2, 1, 2])
+
     def testPendingDeprecationMethodNames(self):
         """Test fail* methods pending deprecation, they will warn in 3.2.
 

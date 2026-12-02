@@ -907,11 +907,14 @@ def getargspec(func):
                            ", use getfullargspec() API which can support them")
     return ArgSpec(args, varargs, varkw, defaults)
 
+FullArgSpec = namedtuple('FullArgSpec',
+    'args, varargs, varkw, defaults, kwonlyargs, kwonlydefaults, annotations')
+
 def getfullargspec(func):
     """Get the names and default values of a function's arguments.
 
-    A tuple of seven things is returned: (args, varargs, kwonlyargs,
-    kwonlydefaults, varkw, defaults, annotations).
+    A tuple of seven things is returned:
+    (args, varargs, varkw, defaults, kwonlyargs, kwonlydefaults, annotations).
     'args' is a list of the argument names (it may contain nested lists).
     'varargs' and 'varkw' are the names of the * and ** arguments or None.
     'defaults' is an n-tuple of the default values of the last n arguments.
@@ -927,8 +930,8 @@ def getfullargspec(func):
     if not isfunction(func):
         raise TypeError('arg is not a Python function')
     args, varargs, kwonlyargs, varkw = _getfullargs(func.__code__)
-    return (args, varargs, varkw, func.__defaults__,
-            kwonlyargs, func.__kwdefaults__, func.__annotations__)
+    return FullArgSpec(args, varargs, varkw, func.__defaults__,
+                       kwonlyargs, func.__kwdefaults__, func.__annotations__)
 
 ArgInfo = namedtuple('ArgInfo', 'args varargs keywords locals')
 
