@@ -214,6 +214,15 @@ Some facts and figures:
    Raised to refuse extracting a symbolic link pointing outside the destination
    directory.
 
+.. exception:: LinkFallbackError
+
+   Raised to refuse emulating a link (hard or symbolic) by extracting another
+   archive member, when that member would be rejected by the filter location.
+   The exception that was raised to reject the replacement member is available
+   as its ``__cause__`` attribute.
+
+   .. versionadded:: 2.8
+
 
 The following constants are available at the module level:
 
@@ -929,6 +938,12 @@ reused in custom filters:
   Implements the ``'data'`` filter.
   In addition to what ``tar_filter`` does:
 
+  - Normalize link targets (:attr:`TarInfo.linkname`) using
+    :func:`os.path.normpath`.
+    Note that this removes internal ``..`` components, which may change the
+    meaning of the link if the path in :attr:`!TarInfo.linkname` traverses
+    symbolic links.
+
   - :ref:`Refuse <tarfile-extraction-refuse>` to extract links (hard or soft)
     that link to absolute paths, or ones that link outside the destination.
 
@@ -956,6 +971,10 @@ reused in custom filters:
     to ``None``, so that extraction methods skip setting it.
 
   Return the modified ``TarInfo`` member.
+
+  .. versionchanged:: 2.8
+
+     Link targets are now normalized.
 
 
 .. _tarfile-extraction-refuse:
@@ -993,6 +1012,7 @@ Here is an incomplete list of things to consider:
 * Limit the number of extracted files, total size of extracted data,
   filename length (including symlink length), and size of individual files.
 * Check for files that would be shadowed on case-insensitive filesystems.
+* Disallow symbolic links if you do not need the functionality.
 
 Also note that:
 

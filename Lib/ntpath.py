@@ -19,7 +19,8 @@ __all__ = ["normcase","isabs","join","splitdrive","split","splitext",
            "getatime","getctime", "islink","exists","lexists","isdir","isfile",
            "ismount","walk","expanduser","expandvars","normpath","abspath",
            "splitunc","curdir","pardir","sep","pathsep","defpath","altsep",
-           "extsep","devnull","realpath","supports_unicode_filenames","relpath"]
+           "extsep","devnull","realpath","supports_unicode_filenames","relpath",
+           "ALLOW_MISSING"]
 
 # strings representing various path-related bits and pieces
 curdir = '.'
@@ -466,9 +467,17 @@ else:  # use native Windows method on Windows
 # realpath is abspath on systems without islink support
 def realpath(path, *, strict=False):
     """Return the absolute version of a path; with strict, raise OSError if
-    it does not exist."""
-    if strict:
+    it does not exist (unless strict is ALLOW_MISSING)."""
+    if strict is ALLOW_MISSING:
+        ignored_error = FileNotFoundError
+    elif strict:
+        ignored_error = ()
+    else:
+        return abspath(path)
+    try:
         os.stat(path)
+    except ignored_error:
+        pass
     return abspath(path)
 # Win9x family and earlier have no Unicode filename support.
 supports_unicode_filenames = (hasattr(sys, "getwindowsversion") and
