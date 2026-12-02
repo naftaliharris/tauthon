@@ -526,6 +526,10 @@ class Unparser:
             self.dispatch(t.kwargs)
         self.write(")")
 
+    def _Starred(self, t):
+        self.write("*")
+        self.dispatch(t.value)
+
     def _Subscript(self, t):
         self.dispatch(t.value)
         self.write("[")

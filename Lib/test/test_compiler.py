@@ -190,6 +190,11 @@ class CompilerTest(unittest.TestCase):
                              'eval')
         self.assertEqual(eval(c), {(1, 2): 2, (1, 1): 1})
 
+    def testStarredAssignment(self):
+        # the compiler package does not support PEP 3132
+        self.assertRaises(SyntaxError, compiler.compile, 'a, *b = c',
+                          '<string>', 'exec')
+
     def testWith(self):
         # SF bug 1638243
         c = compiler.compile('from __future__ import with_statement\n'

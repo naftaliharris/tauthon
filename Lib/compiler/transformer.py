@@ -383,7 +383,7 @@ class Transformer:
     #
 
     def expr_stmt(self, nodelist):
-        # augassign testlist | testlist ('=' testlist)*
+        # augassign testlist | testlist_star_expr ('=' testlist_star_expr)*
         en = nodelist[-1]
         exprNode = self.lookup_node(en)(en[1:])
         if len(nodelist) == 1:
@@ -603,10 +603,16 @@ class Transformer:
     testlist_safe = testlist # XXX
     testlist1 = testlist
     exprlist = testlist
+    testlist_star_expr = testlist
+
+    def star_expr(self, nodelist):
+        # star_expr: '*' expr
+        raise SyntaxError, ("starred expressions are not supported by "
+                            "the compiler package")
 
     def testlist_comp(self, nodelist):
-        # test ( comp_for | (',' test)* [','] )
-        assert nodelist[0][0] == symbol.test
+        # (test|star_expr) ( comp_for | (',' (test|star_expr))* [','] )
+        assert nodelist[0][0] in (symbol.test, symbol.star_expr)
         if len(nodelist) == 2 and nodelist[1][0] == symbol.comp_for:
             test = self.com_node(nodelist[0])
             return self.com_generator_expression(test, nodelist[1])
@@ -1085,7 +1091,8 @@ class Transformer:
         # loop to avoid trivial recursion
         while 1:
             t = node[0]
-            if t in (symbol.exprlist, symbol.testlist, symbol.testlist_safe, symbol.testlist_comp):
+            if t in (symbol.exprlist, symbol.testlist, symbol.testlist_safe,
+                     symbol.testlist_comp, symbol.testlist_star_expr):
                 if len(node) > 2:
                     return self.com_assign_tuple(node, assigning)
                 node = node[1]
@@ -1122,6 +1129,8 @@ class Transformer:
                     return self.com_assign_name(node[1], assigning)
                 else:
                     raise SyntaxError, "can't assign to literal"
+            elif t == symbol.star_expr:
+                return self.star_expr(node[1:])
             else:
                 raise SyntaxError, "bad assignment (%s)" % t
 
@@ -1511,6 +1520,7 @@ class Transformer:
 
 _doc_nodes = [
     symbol.expr_stmt,
+    symbol.testlist_star_expr,
     symbol.testlist,
     symbol.testlist_safe,
     symbol.test,
@@ -1566,6 +1576,7 @@ _legal_node_types = [
     symbol.try_stmt,
     symbol.with_stmt,
     symbol.suite,
+    symbol.testlist_star_expr,
     symbol.testlist,
     symbol.testlist_safe,
     symbol.test,

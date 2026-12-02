@@ -162,6 +162,22 @@ What's new in Tauthon
     *More info: [PEP 380](https://www.python.org/dev/peps/pep-0380/)*
 
 
+* ### Extended Iterable Unpacking
+
+    ```python
+    >>> first, *rest = range(4)
+    >>> first, rest
+    (0, [1, 2, 3])
+    >>> for a, *b, c in [(1, 2, 3, 4), (5, 6)]:
+    ...     print a, b, c
+    ...
+    1 [2, 3] 4
+    5 [] 6
+    ```
+
+    *More info: [PEP 3132](https://www.python.org/dev/peps/pep-3132/)*
+
+
 * ### "typing" Module
 
     ```python
