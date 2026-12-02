@@ -28,8 +28,18 @@ class TimeTestCase(unittest.TestCase):
         time.timezone
         time.tzname
 
+    def test_time(self):
+        time.time()
+        info = time.get_clock_info('time')
+        self.assertFalse(info.monotonic)
+        self.assertTrue(info.adjustable)
+
     def test_clock(self):
         time.clock()
+
+        info = time.get_clock_info('clock')
+        self.assertTrue(info.monotonic)
+        self.assertFalse(info.adjustable)
 
     def test_time_ns_type(self):
         def check_ns(sec, ns):
@@ -430,6 +440,11 @@ class TimeTestCase(unittest.TestCase):
         # Issue #20101: On some Windows machines, dt may be slightly low
         self.assertTrue(0.45 <= dt <= 1.0, dt)
 
+        # monotonic() is a monotonic but non adjustable clock
+        info = time.get_clock_info('monotonic')
+        self.assertTrue(info.monotonic)
+        self.assertFalse(info.adjustable)
+
     def test_perf_counter(self):
         time.perf_counter()
 
@@ -459,6 +474,10 @@ class TimeTestCase(unittest.TestCase):
         t.join()
         stop = time.process_time()
         self.assertGreaterEqual(stop - start, min_time)
+
+        info = time.get_clock_info('process_time')
+        self.assertTrue(info.monotonic)
+        self.assertFalse(info.adjustable)
 
     def test_thread_time(self):
         if not hasattr(time, 'thread_time'):
@@ -495,6 +514,10 @@ class TimeTestCase(unittest.TestCase):
         stop = time.thread_time()
         self.assertLess(stop - start, min_time)
 
+        info = time.get_clock_info('thread_time')
+        self.assertTrue(info.monotonic)
+        self.assertFalse(info.adjustable)
+
     @unittest.skipUnless(hasattr(time, 'clock_settime'),
                          'need time.clock_settime')
     def test_monotonic_settime(self):
@@ -530,6 +553,23 @@ class TimeTestCase(unittest.TestCase):
         # Issue #26669: check for localtime() failure
         self.assertRaises(ValueError, time.localtime, float("nan"))
         self.assertRaises(ValueError, time.ctime, float("nan"))
+
+    def test_get_clock_info(self):
+        clocks = ['clock', 'monotonic', 'perf_counter', 'process_time', 'time']
+
+        for name in clocks:
+            info = time.get_clock_info(name)
+
+            self.assertIsInstance(info.implementation, str)
+            self.assertNotEqual(info.implementation, '')
+            self.assertIsInstance(info.monotonic, bool)
+            self.assertIsInstance(info.resolution, float)
+            # 0.0 < resolution <= 1.0
+            self.assertGreater(info.resolution, 0.0)
+            self.assertLessEqual(info.resolution, 1.0)
+            self.assertIsInstance(info.adjustable, bool)
+
+        self.assertRaises(ValueError, time.get_clock_info, 'xxx')
 
 @unittest.skipUnless(sys.platform == "darwin", "test weak linking on macOS")
 class TestTimeWeaklinking(unittest.TestCase):

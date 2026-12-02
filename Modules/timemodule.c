@@ -1446,6 +1446,140 @@ sum of the kernel and user-space CPU time.");
 #endif
 
 
+static PyTypeObject ClockInfoType;
+
+PyDoc_STRVAR(ClockInfo_docstring,
+    "Clock information");
+
+static PyStructSequence_Field ClockInfo_fields[] = {
+    {"implementation", "name of the underlying C function "
+                       "used to get the clock value"},
+    {"monotonic", "True if the clock cannot go backward, False otherwise"},
+    {"adjustable", "True if the clock can be changed automatically "
+                   "(e.g. by a NTP daemon) or manually by the system "
+                   "administrator, False otherwise"},
+    {"resolution", "resolution of the clock in seconds"},
+    {NULL, NULL}
+};
+
+static PyStructSequence_Desc ClockInfo_desc = {
+    "time.clock_info",
+    ClockInfo_docstring,
+    ClockInfo_fields,
+    4,
+};
+
+static PyObject *
+time_get_clock_info(PyObject *self, PyObject *args)
+{
+    char *name;
+    _Py_clock_info_t info;
+    PyObject *obj = NULL, *result;
+    _PyTime_t t;
+
+    if (!PyArg_ParseTuple(args, "s:get_clock_info", &name)) {
+        return NULL;
+    }
+
+#ifdef Py_DEBUG
+    info.implementation = NULL;
+    info.monotonic = -1;
+    info.adjustable = -1;
+    info.resolution = -1.0;
+#else
+    info.implementation = "";
+    info.monotonic = 0;
+    info.adjustable = 0;
+    info.resolution = 1.0;
+#endif
+
+    if (strcmp(name, "time") == 0) {
+        if (_PyTime_GetSystemClockWithInfo(&t, &info) < 0) {
+            return NULL;
+        }
+    }
+#ifdef PYCLOCK
+    else if (strcmp(name, "clock") == 0) {
+        obj = pyclock(&info);
+        if (obj == NULL) {
+            return NULL;
+        }
+        Py_DECREF(obj);
+    }
+#endif
+    else if (strcmp(name, "monotonic") == 0) {
+        if (_PyTime_GetMonotonicClockWithInfo(&t, &info) < 0) {
+            return NULL;
+        }
+    }
+    else if (strcmp(name, "perf_counter") == 0) {
+        if (_PyTime_GetPerfCounterWithInfo(&t, &info) < 0) {
+            return NULL;
+        }
+    }
+    else if (strcmp(name, "process_time") == 0) {
+        if (_PyTime_GetProcessTimeWithInfo(&t, &info) < 0) {
+            return NULL;
+        }
+    }
+#ifdef HAVE_THREAD_TIME
+    else if (strcmp(name, "thread_time") == 0) {
+        if (_PyTime_GetThreadTimeWithInfo(&t, &info) < 0) {
+            return NULL;
+        }
+    }
+#endif
+    else {
+        PyErr_SetString(PyExc_ValueError, "unknown clock");
+        return NULL;
+    }
+
+    result = PyStructSequence_New(&ClockInfoType);
+    if (result == NULL) {
+        return NULL;
+    }
+
+    assert(info.implementation != NULL);
+    obj = PyString_FromString(info.implementation);
+    if (obj == NULL) {
+        goto error;
+    }
+    PyStructSequence_SET_ITEM(result, 0, obj);
+
+    assert(info.monotonic != -1);
+    obj = PyBool_FromLong(info.monotonic);
+    if (obj == NULL) {
+        goto error;
+    }
+    PyStructSequence_SET_ITEM(result, 1, obj);
+
+    assert(info.adjustable != -1);
+    obj = PyBool_FromLong(info.adjustable);
+    if (obj == NULL) {
+        goto error;
+    }
+    PyStructSequence_SET_ITEM(result, 2, obj);
+
+    assert(info.resolution > 0.0);
+    assert(info.resolution <= 1.0);
+    obj = PyFloat_FromDouble(info.resolution);
+    if (obj == NULL) {
+        goto error;
+    }
+    PyStructSequence_SET_ITEM(result, 3, obj);
+
+    return result;
+
+error:
+    Py_DECREF(result);
+    return NULL;
+}
+
+PyDoc_STRVAR(get_clock_info_doc,
+"get_clock_info(name) -> clock_info\n\
+\n\
+Get information of the specified clock.");
+
 static void
 inittimezone(PyObject *m) {
     /* This code moved from inittime wholesale to allow calling it from
@@ -1572,6 +1706,7 @@ static PyMethodDef time_methods[] = {
 
     {"perf_counter",    time_perf_counter, METH_NOARGS, perf_counter_doc},
     {"perf_counter_ns", time_perf_counter_ns, METH_NOARGS, perf_counter_ns_doc},
+    {"get_clock_info",  time_get_clock_info, METH_VARARGS, get_clock_info_doc},
     {NULL,              NULL}           /* sentinel */
 };
 
@@ -1720,6 +1855,7 @@ inittime(void)
     if (!initialized) {
         PyStructSequence_InitType(&StructTimeType,
                                   &struct_time_type_desc);
+        PyStructSequence_InitType(&ClockInfoType, &ClockInfo_desc);
     }
     Py_INCREF(&StructTimeType);
     PyModule_AddObject(m, "struct_time", (PyObject*) &StructTimeType);
