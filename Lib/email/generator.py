@@ -140,8 +140,12 @@ class Generator:
         for h, v in msg.items():
             print >> self._fp, '%s:' % h,
             if self._maxheaderlen == 0:
-                # Explicit no-wrapping
-                print >> self._fp, v.encode()
+                # Explicit no-wrapping: a byte string as it is, as in 2.7,
+                # unicode and Header instances encoded
+                if isinstance(v, str):
+                    print >> self._fp, v
+                else:
+                    print >> self._fp, v.encode()
             elif isinstance(v, Header):
                 # Header instances know what to do
                 print >> self._fp, v.encode()

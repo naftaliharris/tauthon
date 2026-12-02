@@ -1,0 +1,5 @@
+email.generator: write a byte string header with non-ASCII bytes as it is
+again when not wrapping, as Python 2.7 does.
+
+Problem observed when installing lazy-object-proxy 1.6.0 (and so astroid and
+pylint) from its source package.
