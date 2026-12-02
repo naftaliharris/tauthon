@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: "Jason R. Coombs" <jaraco@jaraco.com>
+Date: Fri, 4 Nov 2022 13:47:53 -0400
+Subject: [PATCH 1/4] Limit the amount of whitespace to search/backtrack
+ (CVE-2022-40897)
+
+The regular expression that finds the "Home Page" and "Download URL"
+rows of a package index page backtracked catastrophically on crafted
+HTML, so easy_install and setup_requires could be made to hang.
+
+Upstream: https://github.com/pypa/setuptools/commit/43a9c9bfa6aa626ec2a22540bea28d2ca77964be
+(setuptools 65.5.1), fixes pypa/setuptools#3659.  Backport taken from
+Ubuntu's CVE-2022-40897.patch (focal, 44.0.0-2ubuntu0.1).
+---
+ setuptools/package_index.py | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/setuptools/package_index.py b/setuptools/package_index.py
+index f419d47..9a2da9d 100644
+--- a/setuptools/package_index.py
++++ b/setuptools/package_index.py
+@@ -214,7 +214,7 @@ def unique_values(func):
+     return wrapper
+ 
+ 
+-REL = re.compile(r"""<([^>]*\srel\s*=\s*['"]?([^'">]+)[^>]*)>""", re.I)
++REL = re.compile(r"""<([^>]*\srel\s{0,10}=\s{0,10}['"]?([^'" >]+)[^>]*)>""", re.I)
+ # this line is here to fix emacs' cruddy broken syntax highlighting
+ 
+ 

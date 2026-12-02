@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Nate Prewitt <nate.prewitt@gmail.com>
+Date: Mon, 22 May 2023 08:08:57 -0700
+Subject: [PATCH 18/25] requests: don't leak Proxy-Authorization to HTTPS
+ targets (CVE-2023-32681)
+
+On a redirect, rebuild_proxies() set the Proxy-Authorization header for
+HTTPS targets as well.  For those the request is tunnelled through the
+proxy with CONNECT, so the header went to the destination server and
+leaked the proxy credentials.  urllib3 already sends proxy credentials
+for CONNECT itself.
+
+Upstream: https://github.com/psf/requests/commit/74ea7cf7a6a27a4eeb2ae24e162bcc942a6706d5
+(requests 2.31.0).
+---
+ pip/_vendor/requests/sessions.py | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/pip/_vendor/requests/sessions.py b/pip/_vendor/requests/sessions.py
+index fdf7e9f..4012e77 100644
+--- a/pip/_vendor/requests/sessions.py
++++ b/pip/_vendor/requests/sessions.py
+@@ -306,7 +306,9 @@ class SessionRedirectMixin(object):
+         except KeyError:
+             username, password = None, None
+ 
+-        if username and password:
++        # urllib3 handles proxy authorization for us in the standard adapter.
++        # Avoid appending this to TLS tunneled requests where it may be leaked.
++        if not scheme.startswith('https') and username and password:
+             headers['Proxy-Authorization'] = _basic_auth_str(username, password)
+ 
+         return new_proxies

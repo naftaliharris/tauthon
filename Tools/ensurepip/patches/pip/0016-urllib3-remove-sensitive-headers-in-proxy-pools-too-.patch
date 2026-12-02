@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Illia Volochii <illia.volochii@gmail.com>
+Date: Thu, 7 May 2026 18:40:31 +0300
+Subject: [PATCH 16/25] urllib3: remove sensitive headers in proxy pools too
+ (CVE-2026-44431)
+
+Redirects followed by a connection pool itself (urlopen with
+redirect=True on an HTTPConnectionPool, as used through a proxy) kept
+Authorization, Cookie and Proxy-Authorization when the redirect went to
+another host.  Strip the headers listed in remove_headers_on_redirect
+there as well, as PoolManager already does.
+
+Upstream: https://github.com/urllib3/urllib3/commit/5ec0de499b9166ca71c65ab04f2a7e4eb0d66fcc
+(urllib3 2.7.0).  Backport to 1.26 taken from Debian's
+CVE-2026-44431.patch (bookworm).
+---
+ pip/_vendor/urllib3/connectionpool.py | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/pip/_vendor/urllib3/connectionpool.py b/pip/_vendor/urllib3/connectionpool.py
+index 0872ed7..33526d2 100644
+--- a/pip/_vendor/urllib3/connectionpool.py
++++ b/pip/_vendor/urllib3/connectionpool.py
+@@ -853,6 +853,18 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
+                 body = None
+                 headers = HTTPHeaderDict(headers)._prepare_for_method_change()
+ 
++            # Strip headers marked as unsafe to forward to the redirected location.
++            # Check remove_headers_on_redirect to avoid a potential network call within
++            # self.is_same_host() which may use socket.gethostbyname() in the future.
++            if retries.remove_headers_on_redirect and not self.is_same_host(
++                redirect_location
++            ):
++                new_headers = headers.copy()  # type: ignore[union-attr]
++                for header in headers:
++                    if header.lower() in retries.remove_headers_on_redirect:
++                        new_headers.pop(header, None)
++                headers = new_headers
++
+             try:
+                 retries = retries.increment(method, url, response=response, _pool=self)
+             except MaxRetryError:

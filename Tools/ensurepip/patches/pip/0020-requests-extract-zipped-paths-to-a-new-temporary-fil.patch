@@ -1,0 +1,39 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Nate Prewitt <nate.prewitt@gmail.com>
+Date: Wed, 25 Mar 2026 08:57:56 -0600
+Subject: [PATCH 20/25] requests: extract zipped paths to a new temporary file
+ (CVE-2026-25645)
+
+When requests runs from a zip archive (as pip does when ensurepip runs
+it from the bundled wheel), extract_zipped_paths() wrote the CA bundle
+to a fixed name in the shared temporary directory and reused that file
+if it already existed.  Another local user could so plant their own CA
+bundle.  Extract to a new file made by mkstemp() every time.
+
+Upstream: https://github.com/psf/requests/commit/66d21cb07bd6255b1280291c4fafb71803cdb3b7
+(requests 2.33.0).
+---
+ pip/_vendor/requests/utils.py | 10 ++++++----
+ 1 file changed, 6 insertions(+), 4 deletions(-)
+
+diff --git a/pip/_vendor/requests/utils.py b/pip/_vendor/requests/utils.py
+index 4eb3c13..89e2922 100644
+--- a/pip/_vendor/requests/utils.py
++++ b/pip/_vendor/requests/utils.py
+@@ -249,10 +249,12 @@ def extract_zipped_paths(path):
+         return path
+ 
+     # we have a valid zip archive and a valid member of that archive
+-    tmp = tempfile.gettempdir()
+-    extracted_path = os.path.join(tmp, *member.split('/'))
+-    if not os.path.exists(extracted_path):
+-        extracted_path = zip_file.extract(member, path=tmp)
++    suffix = os.path.splitext(member.split('/')[-1])[-1]
++    fd, extracted_path = tempfile.mkstemp(suffix=suffix)
++    try:
++        os.write(fd, zip_file.read(member))
++    finally:
++        os.close(fd)
+ 
+     return extracted_path
+ 

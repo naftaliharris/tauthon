@@ -1,0 +1,57 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dkjsone <221672629+dkjsone@users.noreply.github.com>
+Date: Wed, 20 Aug 2025 13:05:34 +0800
+Subject: [PATCH 06/25] Check symlink targets in the tar extraction fallback
+ (CVE-2025-8869)
+
+Without PEP 706 filters, pip extracted symbolic links from an sdist
+without looking at where they point.  A later member written "through"
+such a link landed outside the extraction directory.  Only extract a
+symbolic link if its target is itself a member of the archive.
+
+Upstream: https://github.com/pypa/pip/pull/13550 (pip 25.3).
+---
+ pip/_internal/utils/unpacking.py | 23 +++++++++++++++++++++++
+ 1 file changed, 23 insertions(+)
+
+diff --git a/pip/_internal/utils/unpacking.py b/pip/_internal/utils/unpacking.py
+index 31a22b3..8071e04 100644
+--- a/pip/_internal/utils/unpacking.py
++++ b/pip/_internal/utils/unpacking.py
+@@ -248,6 +248,21 @@ def untar_file(filename, location):
+         tar.close()
+ 
+ 
++def is_symlink_target_in_tar(tar, tarinfo):
++    # type: (tarfile.TarFile, tarfile.TarInfo) -> bool
++    """Check if the file the symbolic link points to is in the tar archive"""
++    linkname = os.path.join(os.path.dirname(tarinfo.name), tarinfo.linkname)
++
++    linkname = os.path.normpath(linkname)
++    linkname = linkname.replace("\\", "/")
++
++    try:
++        tar.getmember(linkname)
++        return True
++    except KeyError:
++        return False
++
++
+ def _untar_without_filter(
+         filename,  # type: str
+         location,  # type: str
+@@ -273,6 +288,14 @@ def _untar_without_filter(
+         if member.isdir():
+             ensure_dir(path)
+         elif member.issym():
++            if not is_symlink_target_in_tar(tar, member):
++                message = (
++                    'The tar file ({}) has a file ({}) trying to install '
++                    'outside target directory ({})'
++                )
++                raise InstallationError(
++                    message.format(filename, member.name, member.linkname)
++                )
+             try:
+                 # https://github.com/python/typeshed/issues/2673
+                 tar._extract_member(member, path)  # type: ignore
