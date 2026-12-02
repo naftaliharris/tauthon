@@ -1,0 +1,4 @@
+traceback.format_exception_only() no longer fails with UnboundLocalError
+for a SyntaxError whose line is empty, as at the end of a file with an
+unclosed parenthesis, and strips blank lines as the interpreter does. This
+broke the error reports of Mercurial 5.9.3 for hooks with syntax errors.

@@ -88,6 +88,27 @@ class TracebackCases(unittest.TestCase):
              ^
 SyntaxError: message\n""")
 
+    def test_blank_line(self):
+        # the line with the error is empty, as at the end of a file with an
+        # unclosed parenthesis ("(foo\n"); Mercurial 5.9.3 prints such
+        # errors of hooks with format_exception()
+        e = SyntaxError("invalid syntax", ("myfile.py", 2, 5, ""))
+        err = self.get_exception_format(self.make_raiser(e), SyntaxError)
+        self.assertEqual("".join(err), """\
+  File "myfile.py", line 2
+    
+        ^
+SyntaxError: invalid syntax\n""")
+
+    def test_blank_line_as_interpreter(self):
+        # blank lines as the interpreter prints them
+        for text in ("", "   ", "\t\n", "  x"):
+            e = SyntaxError("invalid syntax", ("myfile.py", 2, 5, text))
+            err = self.get_exception_format(self.make_raiser(e), SyntaxError)
+            with captured_output("stderr") as s:
+                sys.__excepthook__(SyntaxError, e, None)
+            self.assertEqual(s.getvalue(), "".join(err), repr(text))
+
     def test_bug737473(self):
         import os, tempfile, time
 
