@@ -1015,6 +1015,13 @@ class TestCase(object):
                                                text)
             raise self.failureException(msg)
 
+    # The names these methods have since Python 3.2 (bpo-10273, bpo-10242),
+    # as aliases, as for the Python 3 names of modules and functions
+    assertRegex = assertRegexpMatches
+    assertNotRegex = assertNotRegexpMatches
+    assertRaisesRegex = assertRaisesRegexp
+    assertCountEqual = assertItemsEqual
+
 
 class FunctionTestCase(TestCase):
     """A test case that wraps a test function.
