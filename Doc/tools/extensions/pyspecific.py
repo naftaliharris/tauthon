@@ -32,6 +32,8 @@ Body.enum.converters['loweralpha'] = \
 orig_visit_literal_block = HTMLTranslator.visit_literal_block
 def new_visit_literal_block(self, node):
     meta = self.builder.env.metadata[self.builder.current_docname]
+    if not hasattr(self.highlighter, 'trim_doctest_flags'):
+        return orig_visit_literal_block(self, node)
     old_trim_doctest_flags = self.highlighter.trim_doctest_flags
     if 'keepdoctest' in meta:
         self.highlighter.trim_doctest_flags = False
@@ -45,6 +47,8 @@ HTMLTranslator.visit_literal_block = new_visit_literal_block
 orig_depart_literal_block = LaTeXTranslator.depart_literal_block
 def new_depart_literal_block(self, node):
     meta = self.builder.env.metadata[self.curfilestack[-1]]
+    if not hasattr(self.highlighter, 'trim_doctest_flags'):
+        return orig_depart_literal_block(self, node)
     old_trim_doctest_flags = self.highlighter.trim_doctest_flags
     if 'keepdoctest' in meta:
         self.highlighter.trim_doctest_flags = False
@@ -54,6 +58,24 @@ def new_depart_literal_block(self, node):
         self.highlighter.trim_doctest_flags = old_trim_doctest_flags
 
 LaTeXTranslator.depart_literal_block = new_depart_literal_block
+
+# Sphinx 3.4 and newer trim the flags in a post-transform of their own
+# (its highlighter has no trim_doctest_flags, which the translators above
+# set), and leave alone the blocks marked trim_flags = False
+from docutils.transforms import Transform
+
+class KeepDoctestFlags(Transform):
+    # before Sphinx's TrimDoctestFlagsTransform (401)
+    default_priority = 400
+
+    def apply(self, **kwargs):
+        env = self.document.settings.env
+        if 'keepdoctest' not in env.metadata[env.docname]:
+            return
+        findall = getattr(self.document, 'findall', self.document.traverse)
+        for cls in (nodes.literal_block, nodes.doctest_block):
+            for node in findall(cls):
+                node['trim_flags'] = False
 
 # Support for marking up and linking to bugs.python.org issues
 
@@ -103,7 +125,11 @@ class ImplementationDetail(Directive):
 # Support for documenting decorators
 
 from sphinx import addnodes
-from sphinx.domains.python import PyModulelevel, PyClassmember
+try:
+    from sphinx.domains.python import PyFunction, PyMethod
+except ImportError:
+    from sphinx.domains.python import PyClassmember as PyMethod
+    from sphinx.domains.python import PyModulelevel as PyFunction
 
 class PyDecoratorMixin(object):
     def handle_signature(self, sig, signode):
@@ -114,16 +140,16 @@ class PyDecoratorMixin(object):
     def needs_arglist(self):
         return False
 
-class PyDecoratorFunction(PyDecoratorMixin, PyModulelevel):
+class PyDecoratorFunction(PyDecoratorMixin, PyFunction):
     def run(self):
         # a decorator function is a function after all
         self.name = 'py:function'
-        return PyModulelevel.run(self)
+        return PyFunction.run(self)
 
-class PyDecoratorMethod(PyDecoratorMixin, PyClassmember):
+class PyDecoratorMethod(PyDecoratorMixin, PyMethod):
     def run(self):
         self.name = 'py:method'
-        return PyClassmember.run(self)
+        return PyMethod.run(self)
 
 
 # Support for building "topic help" for pydoc
@@ -262,4 +288,6 @@ def setup(app):
     app.add_object_type('2to3fixer', '2to3fixer', '%s (2to3 fixer)')
     app.add_directive_to_domain('py', 'decorator', PyDecoratorFunction)
     app.add_directive_to_domain('py', 'decoratormethod', PyDecoratorMethod)
+    if hasattr(app, 'add_post_transform'):
+        app.add_post_transform(KeepDoctestFlags)
     return {'version': '1.0', 'parallel_read_safe': True}
