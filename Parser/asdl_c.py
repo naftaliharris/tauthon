@@ -18,6 +18,7 @@ TAUTHON_ADDED_LISTS = set([
     ("arguments", "kwonlyargs"),
     ("arguments", "kw_defaults"),
     ("arguments", "annotations"),
+    ("ClassDef", "keywords"),
 ])
 
 def get_c_type(name):

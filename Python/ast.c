@@ -3575,8 +3575,8 @@ ast_for_classdef(struct compiling *c, const node *n, asdl_seq *decorator_seq)
         classname = NEW_IDENTIFIER(CHILD(n, 1));
         if (!classname)
             return NULL;
-        return ClassDef(classname, NULL, NULL, NULL, NULL, s, decorator_seq, LINENO(n),
-                        n->n_col_offset, c->c_arena);
+        return ClassDef(classname, NULL, s, decorator_seq, NULL, NULL, NULL,
+                        LINENO(n), n->n_col_offset, c->c_arena);
     }
 
     if (TYPE(CHILD(n,3)) == RPAR) { /* class NAME '(' ')' ':' suite */
@@ -3586,8 +3586,8 @@ ast_for_classdef(struct compiling *c, const node *n, asdl_seq *decorator_seq)
         classname = NEW_IDENTIFIER(CHILD(n, 1));
         if (!classname)
             return NULL;
-        return ClassDef(classname, NULL, NULL, NULL, NULL, s, decorator_seq, LINENO(n),
-                        n->n_col_offset, c->c_arena);
+        return ClassDef(classname, NULL, s, decorator_seq, NULL, NULL, NULL,
+                        LINENO(n), n->n_col_offset, c->c_arena);
     }
 
     /* class NAME '(' arglist ')' ':' suite */
@@ -3610,9 +3610,10 @@ ast_for_classdef(struct compiling *c, const node *n, asdl_seq *decorator_seq)
     if (!classname)
         return NULL;
 
-    return ClassDef(classname, call->v.Call.args, call->v.Call.keywords,
-                    call->v.Call.starargs, call->v.Call.kwargs, s,
-                    decorator_seq, LINENO(n), n->n_col_offset, c->c_arena);
+    return ClassDef(classname, call->v.Call.args, s, decorator_seq,
+                    call->v.Call.keywords, call->v.Call.starargs,
+                    call->v.Call.kwargs, LINENO(n), n->n_col_offset,
+                    c->c_arena);
 }
 
 static stmt_ty
