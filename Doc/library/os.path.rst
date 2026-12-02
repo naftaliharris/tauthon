@@ -231,12 +231,20 @@ the :mod:`glob` module.)
    backward slashes. To normalize case, use :func:`normcase`.
 
 
-.. function:: realpath(path)
+.. function:: realpath(path, *, strict=False)
 
    Return the canonical path of the specified filename, eliminating any symbolic
    links encountered in the path (if they are supported by the operating system).
 
+   If a path doesn't exist or a symlink loop is encountered, and *strict* is
+   ``True``, :exc:`OSError` is raised. If *strict* is ``False``, the path is
+   resolved as far as possible and any remainder is appended without checking
+   whether it exists.
+
    .. versionadded:: 2.2
+
+   .. versionchanged:: 2.8
+      The *strict* parameter was added.
 
 
 .. function:: relpath(path[, start])

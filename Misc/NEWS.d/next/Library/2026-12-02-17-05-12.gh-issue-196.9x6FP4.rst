@@ -1,0 +1,3 @@
+:func:`os.path.realpath` accepts a keyword-only *strict* argument: when
+true, :exc:`OSError` is raised if a path does not exist or a symlink loop
+is encountered, as in Python 3.10.

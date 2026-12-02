@@ -463,8 +463,13 @@ else:  # use native Windows method on Windows
             path = os.getcwd()
         return normpath(path)
 
-# realpath is a no-op on systems without islink support
-realpath = abspath
+# realpath is abspath on systems without islink support
+def realpath(path, *, strict=False):
+    """Return the absolute version of a path; with strict, raise OSError if
+    it does not exist."""
+    if strict:
+        os.stat(path)
+    return abspath(path)
 # Win9x family and earlier have no Unicode filename support.
 supports_unicode_filenames = (hasattr(sys, "getwindowsversion") and
                               sys.getwindowsversion()[3] >= 2)

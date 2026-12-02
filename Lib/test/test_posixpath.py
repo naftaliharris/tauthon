@@ -343,6 +343,61 @@ class PosixPathTest(unittest.TestCase):
             finally:
                 test_support.unlink(ABSTFN)
 
+        @skip_if_ABSTFN_contains_backslash
+        def test_realpath_strict(self):
+            # Bug #43757: raise OSError in strict mode if we encounter
+            # a path that does not exist.
+            try:
+                os.symlink(ABSTFN+"1", ABSTFN)
+                self.assertRaises(OSError, realpath, ABSTFN, strict=True)
+                self.assertRaises(OSError, realpath, ABSTFN + "2", strict=True)
+            finally:
+                test_support.unlink(ABSTFN)
+
+        @skip_if_ABSTFN_contains_backslash
+        def test_realpath_symlink_loops_strict(self):
+            # Bug #43757, raise OSError if we get into an infinite symlink
+            # loop in strict mode.
+            try:
+                os.symlink(ABSTFN, ABSTFN)
+                self.assertRaises(OSError, realpath, ABSTFN, strict=True)
+
+                os.symlink(ABSTFN+"1", ABSTFN+"2")
+                os.symlink(ABSTFN+"2", ABSTFN+"1")
+                self.assertRaises(OSError, realpath, ABSTFN+"1", strict=True)
+                self.assertRaises(OSError, realpath, ABSTFN+"2", strict=True)
+
+                self.assertRaises(OSError, realpath, ABSTFN+"1/x", strict=True)
+                self.assertRaises(OSError, realpath, ABSTFN+"1/..", strict=True)
+                self.assertRaises(OSError, realpath, ABSTFN+"1/../x",
+                                  strict=True)
+                os.symlink(ABSTFN+"x", ABSTFN+"y")
+                self.assertRaises(OSError, realpath,
+                                  ABSTFN+"1/../" + basename(ABSTFN) + "y",
+                                  strict=True)
+                self.assertRaises(OSError, realpath,
+                                  ABSTFN+"1/../" + basename(ABSTFN) + "1",
+                                  strict=True)
+
+                os.symlink(basename(ABSTFN) + "a/b", ABSTFN+"a")
+                self.assertRaises(OSError, realpath, ABSTFN+"a", strict=True)
+
+                os.symlink("../" + basename(dirname(ABSTFN)) + "/" +
+                           basename(ABSTFN) + "c", ABSTFN+"c")
+                self.assertRaises(OSError, realpath, ABSTFN+"c", strict=True)
+
+                # Test using relative path as well.
+                with test_support.change_cwd(dirname(ABSTFN)):
+                    self.assertRaises(OSError, realpath, basename(ABSTFN),
+                                      strict=True)
+            finally:
+                test_support.unlink(ABSTFN)
+                test_support.unlink(ABSTFN+"1")
+                test_support.unlink(ABSTFN+"2")
+                test_support.unlink(ABSTFN+"y")
+                test_support.unlink(ABSTFN+"c")
+                test_support.unlink(ABSTFN+"a")
+
         def test_realpath_symlink_loops(self):
             # Bug #930024, return the path unchanged if we get into an infinite
             # symlink loop.
