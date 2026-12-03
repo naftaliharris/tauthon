@@ -2271,6 +2271,11 @@ class PyBuildExt(build_ext):
                              '-Wno-deprecated-declarations'):
                     if self.compiler_accepts(flag):
                         values['CFLAGS'] += ' ' + flag
+                # keep libffi's functions private to _ctypes, as the process
+                # may have loaded another libffi, as GLib does, and neither
+                # may call into the other
+                if self.compiler_accepts('-fvisibility=hidden'):
+                    values['CFLAGS'] += ' -fvisibility=hidden'
                 # quoted for the shell as pipes.quote does, as pipes imports
                 # io, whose C module is the host's when cross compiling
                 env = " ".join("%s='%s'" % (var, values[var].replace("'", "'\\''"))
