@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kim Davies <kim@cynosure.com.au>
+Date: Sun, 10 May 2026 12:44:47 -0700
+Subject: [PATCH 23/25] idna: reject oversized input up-front in encode() and
+ decode() (CVE-2026-45409)
+
+The CONTEXTJ fix for CVE-2024-3651 left other per-codepoint checks that
+scan the whole label, so a long crafted input still made encode() and
+decode() take quadratic time.  No valid domain is longer than 254
+characters, so reject longer input before validating it.
+
+Upstream: https://github.com/kjd/idna/commit/628fef84d3eda59321c21127e73dcd873db23ead
+(idna 3.14), backported to idna 2.10.
+---
+ pip/_vendor/idna/core.py | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/pip/_vendor/idna/core.py b/pip/_vendor/idna/core.py
+index cd4a446..be1968a 100644
+--- a/pip/_vendor/idna/core.py
++++ b/pip/_vendor/idna/core.py
+@@ -351,6 +351,10 @@ def encode(s, strict=False, uts46=False, std3_rules=False, transitional=False):
+         s = s.decode("ascii")
+     if uts46:
+         s = uts46_remap(s, std3_rules, transitional)
++    # Reject inputs that exceed the maximum DNS domain length up-front
++    # to avoid expensive computation on long inputs.
++    if not valid_string_length(s, trailing_dot=True):
++        raise IDNAError('Domain too long')
+     trailing_dot = False
+     result = []
+     if strict:
+@@ -382,6 +386,10 @@ def decode(s, strict=False, uts46=False, std3_rules=False):
+         s = s.decode("ascii")
+     if uts46:
+         s = uts46_remap(s, std3_rules, False)
++    # Reject inputs that exceed the maximum DNS domain length up-front
++    # to avoid expensive computation on long inputs.
++    if not valid_string_length(s, trailing_dot=True):
++        raise IDNAError('Domain too long')
+     trailing_dot = False
+     result = []
+     if not strict:

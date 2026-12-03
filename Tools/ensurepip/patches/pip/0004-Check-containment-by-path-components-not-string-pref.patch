@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Damian Shaw <damian.peter.shaw@gmail.com>
+Date: Sat, 31 Oct 2026 14:35:46 -0400
+Subject: [PATCH 04/25] Check containment by path components, not string prefix
+ (CVE-2026-1703)
+
+is_within_directory() compared os.path.commonprefix() of the two paths,
+which works character by character: "/tmp/dest-evil/x" counted as being
+inside "/tmp/dest".  A crafted wheel or sdist could so write files next
+to the installation directory, into any directory whose name starts
+with it.  Compare against the directory followed by a separator instead,
+which also stays right for a filesystem root and doubled-slash roots.
+
+Upstream: https://github.com/pypa/pip/pull/13777 (Seth Michael Larson,
+pip 26.0, os.path.commonpath) and Damian Shaw's follow-ups 7ff8bdd8
+("Fix is_within_directory for doubled-slash roots") and 644cb2bd ("Fix
+containment checks for filesystem roots"), whose final form is used here
+because os.path.commonpath() does not exist in Python 2.
+---
+ pip/_internal/utils/unpacking.py | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/pip/_internal/utils/unpacking.py b/pip/_internal/utils/unpacking.py
+index 620f31e..fd3e4dd 100644
+--- a/pip/_internal/utils/unpacking.py
++++ b/pip/_internal/utils/unpacking.py
+@@ -88,12 +88,14 @@ def is_within_directory(directory, target):
+     # type: ((Union[str, Text]), (Union[str, Text])) -> bool
+     """
+     Return true if the absolute path of target is within the directory
++    (including when target is equal to the directory).
+     """
+     abs_directory = os.path.abspath(directory)
+     abs_target = os.path.abspath(target)
+ 
+-    prefix = os.path.commonprefix([abs_directory, abs_target])
+-    return prefix == abs_directory
++    return abs_target == abs_directory or abs_target.startswith(
++        os.path.join(abs_directory, '')
++    )
+ 
+ 
+ def set_extracted_file_to_default_mode_plus_executable(path):

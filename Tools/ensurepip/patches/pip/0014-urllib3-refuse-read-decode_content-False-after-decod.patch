@@ -1,0 +1,48 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ousret <ahmed.tahri@cloudnursery.dev>
+Date: Thu, 17 Nov 2022 01:40:19 +0100
+Subject: [PATCH 14/25] urllib3: refuse read(decode_content=False) after
+ decoded reads
+
+Prevent issue in HTTPResponse().read() when decoded_content is True and
+then False, provided it has initialized an eligible decoder
+(decompressor) and did decode once.  Needed by the fix for
+CVE-2026-21441.
+
+Upstream: https://github.com/urllib3/urllib3/commit/cefd1dbba6a20ea4f017e6e472f9ada3a8a743e0
+(urllib3 2.0).  Backport to 1.26 by Salvatore Bonaccorso, taken from
+Debian (bookworm).
+---
+ pip/_vendor/urllib3/response.py | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/pip/_vendor/urllib3/response.py b/pip/_vendor/urllib3/response.py
+index 8633043..b50d7c5 100644
+--- a/pip/_vendor/urllib3/response.py
++++ b/pip/_vendor/urllib3/response.py
+@@ -238,6 +238,7 @@ class HTTPResponse(io.IOBase):
+         self.reason = reason
+         self.strict = strict
+         self.decode_content = decode_content
++        self._has_decoded_content = False
+         self.retries = retries
+         self.enforce_content_length = enforce_content_length
+         self.auto_close = auto_close
+@@ -410,11 +411,17 @@ class HTTPResponse(io.IOBase):
+         Decode the data passed in and potentially flush the decoder.
+         """
+         if not decode_content:
++            if self._has_decoded_content:
++                raise RuntimeError(
++                    "Calling read(decode_content=False) is not supported after "
++                    "read(decode_content=True) was called."
++                )
+             return data
+ 
+         try:
+             if self._decoder:
+                 data = self._decoder.decompress(data)
++                self._has_decoded_content = True
+         except self.DECODER_ERROR_CLASSES as e:
+             content_encoding = self.headers.get("content-encoding", "").lower()
+             raise DecodeError(

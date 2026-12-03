@@ -1,0 +1,68 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Daemonratte <daemonratte@daemonratte.net>
+Date: Wed, 2 Dec 2026 23:37:54 +0100
+Subject: [PATCH 21/25] requests: extract each zipped path once per process
+
+Since the fix for CVE-2026-25645, extract_zipped_paths() writes a new
+temporary file on every call.  requests 2.25 calls it from
+HTTPAdapter.cert_verify(), that is for every HTTPS request, so pip
+running from a zip archive left one copy of the CA bundle per request
+in the temporary directory.  Remember the copy for the rest of the
+process and remove it at exit.  (Newer requests load the CA bundle once
+at import time and are not affected.)
+---
+ pip/_vendor/requests/utils.py | 20 ++++++++++++++++++++
+ 1 file changed, 20 insertions(+)
+
+diff --git a/pip/_vendor/requests/utils.py b/pip/_vendor/requests/utils.py
+index 89e2922..8fb6541 100644
+--- a/pip/_vendor/requests/utils.py
++++ b/pip/_vendor/requests/utils.py
+@@ -8,6 +8,7 @@ This module provides utility functions that are used within Requests
+ that are also useful for external consumption.
+ """
+ 
++import atexit
+ import codecs
+ import contextlib
+ import io
+@@ -225,6 +226,20 @@ def guess_filename(obj):
+         return os.path.basename(name)
+ 
+ 
++# Copies made by extract_zipped_paths(), which runs for every HTTPS request:
++# extract each member only once per process, and remove the copies at exit.
++_extracted_zipped_paths = {}
++
++
++@atexit.register
++def _remove_extracted_zipped_paths():
++    for extracted_path in _extracted_zipped_paths.values():
++        try:
++            os.remove(extracted_path)
++        except OSError:
++            pass
++
++
+ def extract_zipped_paths(path):
+     """Replace nonexistent paths that look like they refer to a member of a zip
+     archive with the location of an extracted copy of the target, or else
+@@ -234,6 +249,10 @@ def extract_zipped_paths(path):
+         # this is already a valid path, no need to do anything further
+         return path
+ 
++    extracted_path = _extracted_zipped_paths.get(path)
++    if extracted_path is not None and os.path.exists(extracted_path):
++        return extracted_path
++
+     # find the first valid part of the provided path and treat that as a zip archive
+     # assume the rest of the path is the name of a member in the archive
+     archive, member = os.path.split(path)
+@@ -256,6 +275,7 @@ def extract_zipped_paths(path):
+     finally:
+         os.close(fd)
+ 
++    _extracted_zipped_paths[path] = extracted_path
+     return extracted_path
+ 
+ 

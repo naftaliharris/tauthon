@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Daemonratte <daemonratte@daemonratte.net>
+Date: Wed, 2 Dec 2026 23:38:38 +0100
+Subject: [PATCH 25/25] Update the vendored certifi CA bundle to 2026.11.20
+
+The bundle of 2020.11.08 still trusts roots that Mozilla has since
+removed, among them the three TrustCor roots (CVE-2022-23491) and the
+Entrust roots, and lacks the roots added since.  Take cacert.pem from
+certifi 2026.11.20.  certifi's code is kept, as newer certifi releases
+require Python 3.
+---
+ pip/_vendor/certifi/__init__.py | 2 +-
+ pip/_vendor/vendor.txt          | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/pip/_vendor/certifi/__init__.py b/pip/_vendor/certifi/__init__.py
+index 4e5133b..835c1a6 100644
+--- a/pip/_vendor/certifi/__init__.py
++++ b/pip/_vendor/certifi/__init__.py
+@@ -1,3 +1,3 @@
+ from .core import contents, where
+ 
+-__version__ = "2020.11.08"
++__version__ = "2026.11.20"
+diff --git a/pip/_vendor/vendor.txt b/pip/_vendor/vendor.txt
+index ec161eb..ce6fe4c 100644
+--- a/pip/_vendor/vendor.txt
++++ b/pip/_vendor/vendor.txt
+@@ -12,7 +12,7 @@ pep517==0.9.1
+ progress==1.5
+ pyparsing==2.4.7
+ requests==2.25.0
+-    certifi==2020.11.08
++    certifi==2026.11.20
+     chardet==3.0.4
+     idna==2.10
+     urllib3==1.26.20

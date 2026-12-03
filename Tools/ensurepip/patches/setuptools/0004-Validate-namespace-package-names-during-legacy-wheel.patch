@@ -1,0 +1,72 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: "Jason R. Coombs" <jaraco@jaraco.com>
+Date: Thu, 10 Sep 2026 20:20:26 +0000
+Subject: [PATCH 4/4] Validate namespace package names during legacy wheel
+ installation
+
+Entries in a wheel's namespace_packages.txt were split on '.' and passed
+straight to os.path.join, which interprets its arguments as paths. An entry
+that is absolute, drive-qualified, or UNC therefore discarded the
+destination egg directory entirely and placed a fixed-content __init__.py
+at a path chosen by the wheel.  Namespace entries are now validated as
+dotted module names on every platform, with a containment check as
+defense in depth.
+
+This sink is reachable only through setup_requires (and easy_install),
+which install wheels as eggs.
+
+Upstream: https://github.com/pypa/setuptools/commit/6d07b8d17890dda58d944ac51e58f54af92d52af
+(setuptools 84.1.0), GHSA-xmj3-9gf7-h52w.  str.isidentifier() does not
+exist in Python 2, so the identifier check is a regular expression for
+Python 2 identifiers.
+---
+ setuptools/wheel.py | 29 ++++++++++++++++++++++++++++-
+ 1 file changed, 28 insertions(+), 1 deletion(-)
+
+diff --git a/setuptools/wheel.py b/setuptools/wheel.py
+index 025aaa8..9c85143 100644
+--- a/setuptools/wheel.py
++++ b/setuptools/wheel.py
+@@ -57,6 +57,33 @@ def unpack(src_dir, dst_dir):
+         os.rmdir(dirpath)
+ 
+ 
++def _resolve_namespace_dir(destination_eggdir, mod):
++    r"""
++    Return the directory for namespace package `mod` under `destination_eggdir`.
++
++    `mod` is a dotted module name, so every component must be an identifier.
++    ``os.path.join`` interprets its arguments as paths, so a component that is
++    absolute, drive-qualified, or UNC discards `destination_eggdir` entirely,
++    and one containing a separator escapes it (GHSA-xmj3-9gf7-h52w). Only
++    Windows treats a drive letter that way, but an absolute POSIX path escapes
++    just as readily, so the name is validated on every platform.
++    """
++    parts = mod.split('.')
++
++    if not all(re.match(r'[A-Za-z_][A-Za-z0-9_]*\Z', part) for part in parts):
++        raise ValueError("invalid namespace package name: {!r}".format(mod))
++
++    dest = os.path.join(destination_eggdir, *parts)
++
++    # Belt and braces: confirm the result really does resolve within the egg
++    # directory, catching an escape through a symlink already present in it.
++    root = os.path.realpath(destination_eggdir)
++    if not os.path.realpath(dest).startswith(os.path.join(root, '')):
++        raise ValueError("invalid namespace package name: {!r}".format(mod))
++
++    return dest
++
++
+ class Wheel:
+ 
+     def __init__(self, filename):
+@@ -211,7 +238,7 @@ class Wheel:
+             with open(namespace_packages) as fp:
+                 namespace_packages = fp.read().split()
+             for mod in namespace_packages:
+-                mod_dir = os.path.join(destination_eggdir, *mod.split('.'))
++                mod_dir = _resolve_namespace_dir(destination_eggdir, mod)
+                 mod_init = os.path.join(mod_dir, '__init__.py')
+                 if not os.path.exists(mod_dir):
+                     os.mkdir(mod_dir)
