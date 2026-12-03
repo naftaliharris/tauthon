@@ -26,6 +26,10 @@ scenarios for parsing, and for backward compatibility purposes, some
 parsing quirks from older RFCs are retained. The testcases in
 test_urlparse.py provides a good indicator of parsing behavior.
 
+The WHATWG URL Parser spec should also be considered.  We are not compliant with
+it either due to existing user code API behavior expectations (Hyrum's Law).
+It serves as a useful guide when making changes.
+
 """
 
 import re
@@ -61,6 +65,10 @@ scheme_chars = ('abcdefghijklmnopqrstuvwxyz'
                 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
                 '0123456789'
                 '+-.')
+
+# Leading and trailing C0 control and space to be stripped per WHATWG spec.
+# == "".join([chr(i) for i in range(0, 0x20 + 1)])
+_WHATWG_C0_CONTROL_OR_SPACE = '\x00\x01\x02\x03\x04\x05\x06\x07\x08\t\n\x0b\x0c\r\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f '
 
 # Unsafe bytes to be removed per WHATWG spec
 _UNSAFE_URL_BYTES_TO_REMOVE = ['\t', '\r', '\n']
@@ -187,6 +195,96 @@ def _checknetloc(netloc):
                              "under NFKC normalization"
                              % netloc)
 
+def _check_bracketed_netloc(netloc):
+    # Note that this function must mirror the splitting
+    # done in NetlocResultMixins._hostinfo().
+    hostname_and_port = netloc.rpartition('@')[2]
+    before_bracket, have_open_br, bracketed = hostname_and_port.partition('[')
+    if have_open_br:
+        # No data is allowed before a bracket.
+        if before_bracket:
+            raise ValueError("Invalid IPv6 URL")
+        hostname, _, port = bracketed.partition(']')
+        # No data is allowed after the bracket but before the port delimiter.
+        if port and not port.startswith(":"):
+            raise ValueError("Invalid IPv6 URL")
+    else:
+        hostname, _, port = hostname_and_port.partition(':')
+    _check_bracketed_host(hostname)
+
+# Valid bracketed hosts are defined in
+# https://www.rfc-editor.org/rfc/rfc3986#page-49 and https://url.spec.whatwg.org/
+def _check_bracketed_host(hostname):
+    if hostname.startswith('v'):
+        if not re.match(r"\Av[a-fA-F0-9]+\..+\Z", hostname):
+            raise ValueError("IPvFuture address is invalid")
+    elif _is_ipv4_address(hostname):
+        raise ValueError("An IPv4 address cannot be in brackets")
+    elif not _is_ipv6_address(hostname):
+        raise ValueError("%s does not appear to be an IPv4 or IPv6 address" % hostname)
+
+# The address literals ipaddress.ip_address() of Python 3 takes, which
+# urlsplit() of Python 3 uses here: no name lookups, no inet_aton() forms
+# such as "127.1", the same result on every platform
+_DECIMAL_DIGITS = frozenset('0123456789')
+_HEX_DIGITS = frozenset('0123456789abcdefABCDEF')
+
+def _is_ipv4_address(address):
+    octets = address.split('.')
+    if len(octets) != 4:
+        return False
+    for octet in octets:
+        if not (0 < len(octet) <= 3 and _DECIMAL_DIGITS.issuperset(octet)):
+            return False
+        # no leading zeros: they are octal to some parsers
+        if octet[0] == '0' and octet != '0' or int(octet) > 255:
+            return False
+    return True
+
+def _is_ipv6_address(address):
+    address, percent, scope_id = address.partition('%')
+    if percent and (not scope_id or '%' in scope_id):
+        return False
+    parts = address.split(':')
+    if len(parts) < 3:
+        return False
+    if '.' in parts[-1]:
+        # an IPv4 address in the last 32 bits
+        if not _is_ipv4_address(parts.pop()):
+            return False
+        parts += ['0', '0']
+    if len(parts) > 9:
+        return False
+    skips = [i for i in range(1, len(parts) - 1) if not parts[i]]
+    if len(skips) > 1:
+        # more than one "::"
+        return False
+    if skips:
+        parts_hi = skips[0]
+        parts_lo = len(parts) - parts_hi - 1
+        if not parts[0]:
+            # a leading ':' only as part of "::"
+            parts_hi -= 1
+            if parts_hi:
+                return False
+        if not parts[-1]:
+            # a trailing ':' only as part of "::"
+            parts_lo -= 1
+            if parts_lo:
+                return False
+        # "::" stands for at least one hextet
+        if parts_hi + parts_lo > 7:
+            return False
+        hextets = parts[:parts_hi] + parts[len(parts) - parts_lo:]
+    elif len(parts) == 8:
+        hextets = parts
+    else:
+        return False
+    for hextet in hextets:
+        if not (0 < len(hextet) <= 4 and _HEX_DIGITS.issuperset(hextet)):
+            return False
+    return True
+
 def urlsplit(url, scheme='', allow_fragments=True):
     """Parse a URL into 5 components:
     <scheme>://<netloc>/<path>?<query>#<fragment>
@@ -200,13 +298,17 @@ def urlsplit(url, scheme='', allow_fragments=True):
         return cached
     if len(_parse_cache) >= MAX_CACHE_SIZE: # avoid runaway growth
         clear_cache()
+    # Only lstrip url as some applications rely on preserving trailing space.
+    # (https://url.spec.whatwg.org/#concept-basic-url-parser would strip both)
+    url = url.lstrip(_WHATWG_C0_CONTROL_OR_SPACE)
+    scheme = scheme.strip(_WHATWG_C0_CONTROL_OR_SPACE)
     netloc = query = fragment = ''
 
     for b in _UNSAFE_URL_BYTES_TO_REMOVE:
         url = url.replace(b, "")
 
     i = url.find(':')
-    if i > 0:
+    if i > 0 and ord(url[0]) < 128 and url[0].isalpha():
         if url[:i] == 'http': # optimize the common case
             scheme = url[:i].lower()
             url = url[i+1:]
@@ -215,6 +317,8 @@ def urlsplit(url, scheme='', allow_fragments=True):
                 if (('[' in netloc and ']' not in netloc) or
                         (']' in netloc and '[' not in netloc)):
                     raise ValueError("Invalid IPv6 URL")
+                if '[' in netloc and ']' in netloc:
+                    _check_bracketed_netloc(netloc)
             if allow_fragments and '#' in url:
                 url, fragment = url.split('#', 1)
             if '?' in url:
@@ -239,6 +343,8 @@ def urlsplit(url, scheme='', allow_fragments=True):
         if (('[' in netloc and ']' not in netloc) or
                 (']' in netloc and '[' not in netloc)):
             raise ValueError("Invalid IPv6 URL")
+        if '[' in netloc and ']' in netloc:
+            _check_bracketed_netloc(netloc)
     if allow_fragments and '#' in url:
         url, fragment = url.split('#', 1)
     if '?' in url:

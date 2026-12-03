@@ -520,6 +520,77 @@ class UrlParseTestCase(unittest.TestCase):
         self.assertEqual(p2.scheme, 'tel')
         self.assertEqual(p2.path, '+31641044153')
 
+    def test_invalid_bracketed_hosts(self):
+        self.assertRaises(ValueError, urlparse.urlsplit, 'Scheme://user@[192.0.2.146]/Path?Query')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'Scheme://user@[important.com:8000]/Path?Query')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'Scheme://user@[v123r.IP]/Path?Query')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'Scheme://user@[v12ae]/Path?Query')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'Scheme://user@[v.IP]/Path?Query')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'Scheme://user@[v123.]/Path?Query')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'Scheme://user@[v]/Path?Query')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'Scheme://user@[0439:23af::2309::fae7:1234]/Path?Query')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'Scheme://user@[0439:23af:2309::fae7:1234:2342:438e:192.0.2.146]/Path?Query')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'Scheme://user@]v6a.ip[/Path')
+        # host names are not looked up, nor are the short forms of inet_aton()
+        # taken for IPv4 addresses
+        self.assertRaises(ValueError, urlparse.urlsplit, 'Scheme://[localhost]/Path')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'Scheme://[127.1]/Path')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'Scheme://[0x7f.0.0.1]/Path')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'Scheme://[::ffff:127.1]/Path')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'Scheme://[::1%]/Path')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'scheme://prefix.[v6a.ip]')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'scheme://[v6a.ip].suffix')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'scheme://prefix.[v6a.ip]/')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'scheme://[v6a.ip].suffix/')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'scheme://prefix.[v6a.ip]?')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'scheme://[v6a.ip].suffix?')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'scheme://prefix.[::1]')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'scheme://[::1].suffix')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'scheme://prefix.[::1]/')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'scheme://[::1].suffix/')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'scheme://prefix.[::1]?')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'scheme://[::1].suffix?')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'scheme://prefix.[::1]:a')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'scheme://[::1].suffix:a')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'scheme://prefix.[::1]:a1')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'scheme://[::1].suffix:a1')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'scheme://prefix.[::1]:1a')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'scheme://[::1].suffix:1a')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'scheme://prefix.[::1]:')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'scheme://[::1].suffix:/')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'scheme://prefix.[::1]:?')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'scheme://user@prefix.[v6a.ip]')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'scheme://user@[v6a.ip].suffix')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'scheme://[v6a.ip')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'scheme://v6a.ip]')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'scheme://]v6a.ip[')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'scheme://]v6a.ip')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'scheme://v6a.ip[')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'scheme://prefix.[v6a.ip')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'scheme://v6a.ip].suffix')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'scheme://prefix]v6a.ip[suffix')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'scheme://prefix]v6a.ip')
+        self.assertRaises(ValueError, urlparse.urlsplit, 'scheme://v6a.ip[suffix')
+
+    def test_splitting_bracketed_hosts(self):
+        p1 = urlparse.urlsplit('scheme://user@[v6a.ip]:1234/path?query')
+        self.assertEqual(p1.hostname, 'v6a.ip')
+        self.assertEqual(p1.username, 'user')
+        self.assertEqual(p1.path, '/path')
+        self.assertEqual(p1.port, 1234)
+        p2 = urlparse.urlsplit('scheme://user@[0439:23af:2309::fae7%test]/path?query')
+        self.assertEqual(p2.hostname, '0439:23af:2309::fae7%test')
+        self.assertEqual(p2.username, 'user')
+        self.assertEqual(p2.path, '/path')
+        self.assertIs(p2.port, None)
+        p3 = urlparse.urlsplit('scheme://user@[0439:23af:2309::fae7:1234:192.0.2.146%test]/path?query')
+        self.assertEqual(p3.hostname, '0439:23af:2309::fae7:1234:192.0.2.146%test')
+        self.assertEqual(p3.username, 'user')
+        self.assertEqual(p3.path, '/path')
+        # an IPv4-mapped address and a numeric zone ID
+        p4 = urlparse.urlsplit('scheme://[::ffff:192.0.2.146%3]:80/path')
+        self.assertEqual(p4.hostname, '::ffff:192.0.2.146%3')
+        self.assertEqual(p4.port, 80)
 
     def test_telurl_params(self):
         p1 = urlparse.urlparse('tel:123-4;phone-context=+1-650-516')
@@ -572,6 +643,65 @@ class UrlParseTestCase(unittest.TestCase):
         self.assertEqual(p.port, None)
         self.assertEqual(p.geturl(), b"http://www.python.org/javascript:alert('msg')/#frag")
 
+    def test_urlsplit_strip_url(self):
+        noise = "".join(map(chr, range(0, 0x20 + 1)))
+        base_url = "http://User:Pass@www.python.org:080/doc/?query=yes#frag"
+
+        url = (noise + base_url).decode("utf8")
+        p = urlparse.urlsplit(url)
+        self.assertEqual(p.scheme, u"http")
+        self.assertEqual(p.netloc, u"User:Pass@www.python.org:080")
+        self.assertEqual(p.path, u"/doc/")
+        self.assertEqual(p.query, u"query=yes")
+        self.assertEqual(p.fragment, u"frag")
+        self.assertEqual(p.username, u"User")
+        self.assertEqual(p.password, u"Pass")
+        self.assertEqual(p.hostname, u"www.python.org")
+        self.assertEqual(p.port, 80)
+        self.assertEqual(p.geturl(), base_url.decode("utf8"))
+
+        url = noise + base_url
+        p = urlparse.urlsplit(url)
+        self.assertEqual(p.scheme, b"http")
+        self.assertEqual(p.netloc, b"User:Pass@www.python.org:080")
+        self.assertEqual(p.path, b"/doc/")
+        self.assertEqual(p.query, b"query=yes")
+        self.assertEqual(p.fragment, b"frag")
+        self.assertEqual(p.username, b"User")
+        self.assertEqual(p.password, b"Pass")
+        self.assertEqual(p.hostname, b"www.python.org")
+        self.assertEqual(p.port, 80)
+        self.assertEqual(p.geturl(), base_url)
+
+        # Test that trailing space is preserved as some applications rely on
+        # this within query strings.
+        query_spaces_url = "https://www.python.org:88/doc/?query=    "
+        p = urlparse.urlsplit(noise + query_spaces_url)
+        self.assertEqual(p.scheme, "https")
+        self.assertEqual(p.netloc, "www.python.org:88")
+        self.assertEqual(p.path, "/doc/")
+        self.assertEqual(p.query, "query=    ")
+        self.assertEqual(p.port, 88)
+        self.assertEqual(p.geturl(), query_spaces_url)
+
+        p = urlparse.urlsplit("www.pypi.org ")
+        # That "hostname" gets considered a "path" due to the
+        # trailing space and our existing logic...  YUCK...
+        # and re-assembles via geturl aka unurlsplit into the original.
+        # django.core.validators.URLValidator (at least through v3.2) relies on
+        # this, for better or worse, to catch it in a ValidationError via its
+        # regular expressions.
+        # Here we test the basic round trip concept of such a trailing space.
+        self.assertEqual(urlparse.urlunsplit(p), "www.pypi.org ")
+
+        # with scheme as cache-key
+        url = "//www.python.org/"
+        scheme = noise + "https" + noise
+        for _ in range(2):
+            p = urlparse.urlsplit(url, scheme=scheme)
+            self.assertEqual(p.scheme, "https")
+            self.assertEqual(p.geturl(), "https://www.python.org/")
+
     def test_attributes_bad_port(self):
         """Check handling of non-integer ports."""
         p = urlparse.urlsplit("http://www.example.net:foo")
@@ -581,6 +711,23 @@ class UrlParseTestCase(unittest.TestCase):
         p = urlparse.urlparse("http://www.example.net:foo")
         self.assertEqual(p.netloc, "www.example.net:foo")
         self.assertRaises(ValueError, lambda: p.port)
+
+    def test_attributes_bad_scheme(self):
+        """Check handling of invalid schemes."""
+        for bytes in (False, True):
+            for parse in (urlparse.urlsplit, urlparse.urlparse):
+                for scheme in (u".", u"+", u"-", u"0", u"http&", u"\xe0http"):
+                    url = scheme + u"://www.example.net"
+                    if bytes:
+                        if all(ord(c) < 128 for c in url):
+                            url = url.encode("ascii")
+                        else:
+                            continue
+                    p = parse(url)
+                    if bytes:
+                        self.assertEqual(p.scheme, b"")
+                    else:
+                        self.assertEqual(p.scheme, u"")
 
     def test_attributes_without_netloc(self):
         # This example is straight from RFC 3261.  It looks like it

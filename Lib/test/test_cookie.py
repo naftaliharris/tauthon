@@ -1,6 +1,7 @@
 # Simple test suite for Cookie.py
 
-from test.test_support import run_unittest, run_doctest, check_warnings
+from test.test_support import run_unittest, run_doctest, check_warnings, requires_resource
+from test import support
 import unittest
 import Cookie
 import pickle
@@ -16,10 +17,10 @@ class CookieTests(unittest.TestCase):
               'output': 'Set-Cookie: chips=ahoy\nSet-Cookie: vienna=finger',
             },
 
-            { 'data': 'keebler="E=mc2; L=\\"Loves\\"; fudge=\\012;"',
-              'dict': {'keebler' : 'E=mc2; L="Loves"; fudge=\012;'},
-              'repr': '''<SimpleCookie: keebler='E=mc2; L="Loves"; fudge=\\n;'>''',
-              'output': 'Set-Cookie: keebler="E=mc2; L=\\"Loves\\"; fudge=\\012;"',
+            { 'data': 'keebler="E=mc2; L=\\"Loves\\"; fudge=;"',
+              'dict': {'keebler' : 'E=mc2; L="Loves"; fudge=;'},
+              'repr': '''<SimpleCookie: keebler='E=mc2; L="Loves"; fudge=;'>''',
+              'output': 'Set-Cookie: keebler="E=mc2; L=\\"Loves\\"; fudge=;"',
             },
 
             # Check illegal cookies that have an '=' char in an unquoted value
@@ -51,6 +52,41 @@ class CookieTests(unittest.TestCase):
             self.assertEqual(C.output(sep='\n'), case['output'])
             for k, v in sorted(case['dict'].iteritems()):
                 self.assertEqual(C[k].value, v)
+
+    def test_unquote(self):
+        cases = [
+            (r'a="b=\""', 'b="'),
+            (r'a="b=\\"', 'b=\\'),
+            (r'a="b=\="', 'b=='),
+            (r'a="b=\n"', 'b=n'),
+            (r'a="b=\042"', 'b="'),
+            (r'a="b=\134"', 'b=\\'),
+            (r'a="b=\377"', 'b=\xff'),
+            (r'a="b=\400"', 'b=400'),
+            (r'a="b=\42"', 'b=42'),
+            (r'a="b=\\042"', 'b=\\042'),
+            (r'a="b=\\134"', 'b=\\134'),
+            (r'a="b=\\\""', 'b=\\"'),
+            (r'a="b=\\\042"', 'b=\\"'),
+            (r'a="b=\134\""', 'b=\\"'),
+            (r'a="b=\134\042"', 'b=\\"'),
+        ]
+        for encoded, decoded in cases:
+            C = Cookie.SimpleCookie()
+            C.load(encoded)
+            self.assertEqual(C['a'].value, decoded)
+
+    @requires_resource('cpu')
+    def test_unquote_large(self):
+        n = 10**6
+        for encoded in r'\\', r'\134':
+            data = 'a="b=' + encoded*n + ';"'
+            C = Cookie.SimpleCookie()
+            C.load(data)
+            value = C['a'].value
+            self.assertEqual(value[:3], 'b=\\')
+            self.assertEqual(value[-2:], '\\;')
+            self.assertEqual(len(value), n + 3)
 
     def test_load(self):
         C = Cookie.SimpleCookie()
@@ -168,6 +204,50 @@ class CookieTests(unittest.TestCase):
             C1 = pickle.loads(pickle.dumps(C, protocol=proto))
             self.assertEqual(C1.output(), expected_output)
 
+
+    def test_control_characters(self):
+        for c0 in support.control_characters_c0():
+            morsel = Cookie.Morsel()
+
+            # .__setitem__()
+            with self.assertRaises(Cookie.CookieError):
+                morsel[c0] = "val"
+            with self.assertRaises(Cookie.CookieError):
+                morsel["path"] = c0
+
+            # .setdefault() - not yet available
+            #with self.assertRaises(Cookie.CookieError):
+            #    morsel.setdefault("path", c0)
+            #with self.assertRaises(Cookie.CookieError):
+            #    morsel.setdefault(c0, "val")
+
+            # .set()
+            with self.assertRaises(Cookie.CookieError):
+                morsel.set(c0, "val", "coded-value")
+            with self.assertRaises(Cookie.CookieError):
+                morsel.set("path", c0, "coded-value")
+            with self.assertRaises(Cookie.CookieError):
+                morsel.set("path", "val", c0)
+
+    def test_control_characters_output(self):
+        # Tests that even if the internals of Morsel are modified
+        # that a call to .output() has control character safeguards.
+        for c0 in support.control_characters_c0():
+            morsel = Cookie.Morsel()
+            morsel.set("key", "value", "coded-value")
+            morsel.key = c0  # Override private variable.
+            cookie = Cookie.SimpleCookie()
+            cookie["cookie"] = morsel
+            with self.assertRaises(Cookie.CookieError):
+                cookie.output()
+
+            morsel = Cookie.Morsel()
+            morsel.set("key", "value", "coded-value")
+            morsel.coded_value = c0  # Override private variable.
+            cookie = Cookie.SimpleCookie()
+            cookie["cookie"] = morsel
+            with self.assertRaises(Cookie.CookieError):
+                cookie.output()
 
 def test_main():
     run_unittest(CookieTests)
