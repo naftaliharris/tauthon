@@ -440,8 +440,8 @@ class BasicSocketTests(unittest.TestCase):
         self.assertLessEqual(status, 15)
         # Version string as returned by {Open,Libre}SSL, the format might change
         if IS_LIBRESSL:
-            self.assertTrue(s.startswith("LibreSSL {:d}".format(major)),
-                            (s, t, hex(n)))
+            # the version number is always 2.0.0 (0x20000000)
+            self.assertTrue(s.startswith("LibreSSL "), (s, t, hex(n)))
         elif major >= 3:
             # since 3.0 the version number has the patch release where fix
             # was, and fix is 0 (as CPython's test does)

@@ -664,9 +664,6 @@ newPySSLSocket(PySSLContext *sslctx, PySocketSockObject *sock,
     Py_INCREF(sslctx);
 
     /* Make sure the SSL error state is initialized */
-#if (OPENSSL_VERSION_NUMBER < 0x40000000L)
-    (void) ERR_get_state();
-#endif
     ERR_clear_error();
 
     PySSL_BEGIN_ALLOW_THREADS
@@ -987,23 +984,15 @@ _get_peer_alt_names (X509 *certificate) {
        then iterates through the stack to add the
        names. */
 
-    int i, j;
+    int j;
     PyObject *peer_alt_names = Py_None;
     PyObject *v = NULL, *t;
-    const X509_EXTENSION *ext = NULL;
     GENERAL_NAMES *names = NULL;
     GENERAL_NAME *name;
-    const X509V3_EXT_METHOD *method;
     BIO *biobuf = NULL;
     char buf[2048];
     char *vptr;
     int len;
-    /* Issue #2973: ASN1_item_d2i() API changed in OpenSSL 0.9.6m */
-#if OPENSSL_VERSION_NUMBER >= 0x009060dfL
-    const unsigned char *p;
-#else
-    unsigned char *p;
-#endif
 
     if (certificate == NULL)
         return peer_alt_names;
@@ -1011,49 +1000,14 @@ _get_peer_alt_names (X509 *certificate) {
     /* get a memory buffer */
     biobuf = BIO_new(BIO_s_mem());
 
-    i = -1;
-    while ((i = X509_get_ext_by_NID(
-                    certificate, NID_subject_alt_name, i)) >= 0) {
-
+    names = (GENERAL_NAMES *)X509_get_ext_d2i(
+        certificate, NID_subject_alt_name, NULL, NULL);
+    if (names != NULL) {
         if (peer_alt_names == Py_None) {
             peer_alt_names = PyList_New(0);
             if (peer_alt_names == NULL)
                 goto fail;
         }
-
-        /* now decode the altName */
-        ext = X509_get_ext(certificate, i);
-        if(!(method = X509V3_EXT_get(ext))) {
-            PyErr_SetString
-              (PySSLErrorObject,
-               ERRSTR("No method for internalizing subjectAltName!"));
-            goto fail;
-        }
-
-#if (OPENSSL_VERSION_NUMBER >= 0x40000000L)
-        p = ASN1_STRING_get0_data(X509_EXTENSION_get_data(ext));
-#else
-        p = X509_EXTENSION_get_data(ext)->data;
-#endif
-        if (method->it)
-            names = (GENERAL_NAMES*)
-              (ASN1_item_d2i(NULL,
-                             &p,
-#if (OPENSSL_VERSION_NUMBER >= 0x40000000L)
-                             ASN1_STRING_length(X509_EXTENSION_get_data(ext)),
-#else
-                             X509_EXTENSION_get_data(ext)->length,
-#endif
-                             ASN1_ITEM_ptr(method->it)));
-        else
-            names = (GENERAL_NAMES*)
-              (method->d2i(NULL,
-                           &p,
-#if (OPENSSL_VERSION_NUMBER >= 0x40000000L)
-                           ASN1_STRING_length(X509_EXTENSION_get_data(ext))));
-#else
-                           X509_EXTENSION_get_data(ext)->length));
-#endif
 
         for(j = 0; j < sk_GENERAL_NAME_num(names); j++) {
             /* get a rendering of each name in the set of names */
@@ -1172,7 +1126,7 @@ _get_peer_alt_names (X509 *certificate) {
 
 #if (OPENSSL_VERSION_NUMBER >= 0x40000000L)
                 if (ASN1_STRING_length(name->d.ip) == 4) {
-                    unsigned char *p = ASN1_STRING_get0_data(name->d.ip);
+                    const unsigned char *p = ASN1_STRING_get0_data(name->d.ip);
 #else
                 if (name->d.ip->length == 4) {
                     unsigned char *p = name->d.ip->data;
@@ -1182,7 +1136,7 @@ _get_peer_alt_names (X509 *certificate) {
 #if (OPENSSL_VERSION_NUMBER >= 0x40000000L)
                 } else if (ASN1_STRING_length(name->d.ip) == 16) {
                     /* PyString_FromFormat() does not support %X */
-                    unsigned char *p = ASN1_STRING_get0_data(name->d.ip);
+                    const unsigned char *p = ASN1_STRING_get0_data(name->d.ip);
 #else
                 } else if (name->d.ip->length == 16) {
                     /* PyString_FromFormat() does not support %X */
