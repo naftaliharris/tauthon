@@ -73,6 +73,20 @@ Copyright (C) 1994 Steen Lumholt.
 
 #include "tkinter.h"
 
+/* Tcl 9 dropped the non-const prototypes of USE_COMPAT_CONST and the
+   CONST84 macros. */
+#if TCL_MAJOR_VERSION >= 9
+#define CONST84 const
+#define CONST84_RETURN const
+#endif
+
+/* As suggested by
+   https://core.tcl-lang.org/tcl/wiki?name=Migrating+C+extensions+to+Tcl+9 */
+#ifndef TCL_SIZE_MAX
+typedef int Tcl_Size;
+#define TCL_SIZE_MAX INT_MAX
+#endif
+
 /* For Tcl 8.2 and 8.3, CONST* is not defined (except on Cygwin). */
 #ifndef CONST84_RETURN
 #define CONST84_RETURN
@@ -91,15 +105,26 @@ Copyright (C) 1994 Steen Lumholt.
    Redhat 8 sets TCL_UTF_MAX to 6, and uses wchar_t for
    Tcl_Unichar. This is also ok as long as Python uses UCS-4,
    as well.
+   Tcl 9 sets TCL_UTF_MAX to 4, and Tcl_UniChar holds any code point;
+   with a UCS-2 Python the conversion below joins and splits surrogate
+   pairs.
 */
-#if TCL_UTF_MAX != 3 && !(defined(Py_UNICODE_WIDE) && TCL_UTF_MAX==6)
+#if TCL_UTF_MAX != 3 && TCL_UTF_MAX != 4 && !(defined(Py_UNICODE_WIDE) && TCL_UTF_MAX==6)
 #error "unsupported Tcl configuration"
 #endif
 
 #if TK_HEX_VERSION >= 0x08050208 && TK_HEX_VERSION < 0x08060000 || \
     TK_HEX_VERSION >= 0x08060200
 #define HAVE_LIBTOMMAMTH
+#ifndef TCL_WITH_EXTERNAL_TOMMATH
+#define TCL_NO_TOMMATH_H
+#endif
 #include <tclTomMath.h>
+#if TK_HEX_VERSION >= 0x08070000
+#define USE_DEPRECATED_TOMMATH_API 0
+#else
+#define USE_DEPRECATED_TOMMATH_API 1
+#endif
 #endif
 
 #if !(defined(MS_WINDOWS) || defined(__CYGWIN__))
@@ -327,6 +352,7 @@ typedef struct {
     const Tcl_ObjType *ListType;
     const Tcl_ObjType *ProcBodyType;
     const Tcl_ObjType *StringType;
+    const Tcl_ObjType *UTF32StringType;
 } TkappObject;
 
 #define Tkapp_Check(v) (Py_TYPE(v) == &Tkapp_Type)
@@ -499,7 +525,7 @@ Merge(PyObject *args)
             }
         }
     }
-    res = Tcl_Merge(argc, argv);
+    res = Tcl_Merge(argc, (CONST84 char * const *)argv);
     if (res == NULL)
         PyErr_SetString(Tkinter_TclError, "merge failed");
 
@@ -584,10 +610,10 @@ fromTclString(const char *s)
 
 
 static PyObject *
-Split(char *list)
+Split(CONST84 char *list)
 {
-    int argc;
-    char **argv;
+    Tcl_Size argc;
+    CONST84 char **argv;
     PyObject *v;
 
     if (list == NULL) {
@@ -669,8 +695,8 @@ SplitObj(PyObject *arg)
         /* Fall through, returning arg. */
     }
     else if (PyString_Check(arg)) {
-        int argc;
-        char **argv;
+        Tcl_Size argc;
+        CONST84 char **argv;
         char *list = PyString_AsString(arg);
 
         if (Tcl_SplitList((Tcl_Interp *)NULL, list, &argc, &argv) != TCL_OK) {
@@ -683,8 +709,8 @@ SplitObj(PyObject *arg)
         /* Fall through, returning arg. */
     }
     else if (PyUnicode_Check(arg)) {
-        int argc;
-        char **argv;
+        Tcl_Size argc;
+        CONST84 char **argv;
         char *list;
         PyObject *s = PyUnicode_AsUTF8String(arg);
 
@@ -715,6 +741,10 @@ SplitObj(PyObject *arg)
 
 
 /**** Tkapp Object ****/
+
+#if TK_MAJOR_VERSION >= 9
+int Tcl_AppInit(Tcl_Interp *);
+#endif
 
 #ifndef WITH_APPINIT
 int
@@ -776,8 +806,13 @@ Tkapp_New(char *screenName, char *baseName, char *className,
 
     v->interp = Tcl_CreateInterp();
     v->wantobjects = wantobjects;
+#if TCL_MAJOR_VERSION >= 9
+    /* Tcl 9 is always threaded, and has no tcl_platform(threaded) */
+    v->threaded = 1;
+#else
     v->threaded = Tcl_GetVar2Ex(v->interp, "tcl_platform", "threaded",
                                 TCL_GLOBAL_ONLY) != NULL;
+#endif
     v->thread_id = Tcl_GetCurrentThread();
     v->dispatching = 0;
 
@@ -797,15 +832,46 @@ Tkapp_New(char *screenName, char *baseName, char *className,
 #endif
 
     v->OldBooleanType = Tcl_GetObjType("boolean");
+#if TK_HEX_VERSION >= 0x08050000
+    {
+        Tcl_Obj *value;
+        int boolValue;
+
+        /* Tcl 8.5 "booleanString" type is not registered
+           and is renamed to "boolean" in Tcl 9.0.
+           Based on approach suggested at
+           https://core.tcl-lang.org/tcl/info/3bb3bcf2da5b */
+        value = Tcl_NewStringObj("true", -1);
+        Tcl_GetBooleanFromObj(NULL, value, &boolValue);
+        v->BooleanType = value->typePtr;
+        Tcl_DecrRefCount(value);
+
+        /* "bytearray" type is not registered in Tcl 9.0 */
+        value = Tcl_NewByteArrayObj(NULL, 0);
+        v->ByteArrayType = value->typePtr;
+        Tcl_DecrRefCount(value);
+    }
+#else
     v->BooleanType = Tcl_GetObjType("booleanString");
     v->ByteArrayType = Tcl_GetObjType("bytearray");
+#endif
     v->DoubleType = Tcl_GetObjType("double");
+    /* TIP 484 suggests retrieving the "int" type without Tcl_GetObjType("int")
+       since it is no longer registered in Tcl 9.0. But even though Tcl 8.7
+       only uses the "wideInt" type on platforms with 32-bit long, it still has
+       a registered "int" type, which FromObj() should recognize just in case. */
     v->IntType = Tcl_GetObjType("int");
+    if (v->IntType == NULL) {
+        Tcl_Obj *value = Tcl_NewIntObj(0);
+        v->IntType = value->typePtr;
+        Tcl_DecrRefCount(value);
+    }
     v->WideIntType = Tcl_GetObjType("wideInt");
     v->BignumType = Tcl_GetObjType("bignum");
     v->ListType = Tcl_GetObjType("list");
     v->ProcBodyType = Tcl_GetObjType("procbody");
     v->StringType = Tcl_GetObjType("string");
+    v->UTF32StringType = Tcl_GetObjType("utf32string");
 
     /* Delete the 'exit' command, which can screw things up */
     Tcl_DeleteCommand(v->interp, "exit");
@@ -999,7 +1065,7 @@ static PyObject *
 PyTclObject_string(PyTclObject *self, void *ignored)
 {
     if (!self->string) {
-        int len;
+        Tcl_Size len;
         char *s = Tcl_GetStringFromObj(self->value, &len);
         self->string = fromTclStringAndSize(s, len);
         if (!self->string)
@@ -1016,7 +1082,7 @@ static PyObject *
 PyTclObject_unicode(PyTclObject *self, void *ignored)
 {
     char *s;
-    int len;
+    Tcl_Size len;
     if (self->string && PyUnicode_Check(self->string)) {
         Py_INCREF(self->string);
         return self->string;
@@ -1146,7 +1212,11 @@ asBignumObj(PyObject *value)
         return NULL;
     }
     hexchars += neg + 2; /* skip sign and "0x" */
-    mp_init(&bigValue);
+    if (mp_init(&bigValue) != MP_OKAY) {
+        Py_DECREF(hexstr);
+        PyErr_NoMemory();
+        return NULL;
+    }
     if (mp_read_radix(&bigValue, hexchars, 16) != MP_OKAY) {
         mp_clear(&bigValue);
         Py_DECREF(hexstr);
@@ -1280,8 +1350,37 @@ AsObj(PyObject *value)
         result = Tcl_NewUnicodeObj(outbuf, size);
         ckfree(FREECAST outbuf);
         return result;
+#elif !defined(Py_UNICODE_WIDE) && TCL_UTF_MAX > 3
+        /* Tcl_UniChar holds any code point (Tcl 9): join UTF-16
+           surrogate pairs */
+        Tcl_UniChar *outbuf = NULL;
+        Py_ssize_t i, outsize = 0;
+        if (size == 0)
+            return Tcl_NewStringObj("", 0);
+        if (!CHECK_SIZE(size, sizeof(Tcl_UniChar))) {
+            PyErr_SetString(PyExc_OverflowError, "string is too long");
+            return NULL;
+        }
+        outbuf = (Tcl_UniChar*)attemptckalloc(((size_t)size) *
+                                              sizeof(Tcl_UniChar));
+        if (!outbuf) {
+            PyErr_NoMemory();
+            return NULL;
+        }
+        for (i = 0; i < size; i++) {
+            Py_UCS4 ch = inbuf[i];
+            if (0xD800 <= ch && ch <= 0xDBFF && i + 1 < size &&
+                0xDC00 <= inbuf[i+1] && inbuf[i+1] <= 0xDFFF) {
+                ch = 0x10000 + (((ch & 0x3FF) << 10) | (inbuf[i+1] & 0x3FF));
+                i++;
+            }
+            outbuf[outsize++] = ch;
+        }
+        result = Tcl_NewUnicodeObj(outbuf, outsize);
+        ckfree(FREECAST outbuf);
+        return result;
 #else
-        return Tcl_NewUnicodeObj(inbuf, size);
+        return Tcl_NewUnicodeObj((const Tcl_UniChar *)inbuf, size);
 #endif
     }
 #endif
@@ -1343,14 +1442,22 @@ fromBignumObj(PyObject* tkapp, Tcl_Obj *value)
 
     if (Tcl_GetBignumFromObj(Tkapp_Interp(tkapp), value, &bigValue) != TCL_OK)
         return Tkinter_Error(tkapp);
+#if USE_DEPRECATED_TOMMATH_API
     numBytes = mp_unsigned_bin_size(&bigValue);
+#else
+    numBytes = mp_ubin_size(&bigValue);
+#endif
     bytes = PyMem_Malloc(numBytes);
     if (bytes == NULL) {
         mp_clear(&bigValue);
         return PyErr_NoMemory();
     }
+#if USE_DEPRECATED_TOMMATH_API
     if (mp_to_unsigned_bin_n(&bigValue, bytes,
                                 &numBytes) != MP_OKAY) {
+#else
+    if (mp_to_ubin(&bigValue, bytes, (size_t)numBytes, NULL) != MP_OKAY) {
+#endif
         mp_clear(&bigValue);
         PyMem_Free(bytes);
         return PyErr_NoMemory();
@@ -1387,7 +1494,7 @@ FromObj(PyObject* tkapp, Tcl_Obj *value)
     }
 
     if (value->typePtr == app->ByteArrayType) {
-        int size;
+        Tcl_Size size;
         char *data = (char*)Tcl_GetByteArrayFromObj(value, &size);
         return PyString_FromStringAndSize(data, size);
     }
@@ -1425,8 +1532,8 @@ FromObj(PyObject* tkapp, Tcl_Obj *value)
 #endif
 
     if (value->typePtr == app->ListType) {
-        int size;
-        int i, status;
+        Tcl_Size i, size;
+        int status;
         PyObject *elem;
         Tcl_Obj *tcl_elem;
 
@@ -1456,11 +1563,12 @@ FromObj(PyObject* tkapp, Tcl_Obj *value)
       /* fall through: return tcl object. */
     }
 
-    if (value->typePtr == app->StringType) {
+    if (value->typePtr == app->StringType ||
+        value->typePtr == app->UTF32StringType) {
 #ifdef Py_USING_UNICODE
 #if defined(Py_UNICODE_WIDE) && TCL_UTF_MAX==3
         PyObject *result;
-        int size;
+        Tcl_Size size;
         Tcl_UniChar *input;
         Py_UNICODE *output;
 
@@ -1473,12 +1581,42 @@ FromObj(PyObject* tkapp, Tcl_Obj *value)
         while (size--)
             *output++ = *input++;
         return result;
+#elif !defined(Py_UNICODE_WIDE) && TCL_UTF_MAX > 3
+        /* Tcl_UniChar holds any code point (Tcl 9): split those above
+           U+FFFF into UTF-16 surrogate pairs */
+        PyObject *result;
+        Tcl_Size i, size;
+        Py_ssize_t outsize;
+        Tcl_UniChar *input;
+        Py_UNICODE *output;
+
+        size = Tcl_GetCharLength(value);
+        input = Tcl_GetUnicode(value);
+        outsize = size;
+        for (i = 0; i < size; i++)
+            if (input[i] > 0xFFFF)
+                outsize++;
+        result = PyUnicode_FromUnicode(NULL, outsize);
+        if (!result)
+            return NULL;
+        output = PyUnicode_AS_UNICODE(result);
+        for (i = 0; i < size; i++) {
+            Py_UCS4 ch = input[i];
+            if (ch > 0xFFFF) {
+                ch -= 0x10000;
+                *output++ = 0xD800 | (ch >> 10);
+                *output++ = 0xDC00 | (ch & 0x3FF);
+            }
+            else
+                *output++ = ch;
+        }
+        return result;
 #else
-        return PyUnicode_FromUnicode(Tcl_GetUnicode(value),
+        return PyUnicode_FromUnicode((const Py_UNICODE *)Tcl_GetUnicode(value),
                                      Tcl_GetCharLength(value));
 #endif
 #else
-        int size;
+        Tcl_Size size;
         char *c;
         c = Tcl_GetStringFromObj(value, &size);
         return PyString_FromStringAndSize(c, size);
@@ -1603,7 +1741,7 @@ Tkapp_CallResult(TkappObject *self)
         res = FromObj((PyObject*)self, value);
         Tcl_DecrRefCount(value);
     } else {
-        int len;
+        Tcl_Size len;
         const char *s = Tcl_GetStringFromObj(value, &len);
         res = fromTclStringAndSize(s, len);
     }
@@ -2109,7 +2247,7 @@ GetVar(PyObject *self, PyObject *args, int flags)
             res = FromObj(self, tres);
         }
         else {
-            int len;
+            Tcl_Size len;
             char *s = Tcl_GetStringFromObj(tres, &len);
             res = PyString_FromStringAndSize(s, len);
         }
@@ -2377,15 +2515,15 @@ static PyObject *
 Tkapp_SplitList(PyObject *self, PyObject *args)
 {
     char *list;
-    int argc;
-    char **argv;
+    Tcl_Size argc;
+    CONST84 char **argv;
     PyObject *arg, *v;
-    int i;
+    Tcl_Size i;
 
     if (!PyArg_ParseTuple(args, "O:splitlist", &arg))
         return NULL;
     if (PyTclObject_Check(arg)) {
-        int objc;
+        Tcl_Size objc;
         Tcl_Obj **objv;
         if (Tcl_ListObjGetElements(Tkapp_Interp(self),
                                    ((PyTclObject*)arg)->value,
@@ -2450,9 +2588,9 @@ Tkapp_Split(PyObject *self, PyObject *args)
         return NULL;
     if (PyTclObject_Check(arg)) {
         Tcl_Obj *value = ((PyTclObject*)arg)->value;
-        int objc;
+        Tcl_Size objc;
         Tcl_Obj **objv;
-        int i;
+        Tcl_Size i;
         if (Tcl_ListObjGetElements(Tkapp_Interp(self), value,
                                    &objc, &objv) == TCL_ERROR) {
             return FromObj(self, value);
@@ -2524,7 +2662,7 @@ PythonCmd_Error(Tcl_Interp *interp)
  * function or method.
  */
 static int
-PythonCmd(ClientData clientData, Tcl_Interp *interp, int argc, char *argv[])
+PythonCmd(ClientData clientData, Tcl_Interp *interp, int argc, CONST84 char *argv[])
 {
     PythonCmd_ClientData *data = (PythonCmd_ClientData *)clientData;
     PyObject *func, *arg, *res;

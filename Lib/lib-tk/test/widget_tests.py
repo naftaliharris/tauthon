@@ -1,5 +1,6 @@
 # Common tests for test_tkinter/test_widgets.py and test_ttk/test_widgets.py
 
+import re
 import unittest
 import sys
 import Tkinter as tkinter
@@ -26,10 +27,51 @@ if get_tk_patchlevel()[:3] == (8, 5, 11):
 
 _sentinel = object()
 
+tk_version = get_tk_patchlevel()[:2]
+
+def _tk9_errmsg_re(errmsg):
+    """A regular expression for errmsg as Tk 9 words it."""
+    p = re.escape(errmsg)
+    p = p.replace(re.escape("doesn't exist"), "does not exist")
+    p = p.replace(re.escape('bad screen distance '),
+                  'expected screen distance (or "" )?but got ')
+    p = p.replace(re.escape('expected floating-point number but got '),
+                  'expected floating-point number (or "" )?but got ')
+    return r'\A%s\Z' % p
+
+_enum_errmsg = re.compile(r'(bad|ambiguous) (.+) "(.*)": must be (.*)\Z')
+
+def _enum_values(listing):
+    values = re.split(r',? or |, ', listing)
+    return set(v for v in values if v != '""')
+
+def errmsg_matches(actual, expected):
+    """Whether the Tcl error message actual is expected, as Tk 8 words
+    it, or the same message as Tk 9 words it: other texts for screen
+    distances and missing fonts or images, and lists of allowed values
+    in another order and with "" added."""
+    if actual == expected:
+        return True
+    if tk_version < (9, 0):
+        return False
+    m1 = _enum_errmsg.match(actual)
+    m2 = _enum_errmsg.match(expected)
+    if m1 and m2:
+        return (m1.group(1, 2, 3) == m2.group(1, 2, 3) and
+                _enum_values(m1.group(4)) == _enum_values(m2.group(4)))
+    return re.match(_tk9_errmsg_re(expected), actual) is not None
+
 class AbstractWidgetTest(AbstractTkTest):
     _conv_pixels = staticmethod(pixels_round)
     _conv_pad_pixels = None
     _stringify = False
+    # Tk 9 no longer rounds pixel options, and clips negative values of
+    # some of them to 0 (or to the default for _clipped_to_default)
+    _rounds_pixels = tk_version < (9, 0)
+    _clipped = frozenset()
+    _clipped_to_default = frozenset()
+    _clipped_from = {}  # option: the first Tk 9 patch level that clips it
+    _default_pixels = ''
 
     @property
     def scaling(self):
@@ -56,6 +98,14 @@ class AbstractWidgetTest(AbstractTkTest):
         widget[name] = value
         if expected is _sentinel:
             expected = value
+            if (tk_version >= (9, 0) and name in self._clipped and
+                    get_tk_patchlevel()[:3] >= self._clipped_from.get(name, ()) and
+                    not isinstance(expected, str) and expected < 0):
+                if name in self._clipped_to_default:
+                    expected = self._default_pixels
+                    conv = False
+                else:
+                    expected = 0
         if conv:
             expected = conv(expected)
         if self._stringify or not self.wantobjects:
@@ -81,7 +131,7 @@ class AbstractWidgetTest(AbstractTkTest):
         with self.assertRaises(tkinter.TclError) as cm:
             widget[name] = value
         if errmsg is not None:
-            self.assertEqual(str(cm.exception), errmsg)
+            self.assertErrmsg(str(cm.exception), errmsg)
         if keep_orig:
             self.assertEqual(widget[name], orig)
         else:
@@ -89,11 +139,15 @@ class AbstractWidgetTest(AbstractTkTest):
         with self.assertRaises(tkinter.TclError) as cm:
             widget.configure({name: value})
         if errmsg is not None:
-            self.assertEqual(str(cm.exception), errmsg)
+            self.assertErrmsg(str(cm.exception), errmsg)
         if keep_orig:
             self.assertEqual(widget[name], orig)
         else:
             widget[name] = orig
+
+    def assertErrmsg(self, actual, expected):
+        if not errmsg_matches(actual, expected):
+            self.assertEqual(actual, expected)
 
     def checkParams(self, widget, name, *values, **kwargs):
         for value in values:
@@ -175,7 +229,7 @@ class AbstractWidgetTest(AbstractTkTest):
         else:
             conv = None
         if conv is None:
-            conv = self._conv_pixels
+            conv = self._conv_pixels if self._rounds_pixels else None
         if 'keep_orig' in kwargs:
             keep_orig = kwargs.pop('keep_orig')
         else:
@@ -391,9 +445,11 @@ class StandardOptionsTests(object):
         self.checkEnumParam(widget, 'justify', 'left', 'right', 'center',
                 errmsg='bad justification "{}": must be '
                        'left, right, or center')
-        self.checkInvalidParam(widget, 'justify', '',
-                errmsg='ambiguous justification "": must be '
-                       'left, right, or center')
+        if tk_version < (9, 0):
+            # Tk 9 takes "" for some widgets
+            self.checkInvalidParam(widget, 'justify', '',
+                    errmsg='ambiguous justification "": must be '
+                           'left, right, or center')
 
     def test_orient(self):
         widget = self.create()
@@ -461,7 +517,24 @@ class StandardOptionsTests(object):
 
     def test_underline(self):
         widget = self.create()
-        self.checkIntegerParam(widget, 'underline', 0, 1, 10)
+        if tk_version < (9, 0):
+            self.checkIntegerParam(widget, 'underline', 0, 1, 10)
+            return
+        # Tk 9 takes "", indexes like "end-2" and simple sums
+        self.checkParams(widget, 'underline', 0, 1, 10)
+        is_ttk = widget.__class__.__module__ == 'ttk'
+        self.checkParam(widget, 'underline', '',
+                        expected='' if is_ttk else self._default_pixels)
+        self.checkParam(widget, 'underline', '5+2',
+                        expected='5+2' if is_ttk else 7)
+        self.checkParam(widget, 'underline', '5-2',
+                        expected='5-2' if is_ttk else 3)
+        self.checkParam(widget, 'underline', 'end', expected='end')
+        self.checkParam(widget, 'underline', 'end-2', expected='end-2')
+        errmsg = ('bad index "{}": must be integer?[+-]integer?, '
+                  'end?[+-]integer?, or ""')
+        self.checkInvalidParam(widget, 'underline', '10p', errmsg=errmsg)
+        self.checkInvalidParam(widget, 'underline', 3.2, errmsg=errmsg)
 
     def test_wraplength(self):
         widget = self.create()

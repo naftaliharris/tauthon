@@ -142,7 +142,8 @@ class TclTest(unittest.TestCase):
             self.assertIsInstance(result, type(int(result)))
             if tcl_version >= (8, 5):
                 self.assertEqual(tcl.getint(' {:#o} '.format(i)), i)
-            self.assertEqual(tcl.getint(' %#o ' % i), i)
+            if tcl_version < (9, 0):  # TIP 114: no octal "0" prefix in Tcl 9
+                self.assertEqual(tcl.getint(' %#o ' % i), i)
             self.assertEqual(tcl.getint(' %#x ' % i), i)
         if tcl_version < (8, 5):  # bignum was added in Tcl 8.5
             self.assertRaises(TclError, tcl.getint, str(2**1000))

@@ -218,6 +218,12 @@ def _exit(code=0):
     raise SystemExit, code
 
 _varnum = 0
+
+# Tcl 9 removed "trace variable", "trace vdelete" and "trace vinfo"; their
+# replacements "trace add/remove/info variable" (Tcl 8.4 and later) name the
+# operations instead of using one letter for each.
+_trace_ops = {'r': 'read', 'w': 'write', 'u': 'unset', 'a': 'array'}
+_trace_modes = dict((op, m) for m, op in _trace_ops.items())
 class Variable:
     """Class to define value holders for e.g. buttons.
 
@@ -279,6 +285,11 @@ class Variable:
         Return the name of the callback.
         """
         f = CallWrapper(callback, None, self._root).__call__
+        if TclVersion >= 9:
+            # pass the operation as one letter, as "trace variable" did
+            call = f
+            f = lambda name1, name2, op: call(name1, name2,
+                                              _trace_modes.get(op, op))
         cbname = repr(id(f))
         try:
             callback = callback.im_func
@@ -292,7 +303,11 @@ class Variable:
         if self._tclCommands is None:
             self._tclCommands = []
         self._tclCommands.append(cbname)
-        self._tk.call("trace", "variable", self._name, mode, cbname)
+        if TclVersion >= 9:
+            self._tk.call("trace", "add", "variable", self._name,
+                          tuple(_trace_ops[m] for m in mode), cbname)
+        else:
+            self._tk.call("trace", "variable", self._name, mode, cbname)
         return cbname
     trace = trace_variable
     def trace_vdelete(self, mode, cbname):
@@ -301,7 +316,11 @@ class Variable:
         MODE is one of "r", "w", "u" for read, write, undefine.
         CBNAME is the name of the callback returned from trace_variable or trace.
         """
-        self._tk.call("trace", "vdelete", self._name, mode, cbname)
+        if TclVersion >= 9:
+            self._tk.call("trace", "remove", "variable", self._name,
+                          tuple(_trace_ops[m] for m in mode), cbname)
+        else:
+            self._tk.call("trace", "vdelete", self._name, mode, cbname)
         cbname = self._tk.splitlist(cbname)[0]
         for m, ca in self.trace_vinfo():
             if self._tk.splitlist(ca)[0] == cbname:
@@ -314,6 +333,13 @@ class Variable:
                 pass
     def trace_vinfo(self):
         """Return all trace callback information."""
+        if TclVersion >= 9:
+            splitlist = self._tk.splitlist
+            return [(''.join(_trace_modes.get(op, op) for op in splitlist(ops)),
+                     cbname)
+                    for ops, cbname in map(splitlist, splitlist(
+                        self._tk.call("trace", "info", "variable",
+                                      self._name)))]
         return map(self._tk.splitlist, self._tk.splitlist(
             self._tk.call("trace", "vinfo", self._name)))
     def __eq__(self, other):
@@ -2794,8 +2820,7 @@ class Menu(Widget):
     def index(self, index):
         """Return the index of a menu item identified by INDEX."""
         i = self.tk.call(self._w, 'index', index)
-        if i == 'none': return None
-        return getint(i)
+        return None if i in ('', 'none') else getint(i)  # GH-103685.
     def invoke(self, index):
         """Invoke a menu item identified by INDEX and execute
         the associated command."""
