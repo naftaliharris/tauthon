@@ -2031,6 +2031,7 @@ class PyBuildExt(build_ext):
         # OK... everything seems to be present for Tcl/Tk.
 
         include_dirs = [] ; libs = [] ; defs = [] ; added_lib_dirs = []
+        runtime_dirs = []
         for dir in tcl_includes + tk_includes:
             if dir not in include_dirs:
                 include_dirs.append(dir)
@@ -2043,6 +2044,11 @@ class PyBuildExt(build_ext):
             include_dirs.append('/usr/X11R6/include')
             added_lib_dirs.append('/usr/X11R6/lib64')
             added_lib_dirs.append('/usr/X11R6/lib')
+        elif os.path.exists('/usr/X11R7/include'):
+            # NetBSD's X.Org, outside the default library path
+            include_dirs.append('/usr/X11R7/include')
+            added_lib_dirs.append('/usr/X11R7/lib')
+            runtime_dirs.append('/usr/X11R7/lib')
         elif os.path.exists('/usr/X11R5/include'):
             include_dirs.append('/usr/X11R5/include')
             added_lib_dirs.append('/usr/X11R5/lib')
@@ -2083,6 +2089,7 @@ class PyBuildExt(build_ext):
                         include_dirs = include_dirs,
                         libraries = libs,
                         library_dirs = added_lib_dirs,
+                        runtime_library_dirs = runtime_dirs,
                         )
         self.extensions.append(ext)
 
