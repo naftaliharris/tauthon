@@ -15,6 +15,9 @@
     <ClInclude Include="..\Modules\expat\asciitab.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="..\Modules\expat\entities.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="..\Modules\expat\expat.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -22,6 +25,12 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="..\Modules\expat\expat_external.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\Modules\expat\fallthrough.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\Modules\expat\hash_table.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="..\Modules\expat\iasciitab.h">
@@ -33,7 +42,7 @@
     <ClInclude Include="..\Modules\expat\latin1tab.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="..\Modules\expat\macconfig.h">
+    <ClInclude Include="..\Modules\expat\memory_sanitizer.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="..\Modules\expat\nametab.h">
@@ -48,6 +57,9 @@
     <ClInclude Include="..\Modules\expat\winconfig.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="..\Modules\expat\xcs.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="..\Modules\expat\xmlrole.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -57,6 +69,9 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="..\Modules\_elementtree.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\Modules\expat\xcs.c">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="..\Modules\expat\xmlparse.c">
