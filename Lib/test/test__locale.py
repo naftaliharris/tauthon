@@ -33,6 +33,27 @@ if "MSC v.1200" in sys.version:
         return not(len(a) == 2 and len(a[-1]) >= 9)
     candidate_locales = [loc for loc in candidate_locales if accept(loc)]
 
+def libc_ignores_lc_numeric():
+    """Whether numbers keep the "C" formatting in every candidate locale
+    the C library accepts, as with OpenBSD's, which implements LC_CTYPE
+    only (setlocale(3))."""
+    old = setlocale(LC_NUMERIC)
+    try:
+        setlocale(LC_NUMERIC, 'C')
+        c_numeric = localeconv()
+        accepted = False
+        for loc in candidate_locales:
+            try:
+                setlocale(LC_NUMERIC, loc)
+            except Error:
+                continue
+            accepted = True
+            if localeconv() != c_numeric:
+                return False
+        return accepted
+    finally:
+        setlocale(LC_NUMERIC, old)
+
 # List known locale values to test against when available.
 # Dict formatted as ``<locale> : (<decimal_point>, <thousands_sep>)``.  If a
 # value is not known, use '' .
@@ -80,6 +101,9 @@ class _LocaleTests(unittest.TestCase):
 
     @unittest.skipUnless(nl_langinfo, "nl_langinfo is not available")
     @unittest.skipIf(linked_to_musl(), "musl libc issue, bpo-46390")
+    @unittest.skipIf(sys.platform.startswith("openbsd")
+                     and libc_ignores_lc_numeric(),
+                     "OpenBSD's libc ignores LC_NUMERIC, see setlocale(3)")
     def test_lc_numeric_nl_langinfo(self):
         # Test nl_langinfo against known values
         tested = False
@@ -96,6 +120,9 @@ class _LocaleTests(unittest.TestCase):
             self.skipTest('no suitable locales')
 
     @unittest.skipIf(linked_to_musl(), "musl libc issue, bpo-46390")
+    @unittest.skipIf(sys.platform.startswith("openbsd")
+                     and libc_ignores_lc_numeric(),
+                     "OpenBSD's libc ignores LC_NUMERIC, see setlocale(3)")
     def test_lc_numeric_localeconv(self):
         # Test localeconv against known values
         tested = False

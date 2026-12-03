@@ -999,7 +999,7 @@ class PyBuildExt(build_ext):
                 # BerkeleyDB 4.6.x is not stable on many architectures.
                 arch = platform_machine()
                 if arch not in ('i386', 'i486', 'i586', 'i686',
-                                'x86_64', 'ia64'):
+                                'x86_64', 'amd64', 'ia64'):
                     return False
             return True
 
@@ -1054,13 +1054,18 @@ class PyBuildExt(build_ext):
             db_inc_paths = []
 
         # Add some common subdirectories for Sleepycat DB to the list,
-        # based on the standard include directories. This way DB3/4 gets
+        # based on the standard include directories. This way DB3/4/5 gets
         # picked up when it is installed in a non-standard prefix and
         # the user has added that prefix into inc_dirs.
         std_variants = []
         for dn in inc_dirs:
             std_variants.append(os.path.join(dn, 'db3'))
             std_variants.append(os.path.join(dn, 'db4'))
+            # BerkeleyDB 5 as FreeBSD and pkgsrc install it
+            std_variants.append(os.path.join(dn, 'db5'))
+            for x in gen_db_minor_ver_nums(5):
+                std_variants.append(os.path.join(dn, "db5%d"%x))
+                std_variants.append(os.path.join(dn, "db5.%d"%x))
             for x in gen_db_minor_ver_nums(4):
                 std_variants.append(os.path.join(dn, "db4%d"%x))
                 std_variants.append(os.path.join(dn, "db4.%d"%x))
@@ -1162,6 +1167,17 @@ class PyBuildExt(build_ext):
                         raise db_found
                     else:
                         if db_setup_debug: print "db lib: ", dblib, "not found"
+                # a plain libdb only next to this version's header, as in
+                # OpenBSD's /usr/local/lib/db4, never one of another version
+                if db_dirs_to_check:
+                    dblib = 'db'
+                    dblib_file = self.compiler.find_library_file(
+                                    db_dirs_to_check, dblib)
+                    if dblib_file:
+                        dblib_dir = [ os.path.abspath(os.path.dirname(dblib_file)) ]
+                        raise db_found
+                    elif db_setup_debug:
+                        print "db lib: db not found in", db_dirs_to_check
 
         except db_found:
             if db_setup_debug:
@@ -1701,6 +1717,10 @@ class PyBuildExt(build_ext):
         if (host_platform == 'linux2'
             or host_platform.startswith(('freebsd', 'gnukfreebsd'))):
             exts.append( Extension('ossaudiodev', ['ossaudiodev.c']) )
+        elif host_platform.startswith('netbsd'):
+            # NetBSD's OSS emulation is in libossaudio
+            exts.append( Extension('ossaudiodev', ['ossaudiodev.c'],
+                                   libraries=['ossaudio']) )
         else:
             missing.append('ossaudiodev')
 
@@ -2011,7 +2031,22 @@ class PyBuildExt(build_ext):
         # OK... everything seems to be present for Tcl/Tk.
 
         include_dirs = [] ; libs = [] ; defs = [] ; added_lib_dirs = []
+        runtime_dirs = []
         for dir in tcl_includes + tk_includes:
+            if dir not in include_dirs:
+                include_dirs.append(dir)
+
+        # _tkinter.c includes tclTomMath.h for Tcl 8.5.8 and later; pkgsrc
+        # installs it in include/tcl/generic instead of next to tcl.h
+        tommath_includes = find_file('tclTomMath.h', inc_dirs + include_dirs,
+                                     [os.path.join(dir, 'tcl', 'generic')
+                                      for dir in inc_dirs + include_dirs])
+        for dir in tommath_includes or []:
+            # after the directory of tcl.h, whose headers come first
+            for tcl_dir in inc_dirs:
+                if (os.path.exists(os.path.join(tcl_dir, 'tcl.h'))
+                        and tcl_dir not in include_dirs):
+                    include_dirs.append(tcl_dir)
             if dir not in include_dirs:
                 include_dirs.append(dir)
 
@@ -2023,6 +2058,11 @@ class PyBuildExt(build_ext):
             include_dirs.append('/usr/X11R6/include')
             added_lib_dirs.append('/usr/X11R6/lib64')
             added_lib_dirs.append('/usr/X11R6/lib')
+        elif os.path.exists('/usr/X11R7/include'):
+            # NetBSD's X.Org, outside the default library path
+            include_dirs.append('/usr/X11R7/include')
+            added_lib_dirs.append('/usr/X11R7/lib')
+            runtime_dirs.append('/usr/X11R7/lib')
         elif os.path.exists('/usr/X11R5/include'):
             include_dirs.append('/usr/X11R5/include')
             added_lib_dirs.append('/usr/X11R5/lib')
@@ -2063,6 +2103,7 @@ class PyBuildExt(build_ext):
                         include_dirs = include_dirs,
                         libraries = libs,
                         library_dirs = added_lib_dirs,
+                        runtime_library_dirs = runtime_dirs,
                         )
         self.extensions.append(ext)
 
