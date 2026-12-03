@@ -2036,6 +2036,20 @@ class PyBuildExt(build_ext):
             if dir not in include_dirs:
                 include_dirs.append(dir)
 
+        # _tkinter.c includes tclTomMath.h for Tcl 8.5.8 and later; pkgsrc
+        # installs it in include/tcl/generic instead of next to tcl.h
+        tommath_includes = find_file('tclTomMath.h', inc_dirs + include_dirs,
+                                     [os.path.join(dir, 'tcl', 'generic')
+                                      for dir in inc_dirs + include_dirs])
+        for dir in tommath_includes or []:
+            # after the directory of tcl.h, whose headers come first
+            for tcl_dir in inc_dirs:
+                if (os.path.exists(os.path.join(tcl_dir, 'tcl.h'))
+                        and tcl_dir not in include_dirs):
+                    include_dirs.append(tcl_dir)
+            if dir not in include_dirs:
+                include_dirs.append(dir)
+
         # Check for various platform-specific directories
         if host_platform == 'sunos5':
             include_dirs.append('/usr/openwin/include')
