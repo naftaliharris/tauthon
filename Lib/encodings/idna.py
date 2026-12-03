@@ -39,8 +39,7 @@ def nameprep(label):
 
     # Check bidi
     RandAL = map(stringprep.in_table_d1, label)
-    for c in RandAL:
-        if c:
+    if any(RandAL):
             # There is a RandAL char in the string. Must perform further
             # tests:
             # 1) The characters in section 5.8 MUST be prohibited.

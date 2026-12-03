@@ -7,6 +7,7 @@ from test import test_support
 import os
 import genericpath
 import sys
+from test.support import EnvironmentVarGuard
 
 
 def safe_rmdir(dirname):
@@ -188,7 +189,7 @@ class CommonTest(GenericTest):
         if self.pathmodule.__name__ == 'macpath':
             self.skipTest('macpath.expandvars is a stub')
         expandvars = self.pathmodule.expandvars
-        with test_support.EnvironmentVarGuard() as env:
+        with EnvironmentVarGuard() as env:
             env.clear()
             env["foo"] = "bar"
             env["{foo"] = "baz1"
@@ -213,7 +214,7 @@ class CommonTest(GenericTest):
         def check(value, expected):
             self.assertEqual(expandvars(value), expected)
         encoding = sys.getfilesystemencoding()
-        with test_support.EnvironmentVarGuard() as env:
+        with EnvironmentVarGuard() as env:
             env.clear()
             unonascii = test_support.FS_NONASCII
             snonascii = unonascii.encode(encoding)
@@ -232,6 +233,21 @@ class CommonTest(GenericTest):
             check(u'${%s}bar' % unonascii, u'ham%sbar' % unonascii)
             check(u'$bar%s bar' % unonascii, u'$bar%s bar' % unonascii)
             check(u'$spam}bar', u'%s}bar' % unonascii)
+
+    @test_support.requires_resource('cpu')
+    def test_expandvars_large(self):
+        if self.pathmodule.__name__ == 'macpath':
+            self.skipTest('macpath.expandvars is a stub')
+        expandvars = self.pathmodule.expandvars
+        with EnvironmentVarGuard() as env:
+            env.clear()
+            env["A"] = "B"
+            n = 100000
+            self.assertEqual(expandvars('$A'*n), 'B'*n)
+            self.assertEqual(expandvars('${A}'*n), 'B'*n)
+            self.assertEqual(expandvars('$A!'*n), 'B!'*n)
+            self.assertEqual(expandvars('${A}A'*n), 'BA'*n)
+            self.assertEqual(expandvars('${'*10*n), '${'*10*n)
 
     def test_abspath(self):
         self.assertIn("foo", self.pathmodule.abspath("foo"))
