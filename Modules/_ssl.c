@@ -1115,7 +1115,7 @@ _get_peer_alt_names (X509 *certificate) {
 
 #if (OPENSSL_VERSION_NUMBER >= 0x40000000L)
                 if (ASN1_STRING_length(name->d.ip) == 4) {
-                    unsigned char *p = ASN1_STRING_get0_data(name->d.ip);
+                    const unsigned char *p = ASN1_STRING_get0_data(name->d.ip);
 #else
                 if (name->d.ip->length == 4) {
                     unsigned char *p = name->d.ip->data;
@@ -1125,7 +1125,7 @@ _get_peer_alt_names (X509 *certificate) {
 #if (OPENSSL_VERSION_NUMBER >= 0x40000000L)
                 } else if (ASN1_STRING_length(name->d.ip) == 16) {
                     /* PyString_FromFormat() does not support %X */
-                    unsigned char *p = ASN1_STRING_get0_data(name->d.ip);
+                    const unsigned char *p = ASN1_STRING_get0_data(name->d.ip);
 #else
                 } else if (name->d.ip->length == 16) {
                     /* PyString_FromFormat() does not support %X */
