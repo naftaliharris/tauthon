@@ -1712,6 +1712,10 @@ class PyBuildExt(build_ext):
         if (host_platform == 'linux2'
             or host_platform.startswith(('freebsd', 'gnukfreebsd'))):
             exts.append( Extension('ossaudiodev', ['ossaudiodev.c']) )
+        elif host_platform.startswith('netbsd'):
+            # NetBSD's OSS emulation is in libossaudio
+            exts.append( Extension('ossaudiodev', ['ossaudiodev.c'],
+                                   libraries=['ossaudio']) )
         else:
             missing.append('ossaudiodev')
 
