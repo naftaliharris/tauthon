@@ -159,6 +159,26 @@ def find_file(filename, std_dirs, paths):
     # Not found anywhere
     return None
 
+def read_tcl_config(dirs, dotversion):
+    """The variables of the tclConfig.sh of Tcl dotversion found in or below
+    dirs, or {}: where Tcl installs it varies, in libdir (pkgsrc), in
+    libdir/tclX.Y (FreeBSD, Debian) or in libdir/tcl/tclX.Y (OpenBSD)."""
+    for dir in dirs:
+        for sub in ('', 'tcl' + dotversion,
+                    os.path.join('tcl', 'tcl' + dotversion)):
+            path = os.path.join(dir, sub, 'tclConfig.sh')
+            if not os.path.exists(path):
+                continue
+            config = {}
+            with open(path) as f:
+                for line in f:
+                    m = re.match(r"(\w+)='(.*)'$", line.strip())
+                    if m:
+                        config[m.group(1)] = m.group(2)
+            if config.get('TCL_VERSION') == dotversion:
+                return config
+    return {}
+
 def find_library_file(compiler, libname, std_dirs, paths):
     result = compiler.find_library_file(std_dirs + paths, libname)
     if result is None:
@@ -1954,6 +1974,25 @@ class PyBuildExt(build_ext):
         self.extensions.append(ext)
         return 1
 
+    def default_tcltk_version(self):
+        """The X.Y version of the system's default Tcl and Tk, as their tcl
+        and tk pkg-config modules give it, or None"""
+        if cross_compiling:
+            return None
+        pkg_config = os.environ.get('PKG_CONFIG') or find_executable('pkg-config')
+        if not pkg_config:
+            return None
+        # os.popen, as subprocess needs select, which is not built yet
+        pipe = os.popen("'%s' --modversion tcl tk 2>/dev/null"
+                        % pkg_config.replace("'", "'\\''"))
+        out = pipe.read()
+        if pipe.close() is not None:
+            return None
+        versions = set('.'.join(v.split('.')[:2]) for v in out.split())
+        if len(versions) != 1:
+            return None
+        return versions.pop()
+
     def detect_tkinter(self, inc_dirs, lib_dirs):
         # The _tkinter module.
 
@@ -1975,12 +2014,27 @@ class PyBuildExt(build_ext):
         # The versions with dots are used on Unix, and the versions without
         # dots on Windows, for detection by cygwin.
         tcllib = tklib = tcl_includes = tk_includes = None
-        for version in ['8.6', '86', '8.5', '85', '8.4', '84', '8.3', '83',
-                        '8.2', '82', '8.1', '81', '8.0', '80']:
-            tklib = self.compiler.find_library_file(lib_dirs,
-                                                        'tk' + version)
-            tcllib = self.compiler.find_library_file(lib_dirs,
-                                                         'tcl' + version)
+        # As CPython 3 does: the system's default Tcl/Tk, the one of the
+        # tcl and tk pkg-config modules, if they agree; then Tk 8.6, then
+        # Tk 9, then the older Tk 8 releases
+        versions = ['8.6', '86', '9.0', '90', '8.5', '85', '8.4', '84',
+                    '8.3', '83', '8.2', '82', '8.1', '81', '8.0', '80']
+        default = self.default_tcltk_version()
+        if default in versions:
+            versions.remove(default)
+            versions.remove(default.replace('.', ''))
+            versions[:0] = [default, default.replace('.', '')]
+        for version in versions:
+            tk_names = ['tk' + version]
+            if version.startswith('9'):
+                # the name of the library Tk 9 builds, as in libtcl9tk9.0.so
+                tk_names.insert(0, 'tcl9tk' + version)
+            for tk_name in tk_names:
+                tklib = self.compiler.find_library_file(lib_dirs, tk_name)
+                if tklib:
+                    break
+            tcl_name = 'tcl' + version
+            tcllib = self.compiler.find_library_file(lib_dirs, tcl_name)
             if tklib and tcllib:
                 # Exit the loop when we've found the Tcl/Tk libraries
                 break
@@ -2048,8 +2102,16 @@ class PyBuildExt(build_ext):
             libs.append('BLT')
 
         # Add the Tcl/Tk libraries
-        libs.append('tk'+ version)
-        libs.append('tcl'+ version)
+        libs.append(tk_name)
+        libs.append(tcl_name)
+        # A Tcl built with an external libtommath, as Tcl 9 on FreeBSD and
+        # Debian, provides no TclBN_mp_* functions: _tkinter.c has to use
+        # libtommath directly, as Tcl does
+        tcl_lib_dirs = [os.path.dirname(tcllib)] + lib_dirs
+        tcl_config = read_tcl_config(tcl_lib_dirs, dotversion)
+        if '-DTCL_WITH_EXTERNAL_TOMMATH' in tcl_config.get('TCL_DEFS', ''):
+            defs.append( ('TCL_WITH_EXTERNAL_TOMMATH', 1) )
+            libs.append('tommath')
 
         if host_platform in ['aix3', 'aix4']:
             libs.append('ld')
