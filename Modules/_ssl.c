@@ -650,9 +650,6 @@ newPySSLSocket(PySSLContext *sslctx, PySocketSockObject *sock,
     Py_INCREF(sslctx);
 
     /* Make sure the SSL error state is initialized */
-#if (OPENSSL_VERSION_NUMBER < 0x40000000L)
-    (void) ERR_get_state();
-#endif
     ERR_clear_error();
 
     PySSL_BEGIN_ALLOW_THREADS
