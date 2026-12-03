@@ -2132,8 +2132,9 @@ dist-hook:
 	s=`awk '/was released on/{ print NR; exit}' $(top_srcdir)/README.md`; \
 	if [ -n "$$s" ]; then tail -n +$$(($$s-1)) $(top_srcdir)/README.md; else cat $(top_srcdir)/README.md; fi > $(distdir)/README.md
 
-# target overrides
--include $(tmake_file)
+# target overrides; only where a target has some, as OpenBSD's make
+# stops at an include without a file name
+@TMAKE_FILE_TRUE@-include $(tmake_file)
 
 # Tell versions [3.59,3.63) of GNU make to not export all variables.
 # Otherwise a system limit (for SysV at least) may be exceeded.

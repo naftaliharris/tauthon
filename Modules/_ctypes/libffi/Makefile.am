@@ -172,5 +172,8 @@ endif
 	s=`awk '/was released on/{ print NR; exit}' $(top_srcdir)/README.md`; \
 	if [ -n "$$s" ]; then tail -n +$$(($$s-1)) $(top_srcdir)/README.md; else cat $(top_srcdir)/README.md; fi > $(distdir)/README.md
 
-# target overrides
+# target overrides; only where a target has some, as OpenBSD's make
+# stops at an include without a file name
+if TMAKE_FILE
 -include $(tmake_file)
+endif

@@ -663,6 +663,8 @@ LIBFFI_BUILD_VERSIONED_SHLIB_FALSE
 LIBFFI_BUILD_VERSIONED_SHLIB_TRUE
 OPT_LDFLAGS
 SECTION_LDFLAGS
+TMAKE_FILE_FALSE
+TMAKE_FILE_TRUE
 tmake_file
 toolexeclibdir
 toolexecdir
@@ -21562,6 +21564,14 @@ for f in ${tmake_file}; do
 done
 tmake_file="${tmake_file_}"
 
+ if test -n "$tmake_file"; then
+  TMAKE_FILE_TRUE=
+  TMAKE_FILE_FALSE='#'
+else
+  TMAKE_FILE_TRUE='#'
+  TMAKE_FILE_FALSE=
+fi
+
 
 # Check linker support.
 
@@ -22071,6 +22081,10 @@ Usually this means the macro was only invoked conditionally." "$LINENO" 5
 fi
 if test -z "${FFI_DEBUG_TRUE}" && test -z "${FFI_DEBUG_FALSE}"; then
   as_fn_error $? "conditional \"FFI_DEBUG\" was never defined.
+Usually this means the macro was only invoked conditionally." "$LINENO" 5
+fi
+if test -z "${TMAKE_FILE_TRUE}" && test -z "${TMAKE_FILE_FALSE}"; then
+  as_fn_error $? "conditional \"TMAKE_FILE\" was never defined.
 Usually this means the macro was only invoked conditionally." "$LINENO" 5
 fi
 if test -z "${LIBFFI_BUILD_VERSIONED_SHLIB_TRUE}" && test -z "${LIBFFI_BUILD_VERSIONED_SHLIB_FALSE}"; then
