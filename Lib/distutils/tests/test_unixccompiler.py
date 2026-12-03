@@ -1,6 +1,8 @@
 """Tests for distutils.unixccompiler."""
 import os
+import shutil
 import sys
+import tempfile
 import unittest
 from test.test_support import EnvironmentVarGuard, run_unittest
 
@@ -150,6 +152,25 @@ class UnixCCompilerTestCase(unittest.TestCase):
             sysconfig.customize_compiler(self.cc)
         self.assertEqual(self.cc.linker_so[0], 'my_ld')
 
+
+    def test_find_library_file_versioned(self):
+        # OpenBSD installs shared libraries only as libname.so.MAJOR.MINOR
+        tmpdir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmpdir)
+        for name in ('libfoo.so.9.1', 'libfoo.so.10.0', 'libfoo.so.10.0.x',
+                     'libfoo.a', 'libfoobar.so.11.0'):
+            open(os.path.join(tmpdir, name), 'w').close()
+        sys.platform = 'openbsd8'
+        self.assertEqual(self.cc.find_library_file([tmpdir], 'foo'),
+                         os.path.join(tmpdir, 'libfoo.so.10.0'))
+        # elsewhere the linker needs libname.so, so nothing changes
+        sys.platform = 'linux2'
+        self.assertEqual(self.cc.find_library_file([tmpdir], 'foo'),
+                         os.path.join(tmpdir, 'libfoo.a'))
+        open(os.path.join(tmpdir, 'libfoo.so'), 'w').close()
+        sys.platform = 'openbsd8'
+        self.assertEqual(self.cc.find_library_file([tmpdir], 'foo'),
+                         os.path.join(tmpdir, 'libfoo.so'))
 
 def test_suite():
     return unittest.makeSuite(UnixCCompilerTestCase)

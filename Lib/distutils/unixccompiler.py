@@ -249,6 +249,24 @@ class UnixCCompiler(CCompiler):
     def library_option(self, lib):
         return "-l" + lib
 
+    def _find_versioned_shared(self, dir, shared_f):
+        """The newest shared_f.MAJOR.MINOR in dir: OpenBSD installs shared
+        libraries without a shared_f link, and its linker takes the newest
+        one for -lname."""
+        try:
+            names = os.listdir(dir)
+        except OSError:
+            return None
+        pattern = re.compile(re.escape(shared_f) + r'\.(\d+)\.(\d+)$')
+        versions = []
+        for name in names:
+            m = pattern.match(name)
+            if m:
+                versions.append(((int(m.group(1)), int(m.group(2))), name))
+        if not versions:
+            return None
+        return os.path.join(dir, max(versions)[1])
+
     def find_library_file(self, dirs, lib, debug=0):
         shared_f = self.library_filename(lib, lib_type='shared')
         dylib_f = self.library_filename(lib, lib_type='dylib')
@@ -288,6 +306,8 @@ class UnixCCompiler(CCompiler):
             dylib = os.path.join(dir, dylib_f)
             static = os.path.join(dir, static_f)
             xcode_stub = os.path.join(dir, xcode_stub_f)
+            versioned = (sys.platform.startswith('openbsd') and
+                         self._find_versioned_shared(dir, shared_f))
 
             if sys.platform == 'darwin' and (
                 dir.startswith('/System/') or (
@@ -308,6 +328,8 @@ class UnixCCompiler(CCompiler):
                 return xcode_stub
             elif os.path.exists(shared):
                 return shared
+            elif versioned:
+                return versioned
             elif os.path.exists(static):
                 return static
 
