@@ -321,7 +321,10 @@ class Unparser:
 
     def _With(self, t):
         self.fill("with ")
-        interleave(lambda: self.write(", "), self.dispatch, t.items)
+        self.dispatch(t.context_expr)
+        if t.optional_vars:
+            self.write(" as ")
+            self.dispatch(t.optional_vars)
         self.enter()
         self.dispatch(t.body)
         self.leave()

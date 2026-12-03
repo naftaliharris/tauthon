@@ -30,7 +30,7 @@ typedef struct _excepthandler *excepthandler_ty;
 
 typedef struct _arguments *arguments_ty;
 
-typedef struct _arg *arg_ty;
+typedef struct _argannotation *argannotation_ty;
 
 typedef struct _keyword *keyword_ty;
 
@@ -93,11 +93,11 @@ struct _stmt {
                 struct {
                         identifier name;
                         asdl_seq *bases;
+                        asdl_seq *body;
+                        asdl_seq *decorator_list;
                         asdl_seq *keywords;
                         expr_ty starargs;
                         expr_ty kwargs;
-                        asdl_seq *body;
-                        asdl_seq *decorator_list;
                 } ClassDef;
                 
                 struct {
@@ -152,7 +152,8 @@ struct _stmt {
                 } If;
                 
                 struct {
-                        asdl_seq *items;
+                        expr_ty context_expr;
+                        expr_ty optional_vars;
                         asdl_seq *body;
                 } With;
                 
@@ -398,28 +399,18 @@ struct _excepthandler {
 struct _arguments {
         asdl_seq *args;
         identifier vararg;
-        expr_ty varargannotation;
-        asdl_seq *kwonlyargs;
         identifier kwarg;
-        expr_ty kwargannotation;
         asdl_seq *defaults;
+        asdl_seq *kwonlyargs;
         asdl_seq *kw_defaults;
+        asdl_seq *annotations;
+        expr_ty varargannotation;
+        expr_ty kwargannotation;
 };
 
-enum _arg_kind {SimpleArg_kind=1, NestedArgs_kind=2};
-struct _arg {
-        enum _arg_kind kind;
-        union {
-                struct {
-                        identifier arg;
-                        expr_ty annotation;
-                } SimpleArg;
-                
-                struct {
-                        asdl_seq *args;
-                } NestedArgs;
-                
-        } v;
+struct _argannotation {
+        identifier arg;
+        expr_ty annotation;
 };
 
 struct _keyword {
@@ -455,9 +446,9 @@ stmt_ty _Py_AsyncFunctionDef(identifier name, arguments_ty args, asdl_seq *
                              body, asdl_seq * decorator_list, expr_ty returns,
                              int lineno, int col_offset, PyArena *arena);
 #define ClassDef(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9) _Py_ClassDef(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9)
-stmt_ty _Py_ClassDef(identifier name, asdl_seq * bases, asdl_seq * keywords,
-                     expr_ty starargs, expr_ty kwargs, asdl_seq * body,
-                     asdl_seq * decorator_list, int lineno, int col_offset,
+stmt_ty _Py_ClassDef(identifier name, asdl_seq * bases, asdl_seq * body,
+                     asdl_seq * decorator_list, asdl_seq * keywords, expr_ty
+                     starargs, expr_ty kwargs, int lineno, int col_offset,
                      PyArena *arena);
 #define Return(a0, a1, a2, a3) _Py_Return(a0, a1, a2, a3)
 stmt_ty _Py_Return(expr_ty value, int lineno, int col_offset, PyArena *arena);
@@ -485,9 +476,9 @@ stmt_ty _Py_While(expr_ty test, asdl_seq * body, asdl_seq * orelse, int lineno,
 #define If(a0, a1, a2, a3, a4, a5) _Py_If(a0, a1, a2, a3, a4, a5)
 stmt_ty _Py_If(expr_ty test, asdl_seq * body, asdl_seq * orelse, int lineno,
                int col_offset, PyArena *arena);
-#define With(a0, a1, a2, a3, a4) _Py_With(a0, a1, a2, a3, a4)
-stmt_ty _Py_With(asdl_seq * items, asdl_seq * body, int lineno, int col_offset,
-                 PyArena *arena);
+#define With(a0, a1, a2, a3, a4, a5) _Py_With(a0, a1, a2, a3, a4, a5)
+stmt_ty _Py_With(expr_ty context_expr, expr_ty optional_vars, asdl_seq * body,
+                 int lineno, int col_offset, PyArena *arena);
 #define AsyncWith(a0, a1, a2, a3, a4) _Py_AsyncWith(a0, a1, a2, a3, a4)
 stmt_ty _Py_AsyncWith(asdl_seq * items, asdl_seq * body, int lineno, int
                       col_offset, PyArena *arena);
@@ -607,15 +598,15 @@ comprehension_ty _Py_comprehension(expr_ty target, expr_ty iter, asdl_seq *
 #define ExceptHandler(a0, a1, a2, a3, a4, a5) _Py_ExceptHandler(a0, a1, a2, a3, a4, a5)
 excepthandler_ty _Py_ExceptHandler(expr_ty type, expr_ty name, asdl_seq * body,
                                    int lineno, int col_offset, PyArena *arena);
-#define arguments(a0, a1, a2, a3, a4, a5, a6, a7, a8) _Py_arguments(a0, a1, a2, a3, a4, a5, a6, a7, a8)
-arguments_ty _Py_arguments(asdl_seq * args, identifier vararg, expr_ty
-                           varargannotation, asdl_seq * kwonlyargs, identifier
-                           kwarg, expr_ty kwargannotation, asdl_seq * defaults,
-                           asdl_seq * kw_defaults, PyArena *arena);
-#define SimpleArg(a0, a1, a2) _Py_SimpleArg(a0, a1, a2)
-arg_ty _Py_SimpleArg(identifier arg, expr_ty annotation, PyArena *arena);
-#define NestedArgs(a0, a1) _Py_NestedArgs(a0, a1)
-arg_ty _Py_NestedArgs(asdl_seq * args, PyArena *arena);
+#define arguments(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9) _Py_arguments(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9)
+arguments_ty _Py_arguments(asdl_seq * args, identifier vararg, identifier
+                           kwarg, asdl_seq * defaults, asdl_seq * kwonlyargs,
+                           asdl_seq * kw_defaults, asdl_seq * annotations,
+                           expr_ty varargannotation, expr_ty kwargannotation,
+                           PyArena *arena);
+#define argannotation(a0, a1, a2) _Py_argannotation(a0, a1, a2)
+argannotation_ty _Py_argannotation(identifier arg, expr_ty annotation, PyArena
+                                   *arena);
 #define keyword(a0, a1, a2) _Py_keyword(a0, a1, a2)
 keyword_ty _Py_keyword(identifier arg, expr_ty value, PyArena *arena);
 #define alias(a0, a1, a2) _Py_alias(a0, a1, a2)

@@ -57,11 +57,11 @@ static PyTypeObject *ClassDef_type;
 static char *ClassDef_fields[]={
         "name",
         "bases",
+        "body",
+        "decorator_list",
         "keywords",
         "starargs",
         "kwargs",
-        "body",
-        "decorator_list",
 };
 static PyTypeObject *Return_type;
 static char *Return_fields[]={
@@ -116,7 +116,8 @@ static char *If_fields[]={
 };
 static PyTypeObject *With_type;
 static char *With_fields[]={
-        "items",
+        "context_expr",
+        "optional_vars",
         "body",
 };
 static PyTypeObject *AsyncWith_type;
@@ -403,23 +404,19 @@ static PyObject* ast2obj_arguments(void*);
 static char *arguments_fields[]={
         "args",
         "vararg",
-        "varargannotation",
-        "kwonlyargs",
         "kwarg",
-        "kwargannotation",
         "defaults",
+        "kwonlyargs",
         "kw_defaults",
+        "annotations",
+        "varargannotation",
+        "kwargannotation",
 };
-static PyTypeObject *arg_type;
-static PyObject* ast2obj_arg(void*);
-static PyTypeObject *SimpleArg_type;
-static char *SimpleArg_fields[]={
+static PyTypeObject *argannotation_type;
+static PyObject* ast2obj_argannotation(void*);
+static char *argannotation_fields[]={
         "arg",
         "annotation",
-};
-static PyTypeObject *NestedArgs_type;
-static char *NestedArgs_fields[]={
-        "args",
 };
 static PyTypeObject *keyword_type;
 static PyObject* ast2obj_keyword(void*);
@@ -455,29 +452,27 @@ ast_type_init(PyObject *self, PyObject *args, PyObject *kw)
         if (numfields == -1)
             goto cleanup;
     }
+
     res = 0; /* if no error occurs, this stays 0 to the end */
-    if (PyTuple_GET_SIZE(args) > 0) {
-        if (numfields != PyTuple_GET_SIZE(args)) {
-            PyErr_Format(PyExc_TypeError, "%.400s constructor takes %s"
-                         "%zd positional argument%s",
-                         Py_TYPE(self)->tp_name,
-                         numfields == 0 ? "" : "either 0 or ",
-                         numfields, numfields == 1 ? "" : "s");
+    if (numfields < PyTuple_GET_SIZE(args)) {
+        PyErr_Format(PyExc_TypeError, "%.400s constructor takes at most "
+                     "%zd positional argument%s",
+                     Py_TYPE(self)->tp_name,
+                     numfields, numfields == 1 ? "" : "s");
+        res = -1;
+        goto cleanup;
+    }
+    for (i = 0; i < PyTuple_GET_SIZE(args); i++) {
+        /* cannot be reached when fields is NULL */
+        PyObject *name = PySequence_GetItem(fields, i);
+        if (!name) {
             res = -1;
             goto cleanup;
         }
-        for (i = 0; i < PyTuple_GET_SIZE(args); i++) {
-            /* cannot be reached when fields is NULL */
-            PyObject *name = PySequence_GetItem(fields, i);
-            if (!name) {
-                res = -1;
-                goto cleanup;
-            }
-            res = PyObject_SetAttr(self, name, PyTuple_GET_ITEM(args, i));
-            Py_DECREF(name);
-            if (res < 0)
-                goto cleanup;
-        }
+        res = PyObject_SetAttr(self, name, PyTuple_GET_ITEM(args, i));
+        Py_DECREF(name);
+        if (res < 0)
+            goto cleanup;
     }
     if (kw) {
         i = 0;  /* needed by PyDict_Next */
@@ -770,7 +765,7 @@ static int init_types(void)
         if (!While_type) return 0;
         If_type = make_type("If", stmt_type, If_fields, 3);
         if (!If_type) return 0;
-        With_type = make_type("With", stmt_type, With_fields, 2);
+        With_type = make_type("With", stmt_type, With_fields, 3);
         if (!With_type) return 0;
         AsyncWith_type = make_type("AsyncWith", stmt_type, AsyncWith_fields, 2);
         if (!AsyncWith_type) return 0;
@@ -1030,16 +1025,11 @@ static int init_types(void)
         ExceptHandler_type = make_type("ExceptHandler", excepthandler_type,
                                        ExceptHandler_fields, 3);
         if (!ExceptHandler_type) return 0;
-        arguments_type = make_type("arguments", &AST_type, arguments_fields, 8);
+        arguments_type = make_type("arguments", &AST_type, arguments_fields, 9);
         if (!arguments_type) return 0;
-        arg_type = make_type("arg", &AST_type, NULL, 0);
-        if (!arg_type) return 0;
-        if (!add_attributes(arg_type, NULL, 0)) return 0;
-        SimpleArg_type = make_type("SimpleArg", arg_type, SimpleArg_fields, 2);
-        if (!SimpleArg_type) return 0;
-        NestedArgs_type = make_type("NestedArgs", arg_type, NestedArgs_fields,
-                                    1);
-        if (!NestedArgs_type) return 0;
+        argannotation_type = make_type("argannotation", &AST_type,
+                                       argannotation_fields, 2);
+        if (!argannotation_type) return 0;
         keyword_type = make_type("keyword", &AST_type, keyword_fields, 2);
         if (!keyword_type) return 0;
         alias_type = make_type("alias", &AST_type, alias_fields, 2);
@@ -1065,7 +1055,8 @@ static int obj2ast_comprehension(PyObject* obj, comprehension_ty* out, PyArena*
 static int obj2ast_excepthandler(PyObject* obj, excepthandler_ty* out, PyArena*
                                  arena);
 static int obj2ast_arguments(PyObject* obj, arguments_ty* out, PyArena* arena);
-static int obj2ast_arg(PyObject* obj, arg_ty* out, PyArena* arena);
+static int obj2ast_argannotation(PyObject* obj, argannotation_ty* out, PyArena*
+                                 arena);
 static int obj2ast_keyword(PyObject* obj, keyword_ty* out, PyArena* arena);
 static int obj2ast_alias(PyObject* obj, alias_ty* out, PyArena* arena);
 static int obj2ast_withitem(PyObject* obj, withitem_ty* out, PyArena* arena);
@@ -1184,8 +1175,8 @@ AsyncFunctionDef(identifier name, arguments_ty args, asdl_seq * body, asdl_seq
 }
 
 stmt_ty
-ClassDef(identifier name, asdl_seq * bases, asdl_seq * keywords, expr_ty
-         starargs, expr_ty kwargs, asdl_seq * body, asdl_seq * decorator_list,
+ClassDef(identifier name, asdl_seq * bases, asdl_seq * body, asdl_seq *
+         decorator_list, asdl_seq * keywords, expr_ty starargs, expr_ty kwargs,
          int lineno, int col_offset, PyArena *arena)
 {
         stmt_ty p;
@@ -1200,11 +1191,11 @@ ClassDef(identifier name, asdl_seq * bases, asdl_seq * keywords, expr_ty
         p->kind = ClassDef_kind;
         p->v.ClassDef.name = name;
         p->v.ClassDef.bases = bases;
+        p->v.ClassDef.body = body;
+        p->v.ClassDef.decorator_list = decorator_list;
         p->v.ClassDef.keywords = keywords;
         p->v.ClassDef.starargs = starargs;
         p->v.ClassDef.kwargs = kwargs;
-        p->v.ClassDef.body = body;
-        p->v.ClassDef.decorator_list = decorator_list;
         p->lineno = lineno;
         p->col_offset = col_offset;
         return p;
@@ -1409,15 +1400,21 @@ If(expr_ty test, asdl_seq * body, asdl_seq * orelse, int lineno, int
 }
 
 stmt_ty
-With(asdl_seq * items, asdl_seq * body, int lineno, int col_offset, PyArena
-     *arena)
+With(expr_ty context_expr, expr_ty optional_vars, asdl_seq * body, int lineno,
+     int col_offset, PyArena *arena)
 {
         stmt_ty p;
+        if (!context_expr) {
+                PyErr_SetString(PyExc_ValueError,
+                                "field context_expr is required for With");
+                return NULL;
+        }
         p = (stmt_ty)PyArena_Malloc(arena, sizeof(*p));
         if (!p)
                 return NULL;
         p->kind = With_kind;
-        p->v.With.items = items;
+        p->v.With.context_expr = context_expr;
+        p->v.With.optional_vars = optional_vars;
         p->v.With.body = body;
         p->lineno = lineno;
         p->col_offset = col_offset;
@@ -2288,9 +2285,10 @@ ExceptHandler(expr_ty type, expr_ty name, asdl_seq * body, int lineno, int
 }
 
 arguments_ty
-arguments(asdl_seq * args, identifier vararg, expr_ty varargannotation,
-          asdl_seq * kwonlyargs, identifier kwarg, expr_ty kwargannotation,
-          asdl_seq * defaults, asdl_seq * kw_defaults, PyArena *arena)
+arguments(asdl_seq * args, identifier vararg, identifier kwarg, asdl_seq *
+          defaults, asdl_seq * kwonlyargs, asdl_seq * kw_defaults, asdl_seq *
+          annotations, expr_ty varargannotation, expr_ty kwargannotation,
+          PyArena *arena)
 {
         arguments_ty p;
         p = (arguments_ty)PyArena_Malloc(arena, sizeof(*p));
@@ -2298,42 +2296,35 @@ arguments(asdl_seq * args, identifier vararg, expr_ty varargannotation,
                 return NULL;
         p->args = args;
         p->vararg = vararg;
-        p->varargannotation = varargannotation;
-        p->kwonlyargs = kwonlyargs;
         p->kwarg = kwarg;
-        p->kwargannotation = kwargannotation;
         p->defaults = defaults;
+        p->kwonlyargs = kwonlyargs;
         p->kw_defaults = kw_defaults;
+        p->annotations = annotations;
+        p->varargannotation = varargannotation;
+        p->kwargannotation = kwargannotation;
         return p;
 }
 
-arg_ty
-SimpleArg(identifier arg, expr_ty annotation, PyArena *arena)
+argannotation_ty
+argannotation(identifier arg, expr_ty annotation, PyArena *arena)
 {
-        arg_ty p;
+        argannotation_ty p;
         if (!arg) {
                 PyErr_SetString(PyExc_ValueError,
-                                "field arg is required for SimpleArg");
+                                "field arg is required for argannotation");
                 return NULL;
         }
-        p = (arg_ty)PyArena_Malloc(arena, sizeof(*p));
+        if (!annotation) {
+                PyErr_SetString(PyExc_ValueError,
+                                "field annotation is required for argannotation");
+                return NULL;
+        }
+        p = (argannotation_ty)PyArena_Malloc(arena, sizeof(*p));
         if (!p)
                 return NULL;
-        p->kind = SimpleArg_kind;
-        p->v.SimpleArg.arg = arg;
-        p->v.SimpleArg.annotation = annotation;
-        return p;
-}
-
-arg_ty
-NestedArgs(asdl_seq * args, PyArena *arena)
-{
-        arg_ty p;
-        p = (arg_ty)PyArena_Malloc(arena, sizeof(*p));
-        if (!p)
-                return NULL;
-        p->kind = NestedArgs_kind;
-        p->v.NestedArgs.args = args;
+        p->arg = arg;
+        p->annotation = annotation;
         return p;
 }
 
@@ -2535,6 +2526,18 @@ ast2obj_stmt(void* _o)
                 if (PyObject_SetAttrString(result, "bases", value) == -1)
                         goto failed;
                 Py_DECREF(value);
+                value = ast2obj_list(o->v.ClassDef.body, ast2obj_stmt);
+                if (!value) goto failed;
+                if (PyObject_SetAttrString(result, "body", value) == -1)
+                        goto failed;
+                Py_DECREF(value);
+                value = ast2obj_list(o->v.ClassDef.decorator_list,
+                                     ast2obj_expr);
+                if (!value) goto failed;
+                if (PyObject_SetAttrString(result, "decorator_list", value) ==
+                    -1)
+                        goto failed;
+                Py_DECREF(value);
                 value = ast2obj_list(o->v.ClassDef.keywords, ast2obj_keyword);
                 if (!value) goto failed;
                 if (PyObject_SetAttrString(result, "keywords", value) == -1)
@@ -2548,18 +2551,6 @@ ast2obj_stmt(void* _o)
                 value = ast2obj_expr(o->v.ClassDef.kwargs);
                 if (!value) goto failed;
                 if (PyObject_SetAttrString(result, "kwargs", value) == -1)
-                        goto failed;
-                Py_DECREF(value);
-                value = ast2obj_list(o->v.ClassDef.body, ast2obj_stmt);
-                if (!value) goto failed;
-                if (PyObject_SetAttrString(result, "body", value) == -1)
-                        goto failed;
-                Py_DECREF(value);
-                value = ast2obj_list(o->v.ClassDef.decorator_list,
-                                     ast2obj_expr);
-                if (!value) goto failed;
-                if (PyObject_SetAttrString(result, "decorator_list", value) ==
-                    -1)
                         goto failed;
                 Py_DECREF(value);
                 break;
@@ -2722,9 +2713,15 @@ ast2obj_stmt(void* _o)
         case With_kind:
                 result = PyType_GenericNew(With_type, NULL, NULL);
                 if (!result) goto failed;
-                value = ast2obj_list(o->v.With.items, ast2obj_withitem);
+                value = ast2obj_expr(o->v.With.context_expr);
                 if (!value) goto failed;
-                if (PyObject_SetAttrString(result, "items", value) == -1)
+                if (PyObject_SetAttrString(result, "context_expr", value) == -1)
+                        goto failed;
+                Py_DECREF(value);
+                value = ast2obj_expr(o->v.With.optional_vars);
+                if (!value) goto failed;
+                if (PyObject_SetAttrString(result, "optional_vars", value) ==
+                    -1)
                         goto failed;
                 Py_DECREF(value);
                 value = ast2obj_list(o->v.With.body, ast2obj_stmt);
@@ -3607,7 +3604,7 @@ ast2obj_arguments(void* _o)
 
         result = PyType_GenericNew(arguments_type, NULL, NULL);
         if (!result) return NULL;
-        value = ast2obj_list(o->args, ast2obj_arg);
+        value = ast2obj_list(o->args, ast2obj_expr);
         if (!value) goto failed;
         if (PyObject_SetAttrString(result, "args", value) == -1)
                 goto failed;
@@ -3617,24 +3614,9 @@ ast2obj_arguments(void* _o)
         if (PyObject_SetAttrString(result, "vararg", value) == -1)
                 goto failed;
         Py_DECREF(value);
-        value = ast2obj_expr(o->varargannotation);
-        if (!value) goto failed;
-        if (PyObject_SetAttrString(result, "varargannotation", value) == -1)
-                goto failed;
-        Py_DECREF(value);
-        value = ast2obj_list(o->kwonlyargs, ast2obj_arg);
-        if (!value) goto failed;
-        if (PyObject_SetAttrString(result, "kwonlyargs", value) == -1)
-                goto failed;
-        Py_DECREF(value);
         value = ast2obj_identifier(o->kwarg);
         if (!value) goto failed;
         if (PyObject_SetAttrString(result, "kwarg", value) == -1)
-                goto failed;
-        Py_DECREF(value);
-        value = ast2obj_expr(o->kwargannotation);
-        if (!value) goto failed;
-        if (PyObject_SetAttrString(result, "kwargannotation", value) == -1)
                 goto failed;
         Py_DECREF(value);
         value = ast2obj_list(o->defaults, ast2obj_expr);
@@ -3642,9 +3624,29 @@ ast2obj_arguments(void* _o)
         if (PyObject_SetAttrString(result, "defaults", value) == -1)
                 goto failed;
         Py_DECREF(value);
+        value = ast2obj_list(o->kwonlyargs, ast2obj_expr);
+        if (!value) goto failed;
+        if (PyObject_SetAttrString(result, "kwonlyargs", value) == -1)
+                goto failed;
+        Py_DECREF(value);
         value = ast2obj_list(o->kw_defaults, ast2obj_expr);
         if (!value) goto failed;
         if (PyObject_SetAttrString(result, "kw_defaults", value) == -1)
+                goto failed;
+        Py_DECREF(value);
+        value = ast2obj_list(o->annotations, ast2obj_argannotation);
+        if (!value) goto failed;
+        if (PyObject_SetAttrString(result, "annotations", value) == -1)
+                goto failed;
+        Py_DECREF(value);
+        value = ast2obj_expr(o->varargannotation);
+        if (!value) goto failed;
+        if (PyObject_SetAttrString(result, "varargannotation", value) == -1)
+                goto failed;
+        Py_DECREF(value);
+        value = ast2obj_expr(o->kwargannotation);
+        if (!value) goto failed;
+        if (PyObject_SetAttrString(result, "kwargannotation", value) == -1)
                 goto failed;
         Py_DECREF(value);
         return result;
@@ -3655,40 +3657,27 @@ failed:
 }
 
 PyObject*
-ast2obj_arg(void* _o)
+ast2obj_argannotation(void* _o)
 {
-        arg_ty o = (arg_ty)_o;
+        argannotation_ty o = (argannotation_ty)_o;
         PyObject *result = NULL, *value = NULL;
         if (!o) {
                 Py_INCREF(Py_None);
                 return Py_None;
         }
 
-        switch (o->kind) {
-        case SimpleArg_kind:
-                result = PyType_GenericNew(SimpleArg_type, NULL, NULL);
-                if (!result) goto failed;
-                value = ast2obj_identifier(o->v.SimpleArg.arg);
-                if (!value) goto failed;
-                if (PyObject_SetAttrString(result, "arg", value) == -1)
-                        goto failed;
-                Py_DECREF(value);
-                value = ast2obj_expr(o->v.SimpleArg.annotation);
-                if (!value) goto failed;
-                if (PyObject_SetAttrString(result, "annotation", value) == -1)
-                        goto failed;
-                Py_DECREF(value);
-                break;
-        case NestedArgs_kind:
-                result = PyType_GenericNew(NestedArgs_type, NULL, NULL);
-                if (!result) goto failed;
-                value = ast2obj_list(o->v.NestedArgs.args, ast2obj_arg);
-                if (!value) goto failed;
-                if (PyObject_SetAttrString(result, "args", value) == -1)
-                        goto failed;
-                Py_DECREF(value);
-                break;
-        }
+        result = PyType_GenericNew(argannotation_type, NULL, NULL);
+        if (!result) return NULL;
+        value = ast2obj_identifier(o->arg);
+        if (!value) goto failed;
+        if (PyObject_SetAttrString(result, "arg", value) == -1)
+                goto failed;
+        Py_DECREF(value);
+        value = ast2obj_expr(o->annotation);
+        if (!value) goto failed;
+        if (PyObject_SetAttrString(result, "annotation", value) == -1)
+                goto failed;
+        Py_DECREF(value);
         return result;
 failed:
         Py_XDECREF(value);
@@ -4209,11 +4198,11 @@ obj2ast_stmt(PyObject* obj, stmt_ty* out, PyArena* arena)
         if (isinstance) {
                 identifier name;
                 asdl_seq* bases;
+                asdl_seq* body;
+                asdl_seq* decorator_list;
                 asdl_seq* keywords;
                 expr_ty starargs;
                 expr_ty kwargs;
-                asdl_seq* body;
-                asdl_seq* decorator_list;
 
                 if (PyObject_HasAttrString(obj, "name")) {
                         int res;
@@ -4255,57 +4244,6 @@ obj2ast_stmt(PyObject* obj, stmt_ty* out, PyArena* arena)
                 } else {
                         PyErr_SetString(PyExc_TypeError, "required field \"bases\" missing from ClassDef");
                         return 1;
-                }
-                if (PyObject_HasAttrString(obj, "keywords")) {
-                        int res;
-                        Py_ssize_t len;
-                        Py_ssize_t i;
-                        tmp = PyObject_GetAttrString(obj, "keywords");
-                        if (tmp == NULL) goto failed;
-                        if (!PyList_Check(tmp)) {
-                                PyErr_Format(PyExc_TypeError, "ClassDef field \"keywords\" must be a list, not a %.200s", tmp->ob_type->tp_name);
-                                goto failed;
-                        }
-                        len = PyList_GET_SIZE(tmp);
-                        keywords = asdl_seq_new(len, arena);
-                        if (keywords == NULL) goto failed;
-                        for (i = 0; i < len; i++) {
-                                keyword_ty val;
-                                res = obj2ast_keyword(PyList_GET_ITEM(tmp, i), &val, arena);
-                                if (res != 0) goto failed;
-                                if (len != PyList_GET_SIZE(tmp)) {
-                                        PyErr_SetString(PyExc_RuntimeError, "ClassDef field \"keywords\" changed size during iteration");
-                                        goto failed;
-                                }
-                                asdl_seq_SET(keywords, i, val);
-                        }
-                        Py_XDECREF(tmp);
-                        tmp = NULL;
-                } else {
-                        PyErr_SetString(PyExc_TypeError, "required field \"keywords\" missing from ClassDef");
-                        return 1;
-                }
-                if (PyObject_HasAttrString(obj, "starargs")) {
-                        int res;
-                        tmp = PyObject_GetAttrString(obj, "starargs");
-                        if (tmp == NULL) goto failed;
-                        res = obj2ast_expr(tmp, &starargs, arena);
-                        if (res != 0) goto failed;
-                        Py_XDECREF(tmp);
-                        tmp = NULL;
-                } else {
-                        starargs = NULL;
-                }
-                if (PyObject_HasAttrString(obj, "kwargs")) {
-                        int res;
-                        tmp = PyObject_GetAttrString(obj, "kwargs");
-                        if (tmp == NULL) goto failed;
-                        res = obj2ast_expr(tmp, &kwargs, arena);
-                        if (res != 0) goto failed;
-                        Py_XDECREF(tmp);
-                        tmp = NULL;
-                } else {
-                        kwargs = NULL;
                 }
                 if (PyObject_HasAttrString(obj, "body")) {
                         int res;
@@ -4365,8 +4303,58 @@ obj2ast_stmt(PyObject* obj, stmt_ty* out, PyArena* arena)
                         PyErr_SetString(PyExc_TypeError, "required field \"decorator_list\" missing from ClassDef");
                         return 1;
                 }
-                *out = ClassDef(name, bases, keywords, starargs, kwargs, body,
-                                decorator_list, lineno, col_offset, arena);
+                if (PyObject_HasAttrString(obj, "keywords")) {
+                        int res;
+                        Py_ssize_t len;
+                        Py_ssize_t i;
+                        tmp = PyObject_GetAttrString(obj, "keywords");
+                        if (tmp == NULL) goto failed;
+                        if (!PyList_Check(tmp)) {
+                                PyErr_Format(PyExc_TypeError, "ClassDef field \"keywords\" must be a list, not a %.200s", tmp->ob_type->tp_name);
+                                goto failed;
+                        }
+                        len = PyList_GET_SIZE(tmp);
+                        keywords = asdl_seq_new(len, arena);
+                        if (keywords == NULL) goto failed;
+                        for (i = 0; i < len; i++) {
+                                keyword_ty val;
+                                res = obj2ast_keyword(PyList_GET_ITEM(tmp, i), &val, arena);
+                                if (res != 0) goto failed;
+                                if (len != PyList_GET_SIZE(tmp)) {
+                                        PyErr_SetString(PyExc_RuntimeError, "ClassDef field \"keywords\" changed size during iteration");
+                                        goto failed;
+                                }
+                                asdl_seq_SET(keywords, i, val);
+                        }
+                        Py_XDECREF(tmp);
+                        tmp = NULL;
+                } else {
+                        keywords = NULL;
+                }
+                if (PyObject_HasAttrString(obj, "starargs")) {
+                        int res;
+                        tmp = PyObject_GetAttrString(obj, "starargs");
+                        if (tmp == NULL) goto failed;
+                        res = obj2ast_expr(tmp, &starargs, arena);
+                        if (res != 0) goto failed;
+                        Py_XDECREF(tmp);
+                        tmp = NULL;
+                } else {
+                        starargs = NULL;
+                }
+                if (PyObject_HasAttrString(obj, "kwargs")) {
+                        int res;
+                        tmp = PyObject_GetAttrString(obj, "kwargs");
+                        if (tmp == NULL) goto failed;
+                        res = obj2ast_expr(tmp, &kwargs, arena);
+                        if (res != 0) goto failed;
+                        Py_XDECREF(tmp);
+                        tmp = NULL;
+                } else {
+                        kwargs = NULL;
+                }
+                *out = ClassDef(name, bases, body, decorator_list, keywords,
+                                starargs, kwargs, lineno, col_offset, arena);
                 if (*out == NULL) goto failed;
                 return 0;
         }
@@ -4964,37 +4952,32 @@ obj2ast_stmt(PyObject* obj, stmt_ty* out, PyArena* arena)
                 return 1;
         }
         if (isinstance) {
-                asdl_seq* items;
+                expr_ty context_expr;
+                expr_ty optional_vars;
                 asdl_seq* body;
 
-                if (PyObject_HasAttrString(obj, "items")) {
+                if (PyObject_HasAttrString(obj, "context_expr")) {
                         int res;
-                        Py_ssize_t len;
-                        Py_ssize_t i;
-                        tmp = PyObject_GetAttrString(obj, "items");
+                        tmp = PyObject_GetAttrString(obj, "context_expr");
                         if (tmp == NULL) goto failed;
-                        if (!PyList_Check(tmp)) {
-                                PyErr_Format(PyExc_TypeError, "With field \"items\" must be a list, not a %.200s", tmp->ob_type->tp_name);
-                                goto failed;
-                        }
-                        len = PyList_GET_SIZE(tmp);
-                        items = asdl_seq_new(len, arena);
-                        if (items == NULL) goto failed;
-                        for (i = 0; i < len; i++) {
-                                withitem_ty val;
-                                res = obj2ast_withitem(PyList_GET_ITEM(tmp, i), &val, arena);
-                                if (res != 0) goto failed;
-                                if (len != PyList_GET_SIZE(tmp)) {
-                                        PyErr_SetString(PyExc_RuntimeError, "With field \"items\" changed size during iteration");
-                                        goto failed;
-                                }
-                                asdl_seq_SET(items, i, val);
-                        }
+                        res = obj2ast_expr(tmp, &context_expr, arena);
+                        if (res != 0) goto failed;
                         Py_XDECREF(tmp);
                         tmp = NULL;
                 } else {
-                        PyErr_SetString(PyExc_TypeError, "required field \"items\" missing from With");
+                        PyErr_SetString(PyExc_TypeError, "required field \"context_expr\" missing from With");
                         return 1;
+                }
+                if (PyObject_HasAttrString(obj, "optional_vars")) {
+                        int res;
+                        tmp = PyObject_GetAttrString(obj, "optional_vars");
+                        if (tmp == NULL) goto failed;
+                        res = obj2ast_expr(tmp, &optional_vars, arena);
+                        if (res != 0) goto failed;
+                        Py_XDECREF(tmp);
+                        tmp = NULL;
+                } else {
+                        optional_vars = NULL;
                 }
                 if (PyObject_HasAttrString(obj, "body")) {
                         int res;
@@ -5025,7 +5008,8 @@ obj2ast_stmt(PyObject* obj, stmt_ty* out, PyArena* arena)
                         PyErr_SetString(PyExc_TypeError, "required field \"body\" missing from With");
                         return 1;
                 }
-                *out = With(items, body, lineno, col_offset, arena);
+                *out = With(context_expr, optional_vars, body, lineno,
+                            col_offset, arena);
                 if (*out == NULL) goto failed;
                 return 0;
         }
@@ -7498,12 +7482,13 @@ obj2ast_arguments(PyObject* obj, arguments_ty* out, PyArena* arena)
         PyObject* tmp = NULL;
         asdl_seq* args;
         identifier vararg;
-        expr_ty varargannotation;
-        asdl_seq* kwonlyargs;
         identifier kwarg;
-        expr_ty kwargannotation;
         asdl_seq* defaults;
+        asdl_seq* kwonlyargs;
         asdl_seq* kw_defaults;
+        asdl_seq* annotations;
+        expr_ty varargannotation;
+        expr_ty kwargannotation;
 
         if (PyObject_HasAttrString(obj, "args")) {
                 int res;
@@ -7519,8 +7504,8 @@ obj2ast_arguments(PyObject* obj, arguments_ty* out, PyArena* arena)
                 args = asdl_seq_new(len, arena);
                 if (args == NULL) goto failed;
                 for (i = 0; i < len; i++) {
-                        arg_ty val;
-                        res = obj2ast_arg(PyList_GET_ITEM(tmp, i), &val, arena);
+                        expr_ty val;
+                        res = obj2ast_expr(PyList_GET_ITEM(tmp, i), &val, arena);
                         if (res != 0) goto failed;
                         if (len != PyList_GET_SIZE(tmp)) {
                                 PyErr_SetString(PyExc_RuntimeError, "arguments field \"args\" changed size during iteration");
@@ -7545,46 +7530,6 @@ obj2ast_arguments(PyObject* obj, arguments_ty* out, PyArena* arena)
         } else {
                 vararg = NULL;
         }
-        if (PyObject_HasAttrString(obj, "varargannotation")) {
-                int res;
-                tmp = PyObject_GetAttrString(obj, "varargannotation");
-                if (tmp == NULL) goto failed;
-                res = obj2ast_expr(tmp, &varargannotation, arena);
-                if (res != 0) goto failed;
-                Py_XDECREF(tmp);
-                tmp = NULL;
-        } else {
-                varargannotation = NULL;
-        }
-        if (PyObject_HasAttrString(obj, "kwonlyargs")) {
-                int res;
-                Py_ssize_t len;
-                Py_ssize_t i;
-                tmp = PyObject_GetAttrString(obj, "kwonlyargs");
-                if (tmp == NULL) goto failed;
-                if (!PyList_Check(tmp)) {
-                        PyErr_Format(PyExc_TypeError, "arguments field \"kwonlyargs\" must be a list, not a %.200s", tmp->ob_type->tp_name);
-                        goto failed;
-                }
-                len = PyList_GET_SIZE(tmp);
-                kwonlyargs = asdl_seq_new(len, arena);
-                if (kwonlyargs == NULL) goto failed;
-                for (i = 0; i < len; i++) {
-                        arg_ty val;
-                        res = obj2ast_arg(PyList_GET_ITEM(tmp, i), &val, arena);
-                        if (res != 0) goto failed;
-                        if (len != PyList_GET_SIZE(tmp)) {
-                                PyErr_SetString(PyExc_RuntimeError, "arguments field \"kwonlyargs\" changed size during iteration");
-                                goto failed;
-                        }
-                        asdl_seq_SET(kwonlyargs, i, val);
-                }
-                Py_XDECREF(tmp);
-                tmp = NULL;
-        } else {
-                PyErr_SetString(PyExc_TypeError, "required field \"kwonlyargs\" missing from arguments");
-                return 1;
-        }
         if (PyObject_HasAttrString(obj, "kwarg")) {
                 int res;
                 tmp = PyObject_GetAttrString(obj, "kwarg");
@@ -7595,17 +7540,6 @@ obj2ast_arguments(PyObject* obj, arguments_ty* out, PyArena* arena)
                 tmp = NULL;
         } else {
                 kwarg = NULL;
-        }
-        if (PyObject_HasAttrString(obj, "kwargannotation")) {
-                int res;
-                tmp = PyObject_GetAttrString(obj, "kwargannotation");
-                if (tmp == NULL) goto failed;
-                res = obj2ast_expr(tmp, &kwargannotation, arena);
-                if (res != 0) goto failed;
-                Py_XDECREF(tmp);
-                tmp = NULL;
-        } else {
-                kwargannotation = NULL;
         }
         if (PyObject_HasAttrString(obj, "defaults")) {
                 int res;
@@ -7636,6 +7570,34 @@ obj2ast_arguments(PyObject* obj, arguments_ty* out, PyArena* arena)
                 PyErr_SetString(PyExc_TypeError, "required field \"defaults\" missing from arguments");
                 return 1;
         }
+        if (PyObject_HasAttrString(obj, "kwonlyargs")) {
+                int res;
+                Py_ssize_t len;
+                Py_ssize_t i;
+                tmp = PyObject_GetAttrString(obj, "kwonlyargs");
+                if (tmp == NULL) goto failed;
+                if (!PyList_Check(tmp)) {
+                        PyErr_Format(PyExc_TypeError, "arguments field \"kwonlyargs\" must be a list, not a %.200s", tmp->ob_type->tp_name);
+                        goto failed;
+                }
+                len = PyList_GET_SIZE(tmp);
+                kwonlyargs = asdl_seq_new(len, arena);
+                if (kwonlyargs == NULL) goto failed;
+                for (i = 0; i < len; i++) {
+                        expr_ty val;
+                        res = obj2ast_expr(PyList_GET_ITEM(tmp, i), &val, arena);
+                        if (res != 0) goto failed;
+                        if (len != PyList_GET_SIZE(tmp)) {
+                                PyErr_SetString(PyExc_RuntimeError, "arguments field \"kwonlyargs\" changed size during iteration");
+                                goto failed;
+                        }
+                        asdl_seq_SET(kwonlyargs, i, val);
+                }
+                Py_XDECREF(tmp);
+                tmp = NULL;
+        } else {
+                kwonlyargs = NULL;
+        }
         if (PyObject_HasAttrString(obj, "kw_defaults")) {
                 int res;
                 Py_ssize_t len;
@@ -7662,11 +7624,61 @@ obj2ast_arguments(PyObject* obj, arguments_ty* out, PyArena* arena)
                 Py_XDECREF(tmp);
                 tmp = NULL;
         } else {
-                PyErr_SetString(PyExc_TypeError, "required field \"kw_defaults\" missing from arguments");
-                return 1;
+                kw_defaults = NULL;
         }
-        *out = arguments(args, vararg, varargannotation, kwonlyargs, kwarg,
-                         kwargannotation, defaults, kw_defaults, arena);
+        if (PyObject_HasAttrString(obj, "annotations")) {
+                int res;
+                Py_ssize_t len;
+                Py_ssize_t i;
+                tmp = PyObject_GetAttrString(obj, "annotations");
+                if (tmp == NULL) goto failed;
+                if (!PyList_Check(tmp)) {
+                        PyErr_Format(PyExc_TypeError, "arguments field \"annotations\" must be a list, not a %.200s", tmp->ob_type->tp_name);
+                        goto failed;
+                }
+                len = PyList_GET_SIZE(tmp);
+                annotations = asdl_seq_new(len, arena);
+                if (annotations == NULL) goto failed;
+                for (i = 0; i < len; i++) {
+                        argannotation_ty val;
+                        res = obj2ast_argannotation(PyList_GET_ITEM(tmp, i), &val, arena);
+                        if (res != 0) goto failed;
+                        if (len != PyList_GET_SIZE(tmp)) {
+                                PyErr_SetString(PyExc_RuntimeError, "arguments field \"annotations\" changed size during iteration");
+                                goto failed;
+                        }
+                        asdl_seq_SET(annotations, i, val);
+                }
+                Py_XDECREF(tmp);
+                tmp = NULL;
+        } else {
+                annotations = NULL;
+        }
+        if (PyObject_HasAttrString(obj, "varargannotation")) {
+                int res;
+                tmp = PyObject_GetAttrString(obj, "varargannotation");
+                if (tmp == NULL) goto failed;
+                res = obj2ast_expr(tmp, &varargannotation, arena);
+                if (res != 0) goto failed;
+                Py_XDECREF(tmp);
+                tmp = NULL;
+        } else {
+                varargannotation = NULL;
+        }
+        if (PyObject_HasAttrString(obj, "kwargannotation")) {
+                int res;
+                tmp = PyObject_GetAttrString(obj, "kwargannotation");
+                if (tmp == NULL) goto failed;
+                res = obj2ast_expr(tmp, &kwargannotation, arena);
+                if (res != 0) goto failed;
+                Py_XDECREF(tmp);
+                tmp = NULL;
+        } else {
+                kwargannotation = NULL;
+        }
+        *out = arguments(args, vararg, kwarg, defaults, kwonlyargs,
+                         kw_defaults, annotations, varargannotation,
+                         kwargannotation, arena);
         return 0;
 failed:
         Py_XDECREF(tmp);
@@ -7674,95 +7686,38 @@ failed:
 }
 
 int
-obj2ast_arg(PyObject* obj, arg_ty* out, PyArena* arena)
+obj2ast_argannotation(PyObject* obj, argannotation_ty* out, PyArena* arena)
 {
         PyObject* tmp = NULL;
-        int isinstance;
+        identifier arg;
+        expr_ty annotation;
 
-
-        if (obj == Py_None) {
-                *out = NULL;
-                return 0;
-        }
-        isinstance = PyObject_IsInstance(obj, (PyObject*)SimpleArg_type);
-        if (isinstance == -1) {
+        if (PyObject_HasAttrString(obj, "arg")) {
+                int res;
+                tmp = PyObject_GetAttrString(obj, "arg");
+                if (tmp == NULL) goto failed;
+                res = obj2ast_identifier(tmp, &arg, arena);
+                if (res != 0) goto failed;
+                Py_XDECREF(tmp);
+                tmp = NULL;
+        } else {
+                PyErr_SetString(PyExc_TypeError, "required field \"arg\" missing from argannotation");
                 return 1;
         }
-        if (isinstance) {
-                identifier arg;
-                expr_ty annotation;
-
-                if (PyObject_HasAttrString(obj, "arg")) {
-                        int res;
-                        tmp = PyObject_GetAttrString(obj, "arg");
-                        if (tmp == NULL) goto failed;
-                        res = obj2ast_identifier(tmp, &arg, arena);
-                        if (res != 0) goto failed;
-                        Py_XDECREF(tmp);
-                        tmp = NULL;
-                } else {
-                        PyErr_SetString(PyExc_TypeError, "required field \"arg\" missing from SimpleArg");
-                        return 1;
-                }
-                if (PyObject_HasAttrString(obj, "annotation")) {
-                        int res;
-                        tmp = PyObject_GetAttrString(obj, "annotation");
-                        if (tmp == NULL) goto failed;
-                        res = obj2ast_expr(tmp, &annotation, arena);
-                        if (res != 0) goto failed;
-                        Py_XDECREF(tmp);
-                        tmp = NULL;
-                } else {
-                        annotation = NULL;
-                }
-                *out = SimpleArg(arg, annotation, arena);
-                if (*out == NULL) goto failed;
-                return 0;
-        }
-        isinstance = PyObject_IsInstance(obj, (PyObject*)NestedArgs_type);
-        if (isinstance == -1) {
+        if (PyObject_HasAttrString(obj, "annotation")) {
+                int res;
+                tmp = PyObject_GetAttrString(obj, "annotation");
+                if (tmp == NULL) goto failed;
+                res = obj2ast_expr(tmp, &annotation, arena);
+                if (res != 0) goto failed;
+                Py_XDECREF(tmp);
+                tmp = NULL;
+        } else {
+                PyErr_SetString(PyExc_TypeError, "required field \"annotation\" missing from argannotation");
                 return 1;
         }
-        if (isinstance) {
-                asdl_seq* args;
-
-                if (PyObject_HasAttrString(obj, "args")) {
-                        int res;
-                        Py_ssize_t len;
-                        Py_ssize_t i;
-                        tmp = PyObject_GetAttrString(obj, "args");
-                        if (tmp == NULL) goto failed;
-                        if (!PyList_Check(tmp)) {
-                                PyErr_Format(PyExc_TypeError, "NestedArgs field \"args\" must be a list, not a %.200s", tmp->ob_type->tp_name);
-                                goto failed;
-                        }
-                        len = PyList_GET_SIZE(tmp);
-                        args = asdl_seq_new(len, arena);
-                        if (args == NULL) goto failed;
-                        for (i = 0; i < len; i++) {
-                                arg_ty val;
-                                res = obj2ast_arg(PyList_GET_ITEM(tmp, i), &val, arena);
-                                if (res != 0) goto failed;
-                                if (len != PyList_GET_SIZE(tmp)) {
-                                        PyErr_SetString(PyExc_RuntimeError, "NestedArgs field \"args\" changed size during iteration");
-                                        goto failed;
-                                }
-                                asdl_seq_SET(args, i, val);
-                        }
-                        Py_XDECREF(tmp);
-                        tmp = NULL;
-                } else {
-                        PyErr_SetString(PyExc_TypeError, "required field \"args\" missing from NestedArgs");
-                        return 1;
-                }
-                *out = NestedArgs(args, arena);
-                if (*out == NULL) goto failed;
-                return 0;
-        }
-
-        tmp = PyObject_Repr(obj);
-        if (tmp == NULL) goto failed;
-        PyErr_Format(PyExc_TypeError, "expected some sort of arg, but got %.400s", PyString_AS_STRING(tmp));
+        *out = argannotation(arg, annotation, arena);
+        return 0;
 failed:
         Py_XDECREF(tmp);
         return 1;
@@ -8051,11 +8006,8 @@ init_ast(void)
             (PyObject*)ExceptHandler_type) < 0) return;
         if (PyDict_SetItemString(d, "arguments", (PyObject*)arguments_type) <
             0) return;
-        if (PyDict_SetItemString(d, "arg", (PyObject*)arg_type) < 0) return;
-        if (PyDict_SetItemString(d, "SimpleArg", (PyObject*)SimpleArg_type) <
-            0) return;
-        if (PyDict_SetItemString(d, "NestedArgs", (PyObject*)NestedArgs_type) <
-            0) return;
+        if (PyDict_SetItemString(d, "argannotation",
+            (PyObject*)argannotation_type) < 0) return;
         if (PyDict_SetItemString(d, "keyword", (PyObject*)keyword_type) < 0)
             return;
         if (PyDict_SetItemString(d, "alias", (PyObject*)alias_type) < 0) return;

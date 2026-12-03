@@ -1,0 +1,3 @@
+The fields of PEP 3115 of ast.ClassDef (keywords, starargs, kwargs) follow
+those of Python 2.7 now, so that ClassDef(name, bases, body, decorator_list)
+written for Python 2.7 works again.

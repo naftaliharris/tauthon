@@ -1,0 +1,4 @@
+ast.With has the form of Python 2.7 again, With(context_expr, optional_vars,
+body), with one With per item of ``with a, b:``, so that astroid 1.6.6
+(pylint 1.9.5) and other tools written for Python 2.7 read and build it.
+ast.AsyncWith keeps its list of items.
