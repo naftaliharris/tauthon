@@ -999,7 +999,7 @@ class PyBuildExt(build_ext):
                 # BerkeleyDB 4.6.x is not stable on many architectures.
                 arch = platform_machine()
                 if arch not in ('i386', 'i486', 'i586', 'i686',
-                                'x86_64', 'ia64'):
+                                'x86_64', 'amd64', 'ia64'):
                     return False
             return True
 
@@ -1162,6 +1162,17 @@ class PyBuildExt(build_ext):
                         raise db_found
                     else:
                         if db_setup_debug: print "db lib: ", dblib, "not found"
+                # a plain libdb only next to this version's header, as in
+                # OpenBSD's /usr/local/lib/db4, never one of another version
+                if db_dirs_to_check:
+                    dblib = 'db'
+                    dblib_file = self.compiler.find_library_file(
+                                    db_dirs_to_check, dblib)
+                    if dblib_file:
+                        dblib_dir = [ os.path.abspath(os.path.dirname(dblib_file)) ]
+                        raise db_found
+                    elif db_setup_debug:
+                        print "db lib: db not found in", db_dirs_to_check
 
         except db_found:
             if db_setup_debug:
