@@ -207,6 +207,42 @@ def test_password_manager(self):
     >>> mgr.find_user_password("Some Realm", "e.example.com:3128")
     ('5', 'e')
 
+    Credentials registered for a URI with a scheme only match that scheme:
+
+    >>> add("scheme", "https://scheme.example.com/", "user", "password")
+    >>> mgr.find_user_password("scheme", "https://scheme.example.com/")
+    ('user', 'password')
+    >>> mgr.find_user_password("scheme", "http://scheme.example.com/")
+    (None, None)
+    >>> mgr.find_user_password("scheme", "scheme.example.com")
+    ('user', 'password')
+
+    An authority without a scheme continues to match any scheme:
+
+    >>> add("schemeless", "schemeless.example.com", "user", "password")
+    >>> mgr.find_user_password(
+    ...     "schemeless", "http://schemeless.example.com/")
+    ('user', 'password')
+    >>> mgr.find_user_password(
+    ...     "schemeless", "https://schemeless.example.com/")
+    ('user', 'password')
+
+    A network-path reference also has no scheme:
+
+    >>> add("network-path", "//network-path.example.com/",
+    ...     "user", "password")
+    >>> mgr.find_user_password(
+    ...     "network-path", "https://network-path.example.com/")
+    ('user', 'password')
+
+    The public URI reduction and comparison methods retain their old format:
+
+    >>> mgr.reduce_uri("http://example.com/path")
+    ('example.com:80', '/path')
+    >>> mgr.is_suburi(("example.com", "/path"),
+    ...               ("example.com", "/path/subpath"))
+    True
+
     """
     pass
 

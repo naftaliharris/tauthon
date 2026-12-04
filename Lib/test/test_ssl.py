@@ -353,6 +353,27 @@ class BasicSocketTests(unittest.TestCase):
             }
         )
 
+    def test_parse_cert_CVE_2019_5010(self):
+        p = ssl._ssl._test_decode_cert(TALOS_INVALID_CRLDP)
+        if support.verbose:
+            sys.stdout.write("\n" + pprint.pformat(p) + "\n")
+        self.assertEqual(
+            p,
+            {
+                'issuer': (
+                    (('countryName', 'UK'),), (('commonName', 'cody-ca'),)),
+                'notAfter': 'Jun 14 18:00:58 2028 GMT',
+                'notBefore': 'Jun 18 18:00:58 2018 GMT',
+                'serialNumber': '02',
+                'subject': ((('countryName', 'UK'),),
+                            (('commonName',
+                              'codenomicon-vm-2.test.lal.cisco.com'),)),
+                'subjectAltName': (
+                    ('DNS', 'codenomicon-vm-2.test.lal.cisco.com'),),
+                'version': 3
+            }
+        )
+
     def test_parse_cert_CVE_2013_4238(self):
         p = ssl._ssl._test_decode_cert(NULLBYTECERT)
         if support.verbose:
@@ -1779,6 +1800,83 @@ class NetworkedTests(unittest.TestCase):
                 ss.context = ctx2
                 self.assertIs(ss.context, ctx2)
                 self.assertIs(ss._sslobj.context, ctx2)
+
+@unittest.skipUnless(ssl.HAS_SNI, "SNI not available")
+@unittest.skipUnless(hasattr(socket, "socketpair"), "requires socketpair")
+class SNICallbackLifetimeTests(unittest.TestCase):
+
+    def make_connection(self, fail=False):
+        client_ctx = ssl.SSLContext(ssl.PROTOCOL_SSLv23)
+        leaf_ctx = ssl.SSLContext(ssl.PROTOCOL_SSLv23)
+        leaf_ctx.load_cert_chain(SIGNED_CERTFILE)
+        dispatch_ctx = ssl.SSLContext(ssl.PROTOCOL_SSLv23)
+        dispatch_ctx.load_cert_chain(SIGNED_CERTFILE)
+        calls = []
+
+        def sni_cb(sslobj, server_name, ctx):
+            calls.append(server_name)
+            sslobj.context = leaf_ctx
+            # Drop the context's reference to the running callback too.
+            ctx.set_servername_callback(None)
+            del ctx
+            if fail:
+                raise LookupError("no certificate for " + repr(server_name))
+
+        dispatch_ctx.set_servername_callback(sni_cb)
+        server_sock, client_sock = socket.socketpair()
+        # Python 2.7 socketpair() returns raw sockets, not socket wrappers.
+        server_sock = socket.socket(_sock=server_sock)
+        client_sock = socket.socket(_sock=client_sock)
+        self.addCleanup(server_sock.close)
+        self.addCleanup(client_sock.close)
+        server = dispatch_ctx.wrap_socket(server_sock, server_side=True,
+                                          do_handshake_on_connect=False)
+        self.addCleanup(server.close)
+        client = client_ctx.wrap_socket(client_sock, server_hostname="localhost",
+                                       do_handshake_on_connect=False)
+        self.addCleanup(client.close)
+        server.setblocking(False)
+        client.setblocking(False)
+        return (client, server, leaf_ctx, weakref.ref(dispatch_ctx),
+                weakref.ref(sni_cb), calls)
+
+    def test_context_released_and_callback_raises(self):
+        client, server, leaf_ctx, dispatch_ref, callback_ref, calls = (
+            self.make_connection(fail=True))
+        with self.assertRaises(ssl.SSLWantReadError):
+            client.do_handshake()
+        with support.captured_stderr() as stderr:
+            with self.assertRaises(ssl.SSLError):
+                server.do_handshake()
+        self.assertIn("LookupError", stderr.getvalue())
+        self.assertIs(server.context, leaf_ctx)
+        self.assertEqual(calls, ["localhost"])
+        support.gc_collect()
+        self.assertIsNone(dispatch_ref())
+        self.assertIsNone(callback_ref())
+
+    def test_context_released_and_handshake_completes(self):
+        client, server, leaf_ctx, dispatch_ref, callback_ref, calls = (
+            self.make_connection())
+        pending = [client, server]
+        for _ in range(1000):
+            for obj in pending[:]:
+                try:
+                    obj.do_handshake()
+                except (ssl.SSLWantReadError, ssl.SSLWantWriteError):
+                    pass
+                else:
+                    pending.remove(obj)
+            if not pending:
+                break
+        self.assertFalse(pending, "TLS handshake did not complete")
+        self.assertIs(server.context, leaf_ctx)
+        self.assertEqual(calls, ["localhost"])
+        self.assertIsNotNone(client.cipher())
+        support.gc_collect()
+        self.assertIsNone(dispatch_ref())
+        self.assertIsNone(callback_ref())
+
 
 try:
     import threading
@@ -3370,7 +3468,8 @@ def test_main(verbose=False):
         if not os.path.exists(filename):
             raise support.TestFailed("Can't read certificate file %r" % filename)
 
-    tests = [ContextTests, BasicTests, BasicSocketTests, SSLErrorTests, TestPreHandshakeClose]
+    tests = [ContextTests, BasicTests, BasicSocketTests, SSLErrorTests, TestPreHandshakeClose,
+             SNICallbackLifetimeTests]
 
     if support.is_resource_enabled('network'):
         tests.append(NetworkedTests)

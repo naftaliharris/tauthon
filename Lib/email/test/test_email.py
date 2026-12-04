@@ -563,14 +563,13 @@ class TestMessageAPI(TestEmailBase):
     # Issue 5871: reject an attempt to embed a header inside a header value
     # (header injection attack).
     def test_embedded_header_via_Header_rejected(self):
-        msg = Message()
-        msg['Dummy'] = Header('dummy\nX-Injected-Header: test')
-        self.assertRaises(Errors.HeaderParseError, msg.as_string)
+        self.assertRaises(Errors.HeaderWriteError,
+                          Header, 'dummy\nX-Injected-Header: test')
 
     def test_embedded_header_via_string_rejected(self):
         msg = Message()
         msg['Dummy'] = 'dummy\nX-Injected-Header: test'
-        self.assertRaises(Errors.HeaderParseError, msg.as_string)
+        self.assertRaises(Errors.HeaderWriteError, msg.as_string)
 
 
 # Test the email.Encoders module

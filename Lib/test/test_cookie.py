@@ -2,6 +2,7 @@
 
 from test.test_support import run_unittest, run_doctest, check_warnings, requires_resource
 from test import support
+import urllib
 import unittest
 import Cookie
 import pickle
@@ -98,20 +99,22 @@ class CookieTests(unittest.TestCase):
 
         self.assertEqual(C.output(['path']),
             'Set-Cookie: Customer="WILE_E_COYOTE"; Path=/acme')
+        cookie_encoded = urllib.quote(b'Customer="WILE_E_COYOTE"; Path=/acme; Version=1', safe='')
         self.assertEqual(C.js_output(), r"""
         <script type="text/javascript">
         <!-- begin hiding
-        document.cookie = "Customer=\"WILE_E_COYOTE\"; Path=/acme; Version=1";
+        document.cookie = decodeURIComponent("{}");
         // end hiding -->
         </script>
-        """)
+        """.format(cookie_encoded))
+        cookie_encoded = urllib.quote(b'Customer="WILE_E_COYOTE"; Path=/acme', safe='')
         self.assertEqual(C.js_output(['path']), r"""
         <script type="text/javascript">
         <!-- begin hiding
-        document.cookie = "Customer=\"WILE_E_COYOTE\"; Path=/acme";
+        document.cookie = decodeURIComponent("{}");
         // end hiding -->
         </script>
-        """)
+        """.format(cookie_encoded))
 
         # loading 'expires'
         C = Cookie.SimpleCookie()
@@ -184,6 +187,37 @@ class CookieTests(unittest.TestCase):
         self.assertEqual(C['Customer']['version'], '1')
         self.assertEqual(C['Customer']['path'], '/acme')
 
+        self.assertEqual(C.output(['path']),
+                         'Set-Cookie: Customer="WILE_E_COYOTE"; Path=/acme')
+        expected_encoded_cookie = urllib.quote(b'Customer=\"WILE_E_COYOTE\"; Path=/acme; Version=1', safe='')
+        self.assertEqual(C.js_output(), r"""
+        <script type="text/javascript">
+        <!-- begin hiding
+        document.cookie = decodeURIComponent("{}");
+        // end hiding -->
+        </script>
+        """.format(expected_encoded_cookie))
+        expected_encoded_cookie = urllib.quote(b'Customer=\"WILE_E_COYOTE\"; Path=/acme', safe='')
+        self.assertEqual(C.js_output(['path']), r"""
+        <script type="text/javascript">
+        <!-- begin hiding
+        document.cookie = decodeURIComponent("{}");
+        // end hiding -->
+        </script>
+        """.format(expected_encoded_cookie))
+
+    def test_js_output_non_ascii(self):
+        morsel = Cookie.Morsel()
+        morsel.set('Customer', '\xc5\x81/\xf0\x9f\x98\x80',
+                   '\xc5\x81/\xf0\x9f\x98\x80')
+        self.assertEqual(morsel.js_output(), r"""
+        <script type="text/javascript">
+        <!-- begin hiding
+        document.cookie = decodeURIComponent("Customer%3D%C5%81%2F%F0%9F%98%80");
+        // end hiding -->
+        </script>
+        """)
+
     def test_invalid_cookies(self):
         # Accepting these could be a security issue
         C = Cookie.SimpleCookie()
@@ -229,6 +263,19 @@ class CookieTests(unittest.TestCase):
             with self.assertRaises(Cookie.CookieError):
                 morsel.set("path", "val", c0)
 
+            # .update()
+            with self.assertRaises(Cookie.CookieError):
+                morsel.update({"path": c0})
+            with self.assertRaises(Cookie.CookieError):
+                morsel.update({c0: "val"})
+
+            # .__ior__()
+            with self.assertRaises(Cookie.CookieError):
+                morsel |= {"path": c0}
+            with self.assertRaises(Cookie.CookieError):
+                morsel |= {c0: "val"}
+
+
     def test_control_characters_output(self):
         # Tests that even if the internals of Morsel are modified
         # that a call to .output() has control character safeguards.
@@ -248,6 +295,25 @@ class CookieTests(unittest.TestCase):
             cookie["cookie"] = morsel
             with self.assertRaises(Cookie.CookieError):
                 cookie.output()
+
+        # Tests that .js_output() also has control character safeguards.
+        for c0 in support.control_characters_c0():
+            morsel = Cookie.Morsel()
+            morsel.set("key", "value", "coded-value")
+            morsel.key = c0  # Override internal variable.
+            cookie = Cookie.SimpleCookie()
+            cookie["cookie"] = morsel
+            with self.assertRaises(Cookie.CookieError):
+                cookie.js_output()
+
+            morsel = Cookie.Morsel()
+            morsel.set("key", "value", "coded-value")
+            morsel.coded_value = c0  # Override internal variable.
+            cookie = Cookie.SimpleCookie()
+            cookie["cookie"] = morsel
+            with self.assertRaises(Cookie.CookieError):
+                cookie.js_output()
+
 
 def test_main():
     run_unittest(CookieTests)

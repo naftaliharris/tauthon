@@ -2489,6 +2489,11 @@ context_dealloc(PySSLContext *self)
     /* bpo-31095: UnTrack is needed before calling any callbacks */
     PyObject_GC_UnTrack(self);
     context_clear(self);
+    /* The SSL_CTX may outlive this object as the session_ctx of sockets that
+       were switched to another context; leave no Python callback behind. */
+#if HAVE_SNI && !defined(OPENSSL_NO_TLSEXT)
+    SSL_CTX_set_tlsext_servername_callback(self->ctx, NULL);
+#endif
     SSL_CTX_free(self->ctx);
 #if HAVE_NPN
     PyMem_FREE(self->npn_protocols);
@@ -3401,44 +3406,52 @@ set_ecdh_curve(PySSLContext *self, PyObject *name)
 
 #if HAVE_SNI && !defined(OPENSSL_NO_TLSEXT)
 static int
-_servername_callback(SSL *s, int *al, void *args)
+_servername_callback(SSL *s, int *al, void *unused)
 {
     int ret;
-    PySSLContext *ssl_ctx = (PySSLContext *) args;
+    PySSLContext *ssl_ctx;
     PySSLSocket *ssl;
     PyObject *servername_o;
     PyObject *servername_idna;
     PyObject *result;
     /* The high-level ssl.SSLSocket object */
     PyObject *ssl_socket;
+    PyObject *sni_cb;
     const char *servername = SSL_get_servername(s, TLSEXT_NAMETYPE_host_name);
 #ifdef WITH_THREAD
     PyGILState_STATE gstate = PyGILState_Ensure();
 #endif
 
-    if (ssl_ctx->set_hostname == NULL) {
-        /* remove race condition in this the call back while if removing the
-         * callback is in progress */
+    /* The original context may have been released after a context switch.
+     * Keep the socket's current context and callback alive, including while
+     * reporting callback errors. */
+    ssl = SSL_get_app_data(s);
+    assert(ssl != NULL);
+    assert(PySSLSocket_Check(ssl));
+    ssl_ctx = ssl->ctx;
+    Py_INCREF(ssl_ctx);
+    sni_cb = ssl_ctx->set_hostname;
+    Py_XINCREF(sni_cb);
+    if (sni_cb == NULL) {
+        Py_DECREF(ssl_ctx);
 #ifdef WITH_THREAD
         PyGILState_Release(gstate);
 #endif
         return SSL_TLSEXT_ERR_OK;
     }
 
-    ssl = SSL_get_app_data(s);
-    assert(PySSLSocket_Check(ssl));
     if (ssl->ssl_sock == NULL) {
         ssl_socket = Py_None;
     } else {
         ssl_socket = PyWeakref_GetObject(ssl->ssl_sock);
-        Py_INCREF(ssl_socket);
     }
+    Py_INCREF(ssl_socket);
     if (ssl_socket == Py_None) {
         goto error;
     }
 
     if (servername == NULL) {
-        result = PyObject_CallFunctionObjArgs(ssl_ctx->set_hostname, ssl_socket,
+        result = PyObject_CallFunctionObjArgs(sni_cb, ssl_socket,
                                               Py_None, ssl_ctx, NULL);
     }
     else {
@@ -3454,14 +3467,14 @@ _servername_callback(SSL *s, int *al, void *args)
             goto error;
         }
         Py_DECREF(servername_o);
-        result = PyObject_CallFunctionObjArgs(ssl_ctx->set_hostname, ssl_socket,
+        result = PyObject_CallFunctionObjArgs(sni_cb, ssl_socket,
                                               servername_idna, ssl_ctx, NULL);
         Py_DECREF(servername_idna);
     }
     Py_DECREF(ssl_socket);
 
     if (result == NULL) {
-        PyErr_WriteUnraisable(ssl_ctx->set_hostname);
+        PyErr_WriteUnraisable(sni_cb);
         *al = SSL_AD_HANDSHAKE_FAILURE;
         ret = SSL_TLSEXT_ERR_ALERT_FATAL;
     }
@@ -3480,6 +3493,8 @@ _servername_callback(SSL *s, int *al, void *args)
         Py_DECREF(result);
     }
 
+    Py_DECREF(sni_cb);
+    Py_DECREF(ssl_ctx);
 #ifdef WITH_THREAD
     PyGILState_Release(gstate);
 #endif
@@ -3487,6 +3502,8 @@ _servername_callback(SSL *s, int *al, void *args)
 
 error:
     Py_DECREF(ssl_socket);
+    Py_DECREF(sni_cb);
+    Py_DECREF(ssl_ctx);
     *al = SSL_AD_INTERNAL_ERROR;
     ret = SSL_TLSEXT_ERR_ALERT_FATAL;
 #ifdef WITH_THREAD
@@ -3577,7 +3594,6 @@ set_servername_callback(PySSLContext *self, PyObject *args)
         Py_INCREF(cb);
         self->set_hostname = cb;
         SSL_CTX_set_tlsext_servername_callback(self->ctx, _servername_callback);
-        SSL_CTX_set_tlsext_servername_arg(self->ctx, self);
     }
     Py_RETURN_NONE;
 #else

@@ -13,7 +13,7 @@ import os
 import re
 import sys
 
-from test import support
+from test.support import run_unittest, control_characters_c0, swap_attr
 
 class MockServer(WSGIServer):
     """Non-socket HTTP server"""
@@ -354,6 +354,34 @@ class HeaderTests(TestCase):
         )
 
 
+    def testRaisesControlCharacters(self):
+        headers = Headers([])
+        for c0 in control_characters_c0():
+            self.assertRaises(ValueError, headers.__setitem__, "key{}".format(c0), "val")
+            self.assertRaises(ValueError, headers.__setitem__, "key", "val{}".format(c0))
+            self.assertRaises(ValueError, headers.add_header, "key{}".format(c0), "val", param="param")
+            self.assertRaises(ValueError, headers.add_header, "key", "val{}".format(c0), param="param")
+            self.assertRaises(ValueError, headers.add_header, "key", "val", param="param{}".format(c0))
+            self.assertRaises(ValueError, Headers, [("key{}".format(c0), "val")])
+            self.assertRaises(ValueError, Headers, [("key", "val{}".format(c0))])
+            self.assertRaises(ValueError, headers.__setitem__, u"key", u"val{}".format(c0))
+
+    def testHeadersOfAnyStringType(self):
+        headers = Headers([(u"Content-Type", "text/plain")])
+        headers[u"X-Unicode"] = u"value"
+        self.assertEqual(headers.get(u"content-type"), "text/plain")
+        self.assertEqual(headers.get_all("x-unicode"), [u"value"])
+
+    def testStartResponseControlCharacters(self):
+        def app(environ, start_response):
+            start_response("200 OK", [("X-Value", "a\r\nSet-Cookie: x=1")])
+            return ["body"]
+        h = ErrorHandler()
+        h.run(app)
+        self.assertNotIn("Set-Cookie", h.stdout.getvalue())
+        self.assertTrue(h.stdout.getvalue().startswith("Status: 500"))
+
+
 class ErrorHandler(BaseCGIHandler):
     """Simple handler subclass for testing BaseHandler"""
 
@@ -392,7 +420,7 @@ class HandlerTests(TestCase):
             'SERVER_NAME': 'test_server_name',
         }
 
-        with support.swap_attr(TestHandler, 'os_environ', os_environ):
+        with swap_attr(TestHandler, 'os_environ', os_environ):
             # override X and HOME variables
             handler = TestHandler(X="Y", HOME="/override/home")
             handler.setup_environ()
@@ -595,7 +623,7 @@ class HandlerTests(TestCase):
 
 
 def test_main():
-    support.run_unittest(__name__)
+    run_unittest(__name__)
 
 if __name__ == "__main__":
     test_main()

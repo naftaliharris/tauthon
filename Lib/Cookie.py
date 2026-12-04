@@ -440,6 +440,19 @@ class Morsel(dict):
         dict.__setitem__(self, K, V)
     # end __setitem__
 
+    def update(self, values=None, **kwargs):
+        if values is not None:
+            if hasattr(values, 'items'):
+                values = values.items()
+            for K, V in values:
+                self[K] = V
+        for K, V in kwargs.items():
+            self[K] = V
+
+    def __ior__(self, values):
+        self.update(values)
+        return self
+
     def isReservedKey(self, K):
         return K.lower() in self._reserved
     # end isReservedKey
@@ -473,14 +486,22 @@ class Morsel(dict):
                                 self.key, repr(self.value) )
 
     def js_output(self, attrs=None):
+        import urllib
         # Print javascript
+        output_string = self.OutputString(attrs)
+        if _has_control_character(output_string):
+            raise CookieError("Control characters are not allowed in cookies")
+        # Percent-encode value to avoid template injection in cookie values.
+        if isinstance(output_string, unicode):
+            output_string = output_string.encode('utf-8')
+        output_encoded = urllib.quote(output_string, safe='')
         return """
         <script type="text/javascript">
         <!-- begin hiding
-        document.cookie = \"%s\";
+        document.cookie = decodeURIComponent(\"%s\");
         // end hiding -->
         </script>
-        """ % ( self.OutputString(attrs).replace('"',r'\"'), )
+        """ % (output_encoded,)
     # end js_output()
 
     def OutputString(self, attrs=None):
