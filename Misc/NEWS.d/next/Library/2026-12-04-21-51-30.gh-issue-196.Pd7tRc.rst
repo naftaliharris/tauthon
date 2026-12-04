@@ -1,0 +1,3 @@
+:mod:`pydoc` links standard modules to their documentation again and
+``trace --ignore-dir '$prefix'`` leaves out the standard library: both
+looked for it in ``lib/python2.8`` instead of ``lib/tauthon2.8``.

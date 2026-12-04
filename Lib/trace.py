@@ -755,10 +755,10 @@ def main(argv=None):
 
                 s = s.replace("$prefix",
                               os.path.join(sys.base_prefix, "lib",
-                                           "python" + sys.version[:3]))
+                                           "tauthon" + sys.version[:3]))
                 s = s.replace("$exec_prefix",
                               os.path.join(sys.base_exec_prefix, "lib",
-                                           "python" + sys.version[:3]))
+                                           "tauthon" + sys.version[:3]))
                 s = os.path.normpath(s)
                 ignore_dirs.append(s)
             continue

@@ -376,7 +376,7 @@ class Doc:
 
     def getdocloc(self, object,
                   basedir=os.path.join(sys.base_exec_prefix, "lib",
-                                       "python"+sys.version[0:3])):
+                                       "tauthon"+sys.version[0:3])):
         """Return the location of module docs or None"""
 
         try:
