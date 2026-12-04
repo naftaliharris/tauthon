@@ -10,6 +10,7 @@
                 <false/>
                 <key>interpreter_list</key>
                 <array>
+                    <string>/usr/local/bin/tauthonw</string>
                     <string>/usr/local/bin/pythonw</string>
                     <string>/usr/bin/pythonw</string>
                     <string>/sw/bin/pythonw</string>
@@ -35,6 +36,8 @@
                 <false/>
                 <key>interpreter_list</key>
                 <array>
+                    <string>/usr/local/bin/tauthonw</string>
+                    <string>/usr/local/bin/tauthon</string>
                     <string>/usr/local/bin/pythonw</string>
                     <string>/usr/local/bin/python</string>
                     <string>/usr/bin/pythonw</string>
@@ -63,6 +66,8 @@
                 <false/>
                 <key>interpreter_list</key>
                 <array>
+                    <string>/usr/local/bin/tauthonw</string>
+                    <string>/usr/local/bin/tauthon</string>
                     <string>/usr/local/bin/pythonw</string>
                     <string>/usr/local/bin/python</string>
                     <string>/usr/bin/pythonw</string>

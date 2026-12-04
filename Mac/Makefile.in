@@ -8,10 +8,10 @@ builddir = ..
 srcdir=@srcdir@
 prefix=@prefix@
 exec_prefix=@exec_prefix@
-LIBDEST=$(prefix)/lib/python$(VERSION)
+LIBDEST=$(prefix)/lib/tauthon$(VERSION)
 RUNSHARED=@RUNSHARED@
 BUILDEXE=@BUILDEXEEXT@
-BUILDPYTHON=$(builddir)/python$(BUILDEXE)
+BUILDPYTHON=$(builddir)/tauthon$(BUILDEXE)
 DESTDIR=
 LDFLAGS=@LDFLAGS@
 FRAMEWORKUNIXTOOLSPREFIX=@FRAMEWORKUNIXTOOLSPREFIX@
@@ -52,19 +52,19 @@ installapps: install_Python install_pythonw install_BuildApplet install_PythonLa
 
 
 install_pythonw: pythonw
-	$(INSTALL_PROGRAM) $(STRIPFLAG) pythonw "$(DESTDIR)$(prefix)/bin/pythonw$(VERSION)"
-	$(INSTALL_PROGRAM) $(STRIPFLAG) pythonw "$(DESTDIR)$(prefix)/bin/python$(VERSION)"
-	ln -sf python$(VERSION) "$(DESTDIR)$(prefix)/bin/python2"
-	ln -sf python2 "$(DESTDIR)$(prefix)/bin/python"
-	ln -sf pythonw$(VERSION) "$(DESTDIR)$(prefix)/bin/pythonw2"
-	ln -sf pythonw2 "$(DESTDIR)$(prefix)/bin/pythonw"
+	$(INSTALL_PROGRAM) $(STRIPFLAG) pythonw "$(DESTDIR)$(prefix)/bin/tauthonw$(VERSION)"
+	$(INSTALL_PROGRAM) $(STRIPFLAG) pythonw "$(DESTDIR)$(prefix)/bin/tauthon$(VERSION)"
+	ln -sf tauthon$(VERSION) "$(DESTDIR)$(prefix)/bin/tauthon2"
+	ln -sf tauthon2 "$(DESTDIR)$(prefix)/bin/tauthon"
+	ln -sf tauthonw$(VERSION) "$(DESTDIR)$(prefix)/bin/tauthonw2"
+	ln -sf tauthonw2 "$(DESTDIR)$(prefix)/bin/tauthonw"
 ifneq ($(LIPO_32BIT_FLAGS),)
-	lipo $(LIPO_32BIT_FLAGS) -output $(DESTDIR)$(prefix)/bin/python$(VERSION)-32 pythonw
-	lipo $(LIPO_32BIT_FLAGS) -output $(DESTDIR)$(prefix)/bin/pythonw$(VERSION)-32 pythonw
-	ln -sf python$(VERSION)-32 "$(DESTDIR)$(prefix)/bin/python2-32"
-	ln -sf python2-32 "$(DESTDIR)$(prefix)/bin/python-32"
-	ln -sf pythonw$(VERSION)-32 "$(DESTDIR)$(prefix)/bin/pythonw2-32"
-	ln -sf pythonw2-32 "$(DESTDIR)$(prefix)/bin/pythonw-32"
+	lipo $(LIPO_32BIT_FLAGS) -output $(DESTDIR)$(prefix)/bin/tauthon$(VERSION)-32 pythonw
+	lipo $(LIPO_32BIT_FLAGS) -output $(DESTDIR)$(prefix)/bin/tauthonw$(VERSION)-32 pythonw
+	ln -sf tauthon$(VERSION)-32 "$(DESTDIR)$(prefix)/bin/tauthon2-32"
+	ln -sf tauthon2-32 "$(DESTDIR)$(prefix)/bin/tauthon-32"
+	ln -sf tauthonw$(VERSION)-32 "$(DESTDIR)$(prefix)/bin/tauthonw2-32"
+	ln -sf tauthonw2-32 "$(DESTDIR)$(prefix)/bin/tauthonw-32"
 endif
 
 
@@ -76,20 +76,20 @@ installunixtools:
 	if [ ! -d "$(DESTDIR)$(FRAMEWORKUNIXTOOLSPREFIX)/bin" ]; then  \
 		$(INSTALL) -d -m $(DIRMODE) "$(DESTDIR)$(FRAMEWORKUNIXTOOLSPREFIX)/bin" ;\
 	fi
-	for fn in python pythonw idle pydoc python-config smtpd.py 2to3 \
-		  python2 pythonw2 idle2 \
+	for fn in tauthon tauthonw idle pydoc python-config smtpd.py 2to3 \
+		  tauthon2 tauthonw2 idle2 \
 		  pydoc2 python2-config smtpd2.py \
 		  2to3-2 \
-		  python$(VERSION) pythonw$(VERSION) idle$(VERSION) \
+		  tauthon$(VERSION) tauthonw$(VERSION) idle$(VERSION) \
 		  pydoc$(VERSION) python$(VERSION)-config smtpd$(VERSION).py \
 		  2to3-$(VERSION) ;\
 	do \
 		ln -fs "$(prefix)/bin/$${fn}" "$(DESTDIR)$(FRAMEWORKUNIXTOOLSPREFIX)/bin/$${fn}" ;\
 	done
 ifneq ($(LIPO_32BIT_FLAGS),)
-	for fn in python-32 pythonw-32 \
-		  python2-32 pythonw2-32 \
-		  python$(VERSION)-32 pythonw$(VERSION)-32 ;\
+	for fn in tauthon-32 tauthonw-32 \
+		  tauthon2-32 tauthonw2-32 \
+		  tauthon$(VERSION)-32 tauthonw$(VERSION)-32 ;\
 	do \
 		ln -fs "$(prefix)/bin/$${fn}" "$(DESTDIR)$(FRAMEWORKUNIXTOOLSPREFIX)/bin/$${fn}" ;\
 	done
@@ -115,13 +115,13 @@ altinstallunixtools:
 	if [ ! -d "$(DESTDIR)$(FRAMEWORKUNIXTOOLSPREFIX)/bin" ]; then  \
 		$(INSTALL) -d -m $(DIRMODE) "$(DESTDIR)$(FRAMEWORKUNIXTOOLSPREFIX)/bin" ;\
 	fi
-	for fn in python$(VERSION) pythonw$(VERSION) idle$(VERSION) \
+	for fn in tauthon$(VERSION) tauthonw$(VERSION) idle$(VERSION) \
 		  pydoc$(VERSION) python$(VERSION)-config smtpd$(VERSION).py ;\
 	do \
 		ln -fs "$(prefix)/bin/$${fn}" "$(DESTDIR)$(FRAMEWORKUNIXTOOLSPREFIX)/bin/$${fn}" ;\
 	done
 ifneq ($(LIPO_32BIT_FLAGS),)
-	for fn in python$(VERSION)-32 pythonw$(VERSION)-32 ;\
+	for fn in tauthon$(VERSION)-32 tauthonw$(VERSION)-32 ;\
 	do \
 		ln -fs "$(prefix)/bin/$${fn}" "$(DESTDIR)$(FRAMEWORKUNIXTOOLSPREFIX)/bin/$${fn}" ;\
 	done
@@ -233,7 +233,7 @@ install_BuildApplet:
 	else \
 		$(RUNSHARED) @ARCH_RUN_32BIT@ $(BUILDPYTHON) $(srcdir)/scripts/BuildApplet.py \
 			--destroot "$(DESTDIR)" \
-			--python=$(prefix)/Resources/Python.app/Contents/MacOS/Python \
+			--python=$(prefix)/Resources/Python.app/Contents/MacOS/$(PYTHONFRAMEWORK) \
 			--output "$(DESTDIR)$(PYTHONAPPSDIR)/Build Applet.app" \
 			$(srcdir)/scripts/BuildApplet.py && \
 		if [ -n "$(LIPO_32BIT_FLAGS)" ] ; then \
