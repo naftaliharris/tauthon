@@ -137,14 +137,15 @@ def find_file(filename, std_dirs, paths):
     # Not found anywhere
     return None
 
-def read_tcl_config(dirs, dotversion):
+def read_tcl_config(dirs, dotversion, name='tcl'):
     """The variables of the tclConfig.sh of Tcl dotversion found in or below
     dirs, or {}: where Tcl installs it varies, in libdir (pkgsrc), in
-    libdir/tclX.Y (FreeBSD, Debian) or in libdir/tcl/tclX.Y (OpenBSD)."""
+    libdir/tclX.Y (FreeBSD, Debian) or in libdir/tcl/tclX.Y (OpenBSD).
+    With name='tk', the same for the tkConfig.sh of Tk."""
     for dir in dirs:
-        for sub in ('', 'tcl' + dotversion,
-                    os.path.join('tcl', 'tcl' + dotversion)):
-            path = os.path.join(dir, sub, 'tclConfig.sh')
+        for sub in ('', name + dotversion,
+                    os.path.join(name, name + dotversion)):
+            path = os.path.join(dir, sub, name + 'Config.sh')
             if not os.path.exists(path):
                 continue
             config = {}
@@ -153,7 +154,7 @@ def read_tcl_config(dirs, dotversion):
                     m = re.match(r"(\w+)='(.*)'$", line.strip())
                     if m:
                         config[m.group(1)] = m.group(2)
-            if config.get('TCL_VERSION') == dotversion:
+            if config.get(name.upper() + '_VERSION') == dotversion:
                 return config
     return {}
 
@@ -2003,8 +2004,12 @@ class PyBuildExt(build_ext):
 
         # Rather than complicate the code below, detecting and building
         # AquaTk is a separate method. Only one Tkinter will be built on
-        # Darwin - either AquaTk, if it is found, or X11 based Tk.
-        if (host_platform == 'darwin' and
+        # Darwin - either AquaTk, if it is found, or X11 based Tk.  Where
+        # the system has a default Tcl/Tk of its own, from MacPorts or
+        # Homebrew for instance, take that one first, as CPython 3 does,
+        # rather than the Tk 8.5 Apple ships and no longer maintains.
+        default = self.default_tcltk_version()
+        if (host_platform == 'darwin' and default is None and
             self.detect_tkinter_darwin(inc_dirs, lib_dirs)):
             return
 
@@ -2017,7 +2022,6 @@ class PyBuildExt(build_ext):
         # Tk 9, then the older Tk 8 releases
         versions = ['8.6', '86', '9.0', '90', '8.5', '85', '8.4', '84',
                     '8.3', '83', '8.2', '82', '8.1', '81', '8.0', '80']
-        default = self.default_tcltk_version()
         if default in versions:
             versions.remove(default)
             versions.remove(default.replace('.', ''))
@@ -2057,8 +2061,17 @@ class PyBuildExt(build_ext):
 
         if (tcllib is None or tklib is None or
             tcl_includes is None or tk_includes is None):
+            if (host_platform == 'darwin' and default is not None and
+                self.detect_tkinter_darwin(inc_dirs, lib_dirs)):
+                return
             self.announce("INFO: Can't locate Tcl/Tk libs and/or headers", 2)
             return
+
+        # Aqua Tk, built for macOS itself, needs no X11; its tkConfig.sh
+        # says so with MAC_OSX_TK
+        tk_config = read_tcl_config([os.path.dirname(tklib)] + lib_dirs,
+                                    dotversion, 'tk')
+        aqua_tk = '-DMAC_OSX_TK=1' in tk_config.get('TK_DEFS', '')
 
         # OK... everything seems to be present for Tcl/Tk.
 
@@ -2083,7 +2096,9 @@ class PyBuildExt(build_ext):
                 include_dirs.append(dir)
 
         # Check for various platform-specific directories
-        if host_platform == 'sunos5':
+        if aqua_tk:
+            pass
+        elif host_platform == 'sunos5':
             include_dirs.append('/usr/openwin/include')
             added_lib_dirs.append('/usr/openwin/lib')
         elif os.path.exists('/usr/X11R6/include'):
@@ -2135,7 +2150,7 @@ class PyBuildExt(build_ext):
             libs.append('ld')
 
         # Finally, link with the X11 libraries (not appropriate on cygwin)
-        if host_platform != "cygwin":
+        if host_platform != "cygwin" and not aqua_tk:
             libs.append('X11')
 
         ext = Extension('_tkinter', ['_tkinter.c', 'tkappinit.c'],

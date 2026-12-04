@@ -1,0 +1,3 @@
+On macOS, ``setup.py`` builds :mod:`_tkinter` against the Tcl/Tk that
+pkg-config finds, for example Tk 9 from Homebrew or MacPorts, instead of the
+Tk 8.5 that Apple ships and no longer maintains.
