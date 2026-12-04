@@ -315,6 +315,9 @@ class RegressionTests(unittest.TestCase):
         self.assertRaises(ValueError, cur.execute, " \0select 2")
         self.assertRaises(ValueError, cur.execute, "select 2\0")
 
+    @unittest.skipIf(sqlite.sqlite_version_info < (3, 6, 5),
+                     "SQLite before 3.6.5 cannot commit while a "
+                     "statement is in progress")
     def CheckCommitCursorReset(self):
         """
         Connection.commit() did reset cursors, which made sqlite3
