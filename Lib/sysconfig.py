@@ -283,7 +283,9 @@ def get_makefile_filename():
     """Return the path of the Makefile."""
     if _PYTHON_BUILD:
         return os.path.join(_sys_home or _PROJECT_BASE, "Makefile")
-    return os.path.join(get_path('platstdlib'), "config", "Makefile")
+    # the Makefile belongs to the installation, not to a virtual environment
+    platstdlib = get_path('platstdlib', vars={'platbase': _BASE_EXEC_PREFIX})
+    return os.path.join(platstdlib, "config", "Makefile")
 
 # Issue #22199: retain undocumented private name for compatibility
 _get_makefile_filename = get_makefile_filename

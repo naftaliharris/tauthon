@@ -40,7 +40,12 @@ class SysconfigTestCase(support.EnvironGuard,
                             sysconfig.get_python_lib(prefix=TESTFN))
         _sysconfig = __import__('sysconfig')
         res = sysconfig.get_python_lib(True, True)
-        self.assertEqual(_sysconfig.get_path('platstdlib'), res)
+        # the standard library is the installation's, also in a virtual
+        # environment
+        base_vars = {'base': sys.base_prefix,
+                     'platbase': sys.base_exec_prefix}
+        self.assertEqual(_sysconfig.get_path('platstdlib', vars=base_vars),
+                         res)
 
     def test_get_python_inc(self):
         inc_dir = sysconfig.get_python_inc()
