@@ -691,6 +691,10 @@ static PyObject *
 conv_content_model(XML_Content * const model,
                    PyObject *(*conv_string)(const XML_Char *))
 {
+    if (Py_EnterRecursiveCall(" in conv_content_model")) {
+        return NULL;
+    }
+
     PyObject *result = NULL;
     PyObject *children = PyTuple_New(model->numchildren);
     int i;
@@ -702,14 +706,16 @@ conv_content_model(XML_Content * const model,
                                                  conv_string);
             if (child == NULL) {
                 Py_XDECREF(children);
-                return NULL;
+                goto done;
             }
             PyTuple_SET_ITEM(children, i, child);
         }
         result = Py_BuildValue("(iiO&N)",
                                model->type, model->quant,
-                               conv_string,model->name, children);
+                               conv_string, model->name, children);
     }
+done:
+    Py_LeaveRecursiveCall();
     return result;
 }
 
@@ -1275,6 +1281,28 @@ PyUnknownEncodingHandler(void *encodingHandlerData,
 
 #endif
 
+/* The salt of Expat's hash tables against hash flooding (CVE-2012-0876):
+   the hash secret, as in Python 3.  Hash randomization is off by default in
+   Tauthon, as in Python 2.7, and the secret is then all zero; Expat would
+   take that as the salt, or fall back to the poor entropy it is built with
+   (XML_POOR_ENTROPY, bpo-30947).  Take random bytes then.  Returns 0 when
+   there are none, to leave the salt to Expat. */
+static int
+expat_hash_salt(unsigned char entropy[16])
+{
+    static const unsigned char zero[16];
+
+    memset(entropy, 0, 16);
+    memcpy(entropy, &_Py_HashSecret.prefix, sizeof(_Py_HashSecret.prefix));
+    memcpy(entropy + sizeof(_Py_HashSecret.prefix),
+           &_Py_HashSecret.suffix, sizeof(_Py_HashSecret.suffix));
+    if (memcmp(entropy, zero, 16) == 0 && _PyOS_URandom(entropy, 16) < 0) {
+        PyErr_Clear();
+        return 0;
+    }
+    return 1;
+}
+
 static PyObject *
 newxmlparseobject(char *encoding, char *namespace_separator, PyObject *intern)
 {
@@ -1319,9 +1347,20 @@ newxmlparseobject(char *encoding, char *namespace_separator, PyObject *intern)
         return NULL;
     }
 #if XML_COMBINED_VERSION >= 20100
-    /* This feature was added upstream in libexpat 2.1.0. */
-    XML_SetHashSalt(self->itself,
-                    (unsigned long)_Py_HashSecret.prefix);
+    {
+        unsigned char entropy[16];
+        if (expat_hash_salt(entropy)) {
+#if XML_COMBINED_VERSION >= 20800
+            /* This feature was added upstream in libexpat 2.8.0. */
+            XML_SetHashSalt16Bytes(self->itself, entropy);
+#else
+            /* This feature was added upstream in libexpat 2.1.0. */
+            unsigned long salt;
+            memcpy(&salt, entropy, sizeof(salt));
+            XML_SetHashSalt(self->itself, salt);
+#endif
+        }
+    }
 #endif
 #ifdef Py_TPFLAGS_HAVE_GC
     PyObject_GC_Track(self);
@@ -2044,6 +2083,11 @@ MODULE_INITFUNC(void)
     capi.SetHashSalt = XML_SetHashSalt;
 #else
     capi.SetHashSalt = NULL;
+#endif
+#if XML_COMBINED_VERSION >= 20800
+    capi.SetHashSalt16Bytes = XML_SetHashSalt16Bytes;
+#else
+    capi.SetHashSalt16Bytes = NULL;
 #endif
 
     /* export using capsule */

@@ -120,6 +120,7 @@ typedef struct {
     PyObject_HEAD
     bz_stream bzs;
     int running;
+    int bzerror;
     PyObject *unused_data;
 #ifdef WITH_THREAD
     PyThread_type_lock lock;
@@ -1942,6 +1943,14 @@ BZ2Decomp_decompress(BZ2DecompObject *self, PyObject *args)
                                         "already found");
         goto error;
     }
+    else if (self->bzerror) {
+        /* Re-entering BZ2_bzDecompress() after an error can write
+           out of bounds. Refuse to continue. */
+        PyErr_SetString(PyExc_ValueError,
+                        "Decompressor is unusable after a previous "
+                        "error");
+        goto error;
+    }
 
     ret = PyString_FromStringAndSize(NULL, SMALLCHUNK);
     if (!ret)
@@ -1976,6 +1985,7 @@ BZ2Decomp_decompress(BZ2DecompObject *self, PyObject *args)
         }
         if (bzerror != BZ_OK) {
             Util_CatchBZ2Error(bzerror);
+            self->bzerror = bzerror;
             goto error;
         }
         if (bzs->avail_in == 0) {
@@ -2049,6 +2059,7 @@ BZ2Decomp_init(BZ2DecompObject *self, PyObject *args, PyObject *kwargs)
         goto error;
     }
 
+    self->bzerror = 0;
     self->running = 1;
 
     return 0;

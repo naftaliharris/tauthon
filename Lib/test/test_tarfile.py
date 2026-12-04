@@ -1,6 +1,7 @@
 import sys
 import os
 import shutil
+import io
 import StringIO
 from binascii import unhexlify
 from hashlib import md5
@@ -476,6 +477,41 @@ class MiscReadTest(CommonReadTest):
         finally:
             tar.close()
 
+    def test_parent_dir_out_and_back(self):
+        # Test a member that leaves the destination and comes back.
+        # The intermediate directories are created from the name as given,
+        # which would leave the destination.
+        tempdir = os.path.join(TEMPDIR, "testoutandback")
+        os.mkdir(tempdir)
+        try:
+            tar = tarfile.open(os.path.join(tempdir, "test.tar"), "w")
+            try:
+                # We need to construct a TarInfo with the problematic name
+                t = tarfile.TarInfo(name="../escaped.evil/../testoutandback/sub/file")
+                t.size = len("content")
+                tar.addfile(t, StringIO.StringIO("content"))
+            finally:
+                tar.close()
+
+            # Now extract and make sure we did not create escaped.evil outside tempdir
+            tar = tarfile.open(os.path.join(tempdir, "test.tar"), "r")
+            try:
+                tar.extractall(path=tempdir)
+                # the member keeps its name
+                self.assertEqual(tar.getnames(),
+                                 ["../escaped.evil/../testoutandback/sub/file"])
+            finally:
+                tar.close()
+
+            # Check that sub/file was extracted
+            self.assertTrue(os.path.exists(os.path.join(tempdir, "sub/file")))
+            # Check that escaped.evil was NOT created (it would be at os.path.join(TEMPDIR, "escaped.evil"))
+            self.assertFalse(os.path.exists(os.path.join(TEMPDIR, "escaped.evil")))
+        finally:
+            shutil.rmtree(tempdir)
+            if os.path.exists(os.path.join(TEMPDIR, "escaped.evil")):
+                shutil.rmtree(os.path.join(TEMPDIR, "escaped.evil"))
+
     def test_init_close_fobj(self):
         # Issue #7341: Close the internal file object in the TarFile
         # constructor in case of an error. For the test we rely on
@@ -732,10 +768,30 @@ class LongnameTest(ReadTest):
         self.assertEqual(tarinfo.type, self.longnametype)
 
 
+    def test_longname_file_not_directory(self):
+        # Test reading a longname file and ensure it is not handled as a directory
+        # Issue #141707
+        buf = io.BytesIO()
+        with tarfile.open(mode='w', fileobj=buf, format=self.format) as tar:
+            ti = tarfile.TarInfo()
+            ti.type = tarfile.AREGTYPE
+            ti.name = ('a' * 99) + '/' + ('b' * 3)
+            tar.addfile(ti)
+
+            expected = {t.name: t.type for t in tar.getmembers()}
+
+        buf.seek(0)
+        with tarfile.open(mode='r', fileobj=buf) as tar:
+            actual = {t.name: t.type for t in tar.getmembers()}
+
+        self.assertEqual(expected, actual)
+
+
 class GNUReadTest(LongnameTest):
 
     subdir = "gnu"
     longnametype = tarfile.GNUTYPE_LONGNAME
+    format = tarfile.GNU_FORMAT
 
     def test_sparse_file(self):
         tarinfo1 = self.tar.getmember("ustar/sparse")
@@ -750,6 +806,7 @@ class PaxReadTest(LongnameTest):
 
     subdir = "pax"
     longnametype = tarfile.XHDTYPE
+    format = tarfile.PAX_FORMAT
 
     def test_pax_global_headers(self):
         tar = tarfile.open(tarname, encoding="iso8859-1")
@@ -1144,6 +1201,64 @@ class WriteTest(WriteTestBase):
         finally:
             os.unlink(temparchive)
             shutil.rmtree(tempdir)
+
+    @support.skip_unless_hardlink
+    def test_sneaky_hardlink_relocation(self):
+        # CVE-2026-82049: hard link to a symlink should not duplicate
+        # the symlink at a shallower location where its relative target
+        # would escape the destination directory.
+        destdir = os.path.join(TEMPDIR, "testhardlinkreloc")
+        temparchive = os.path.join(TEMPDIR, "testhardlinkreloc.tar")
+        os.mkdir(destdir)
+        try:
+            tar = tarfile.open(temparchive, "w")
+            try:
+                t1 = tarfile.TarInfo("a/escape")
+                t1.size = len("decoy")
+                tar.addfile(t1, StringIO.StringIO("decoy"))
+
+                t2 = tarfile.TarInfo("a/b/s")
+                t2.type = tarfile.SYMTYPE
+                t2.linkname = os.path.join("..", "escape")
+                tar.addfile(t2)
+
+                t3 = tarfile.TarInfo("s")
+                t3.type = tarfile.LNKTYPE
+                t3.linkname = os.path.join("a", "b", "s")
+                tar.addfile(t3)
+            finally:
+                tar.close()
+
+            tar = tarfile.open(temparchive, "r")
+            try:
+                tar.extractall(path=destdir)
+            finally:
+                tar.close()
+
+            escape_path = os.path.join(destdir, "a", "escape")
+            symlink_path = os.path.join(destdir, "a", "b", "s")
+            hardlink_path = os.path.join(destdir, "s")
+
+            self.assertTrue(os.path.exists(escape_path))
+            with open(escape_path, "rb") as f:
+                self.assertEqual(f.read(), "decoy")
+
+            if support.can_symlink():
+                self.assertTrue(os.path.islink(symlink_path))
+                self.assertEqual(os.readlink(symlink_path), os.path.join("..", "escape"))
+            else:
+                with open(symlink_path, "rb") as f:
+                    self.assertEqual(f.read(), "decoy")
+
+            self.assertTrue(os.path.exists(hardlink_path))
+            with open(hardlink_path, "rb") as f:
+                self.assertEqual(f.read(), "decoy")
+            self.assertFalse(os.path.islink(hardlink_path))
+        finally:
+            if os.path.exists(temparchive):
+                os.unlink(temparchive)
+            if os.path.exists(destdir):
+                shutil.rmtree(destdir)
 
     def test_open_nonwritable_fileobj(self):
         for exctype in IOError, EOFError, RuntimeError:
@@ -1988,6 +2103,22 @@ class OffsetValidationTests(unittest.TestCase):
             self.assertEqual(len(members), 1)
             self.assertEqual(members[0].name, "filename")
             self.assertEqual(members[0].offset, expected_offset)
+
+    def test_getmembers_big_size(self):
+        for format in [tarfile.GNU_FORMAT, tarfile.PAX_FORMAT]:
+            # gh-151981: A loop in seek() for streaming files tried to read
+            # the declared number of blocks even at EOF.
+            tinfo = tarfile.TarInfo("huge-file")
+            tinfo.size = 1 << 64
+            bio = io.BytesIO()
+            # Write header without data
+            bio.write(tinfo.tobuf(format))
+
+            # Reset & try to get contents
+            bio.seek(0)
+            with tarfile.open(fileobj=bio, mode="r|") as tar:
+                with self.assertRaises(tarfile.ReadError):
+                    tar.getmembers()
 
 
 def test_main():

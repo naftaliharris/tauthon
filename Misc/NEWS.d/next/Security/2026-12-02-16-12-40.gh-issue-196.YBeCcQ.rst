@@ -1,0 +1,4 @@
+pyexpat and cElementTree salt the hash tables of Expat with random bytes
+when hash randomization is off, the default: the hash secret is all zero
+then, which Expat 2.8 and newer took as a fixed salt and older versions
+replaced with weak entropy (hash flooding, CVE-2012-0876).

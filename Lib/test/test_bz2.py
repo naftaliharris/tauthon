@@ -417,6 +417,18 @@ class BZ2DecompressorTest(BaseTest):
         self.assertRaises(EOFError, bz2d.decompress, "anything")
         self.assertRaises(EOFError, bz2d.decompress, "")
 
+    def test_decompress_after_data_error(self):
+        # The decompressor must refuse to be reused after a data
+        # error; re-entering BZ2_bzDecompress() with the corrupted
+        # internal state can write beyond the output buffer.
+        data = "BZh91AY&SY\x00\x00\x00\x00\x00\x00\x00\x7f\xff\xff\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xe07\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x83\xf3"
+        bz2d = BZ2Decompressor()
+        self.assertRaisesRegexp(IOError, "invalid data stream",
+                                bz2d.decompress, data)
+        self.assertTrue(bz2d.unused_data == "")
+        self.assertRaisesRegexp(ValueError, "previous error",
+                                bz2d.decompress, "\x00" * 18)
+
     @bigmemtest(_4G, memuse=1.25)
     def testBigmem(self, size):
         # Issue #14398: decompression fails when output data is >=2GB.

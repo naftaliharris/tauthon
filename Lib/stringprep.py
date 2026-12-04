@@ -5,12 +5,18 @@ There are two kinds of tables: sets, for which a member test is provided,
 and mappings, for which a mapping function is provided.
 """
 
-from unicodedata import ucd_3_2_0 as unicodedata
+# This check asserts that mkstringprep.py has been run
+# when unicodedata is modified to ensure conformant behavior.
+import unicodedata
 
-assert unicodedata.unidata_version == '3.2.0'
+assert unicodedata.unidata_version == '5.2.0'
+
+from unicodedata import ucd_3_2_0 as unicodedata_320
+
+assert unicodedata_320.unidata_version == '3.2.0'
 
 def in_table_a1(code):
-    if unicodedata.category(code) != 'Cn': return False
+    if unicodedata_320.category(code) != 'Cn': return False
     c = ord(code)
     if 0xFDD0 <= c < 0xFDF0: return False
     return (c & 0xFFFF) not in (0xFFFE, 0xFFFF)
@@ -23,56 +29,126 @@ def in_table_b1(code):
 
 b3_exceptions = {
 0xb5:u'\u03bc', 0xdf:u'ss', 0x130:u'i\u0307', 0x149:u'\u02bcn',
-0x17f:u's', 0x1f0:u'j\u030c', 0x345:u'\u03b9', 0x37a:u' \u03b9',
-0x390:u'\u03b9\u0308\u0301', 0x3b0:u'\u03c5\u0308\u0301', 0x3c2:u'\u03c3', 0x3d0:u'\u03b2',
-0x3d1:u'\u03b8', 0x3d2:u'\u03c5', 0x3d3:u'\u03cd', 0x3d4:u'\u03cb',
-0x3d5:u'\u03c6', 0x3d6:u'\u03c0', 0x3f0:u'\u03ba', 0x3f1:u'\u03c1',
-0x3f2:u'\u03c3', 0x3f5:u'\u03b5', 0x587:u'\u0565\u0582', 0x1e96:u'h\u0331',
-0x1e97:u't\u0308', 0x1e98:u'w\u030a', 0x1e99:u'y\u030a', 0x1e9a:u'a\u02be',
-0x1e9b:u'\u1e61', 0x1f50:u'\u03c5\u0313', 0x1f52:u'\u03c5\u0313\u0300', 0x1f54:u'\u03c5\u0313\u0301',
-0x1f56:u'\u03c5\u0313\u0342', 0x1f80:u'\u1f00\u03b9', 0x1f81:u'\u1f01\u03b9', 0x1f82:u'\u1f02\u03b9',
-0x1f83:u'\u1f03\u03b9', 0x1f84:u'\u1f04\u03b9', 0x1f85:u'\u1f05\u03b9', 0x1f86:u'\u1f06\u03b9',
-0x1f87:u'\u1f07\u03b9', 0x1f88:u'\u1f00\u03b9', 0x1f89:u'\u1f01\u03b9', 0x1f8a:u'\u1f02\u03b9',
-0x1f8b:u'\u1f03\u03b9', 0x1f8c:u'\u1f04\u03b9', 0x1f8d:u'\u1f05\u03b9', 0x1f8e:u'\u1f06\u03b9',
-0x1f8f:u'\u1f07\u03b9', 0x1f90:u'\u1f20\u03b9', 0x1f91:u'\u1f21\u03b9', 0x1f92:u'\u1f22\u03b9',
-0x1f93:u'\u1f23\u03b9', 0x1f94:u'\u1f24\u03b9', 0x1f95:u'\u1f25\u03b9', 0x1f96:u'\u1f26\u03b9',
-0x1f97:u'\u1f27\u03b9', 0x1f98:u'\u1f20\u03b9', 0x1f99:u'\u1f21\u03b9', 0x1f9a:u'\u1f22\u03b9',
-0x1f9b:u'\u1f23\u03b9', 0x1f9c:u'\u1f24\u03b9', 0x1f9d:u'\u1f25\u03b9', 0x1f9e:u'\u1f26\u03b9',
-0x1f9f:u'\u1f27\u03b9', 0x1fa0:u'\u1f60\u03b9', 0x1fa1:u'\u1f61\u03b9', 0x1fa2:u'\u1f62\u03b9',
-0x1fa3:u'\u1f63\u03b9', 0x1fa4:u'\u1f64\u03b9', 0x1fa5:u'\u1f65\u03b9', 0x1fa6:u'\u1f66\u03b9',
-0x1fa7:u'\u1f67\u03b9', 0x1fa8:u'\u1f60\u03b9', 0x1fa9:u'\u1f61\u03b9', 0x1faa:u'\u1f62\u03b9',
-0x1fab:u'\u1f63\u03b9', 0x1fac:u'\u1f64\u03b9', 0x1fad:u'\u1f65\u03b9', 0x1fae:u'\u1f66\u03b9',
-0x1faf:u'\u1f67\u03b9', 0x1fb2:u'\u1f70\u03b9', 0x1fb3:u'\u03b1\u03b9', 0x1fb4:u'\u03ac\u03b9',
-0x1fb6:u'\u03b1\u0342', 0x1fb7:u'\u03b1\u0342\u03b9', 0x1fbc:u'\u03b1\u03b9', 0x1fbe:u'\u03b9',
-0x1fc2:u'\u1f74\u03b9', 0x1fc3:u'\u03b7\u03b9', 0x1fc4:u'\u03ae\u03b9', 0x1fc6:u'\u03b7\u0342',
-0x1fc7:u'\u03b7\u0342\u03b9', 0x1fcc:u'\u03b7\u03b9', 0x1fd2:u'\u03b9\u0308\u0300', 0x1fd3:u'\u03b9\u0308\u0301',
-0x1fd6:u'\u03b9\u0342', 0x1fd7:u'\u03b9\u0308\u0342', 0x1fe2:u'\u03c5\u0308\u0300', 0x1fe3:u'\u03c5\u0308\u0301',
-0x1fe4:u'\u03c1\u0313', 0x1fe6:u'\u03c5\u0342', 0x1fe7:u'\u03c5\u0308\u0342', 0x1ff2:u'\u1f7c\u03b9',
-0x1ff3:u'\u03c9\u03b9', 0x1ff4:u'\u03ce\u03b9', 0x1ff6:u'\u03c9\u0342', 0x1ff7:u'\u03c9\u0342\u03b9',
-0x1ffc:u'\u03c9\u03b9', 0x20a8:u'rs', 0x2102:u'c', 0x2103:u'\xb0c',
-0x2107:u'\u025b', 0x2109:u'\xb0f', 0x210b:u'h', 0x210c:u'h',
-0x210d:u'h', 0x2110:u'i', 0x2111:u'i', 0x2112:u'l',
-0x2115:u'n', 0x2116:u'no', 0x2119:u'p', 0x211a:u'q',
-0x211b:u'r', 0x211c:u'r', 0x211d:u'r', 0x2120:u'sm',
-0x2121:u'tel', 0x2122:u'tm', 0x2124:u'z', 0x2128:u'z',
-0x212c:u'b', 0x212d:u'c', 0x2130:u'e', 0x2131:u'f',
-0x2133:u'm', 0x213e:u'\u03b3', 0x213f:u'\u03c0', 0x2145:u'd',
-0x3371:u'hpa', 0x3373:u'au', 0x3375:u'ov', 0x3380:u'pa',
-0x3381:u'na', 0x3382:u'\u03bca', 0x3383:u'ma', 0x3384:u'ka',
-0x3385:u'kb', 0x3386:u'mb', 0x3387:u'gb', 0x338a:u'pf',
-0x338b:u'nf', 0x338c:u'\u03bcf', 0x3390:u'hz', 0x3391:u'khz',
-0x3392:u'mhz', 0x3393:u'ghz', 0x3394:u'thz', 0x33a9:u'pa',
-0x33aa:u'kpa', 0x33ab:u'mpa', 0x33ac:u'gpa', 0x33b4:u'pv',
-0x33b5:u'nv', 0x33b6:u'\u03bcv', 0x33b7:u'mv', 0x33b8:u'kv',
-0x33b9:u'mv', 0x33ba:u'pw', 0x33bb:u'nw', 0x33bc:u'\u03bcw',
-0x33bd:u'mw', 0x33be:u'kw', 0x33bf:u'mw', 0x33c0:u'k\u03c9',
-0x33c1:u'm\u03c9', 0x33c3:u'bq', 0x33c6:u'c\u2215kg', 0x33c7:u'co.',
-0x33c8:u'db', 0x33c9:u'gy', 0x33cb:u'hp', 0x33cd:u'kk',
-0x33ce:u'km', 0x33d7:u'ph', 0x33d9:u'ppm', 0x33da:u'pr',
-0x33dc:u'sv', 0x33dd:u'wb', 0xfb00:u'ff', 0xfb01:u'fi',
-0xfb02:u'fl', 0xfb03:u'ffi', 0xfb04:u'ffl', 0xfb05:u'st',
-0xfb06:u'st', 0xfb13:u'\u0574\u0576', 0xfb14:u'\u0574\u0565', 0xfb15:u'\u0574\u056b',
-0xfb16:u'\u057e\u0576', 0xfb17:u'\u0574\u056d', 0x1d400:u'a', 0x1d401:u'b',
+0x17f:u's', 0x1f0:u'j\u030c', 0x23a:u'\u023a', 0x23b:u'\u023b',
+0x23d:u'\u023d', 0x23e:u'\u023e', 0x241:u'\u0241', 0x243:u'\u0243',
+0x244:u'\u0244', 0x245:u'\u0245', 0x246:u'\u0246', 0x248:u'\u0248',
+0x24a:u'\u024a', 0x24c:u'\u024c', 0x24e:u'\u024e', 0x345:u'\u03b9',
+0x370:u'\u0370', 0x372:u'\u0372', 0x376:u'\u0376', 0x37a:u' \u03b9',
+0x390:u'\u03b9\u0308\u0301', 0x3b0:u'\u03c5\u0308\u0301', 0x3c2:u'\u03c3', 0x3cf:u'\u03cf',
+0x3d0:u'\u03b2', 0x3d1:u'\u03b8', 0x3d2:u'\u03c5', 0x3d3:u'\u03cd',
+0x3d4:u'\u03cb', 0x3d5:u'\u03c6', 0x3d6:u'\u03c0', 0x3f0:u'\u03ba',
+0x3f1:u'\u03c1', 0x3f2:u'\u03c3', 0x3f5:u'\u03b5', 0x3f7:u'\u03f7',
+0x3f9:u'\u03f9', 0x3fa:u'\u03fa', 0x3fd:u'\u03fd', 0x3fe:u'\u03fe',
+0x3ff:u'\u03ff', 0x4c0:u'\u04c0', 0x4f6:u'\u04f6', 0x4fa:u'\u04fa',
+0x4fc:u'\u04fc', 0x4fe:u'\u04fe', 0x510:u'\u0510', 0x512:u'\u0512',
+0x514:u'\u0514', 0x516:u'\u0516', 0x518:u'\u0518', 0x51a:u'\u051a',
+0x51c:u'\u051c', 0x51e:u'\u051e', 0x520:u'\u0520', 0x522:u'\u0522',
+0x524:u'\u0524', 0x587:u'\u0565\u0582', 0x10a0:u'\u10a0', 0x10a1:u'\u10a1',
+0x10a2:u'\u10a2', 0x10a3:u'\u10a3', 0x10a4:u'\u10a4', 0x10a5:u'\u10a5',
+0x10a6:u'\u10a6', 0x10a7:u'\u10a7', 0x10a8:u'\u10a8', 0x10a9:u'\u10a9',
+0x10aa:u'\u10aa', 0x10ab:u'\u10ab', 0x10ac:u'\u10ac', 0x10ad:u'\u10ad',
+0x10ae:u'\u10ae', 0x10af:u'\u10af', 0x10b0:u'\u10b0', 0x10b1:u'\u10b1',
+0x10b2:u'\u10b2', 0x10b3:u'\u10b3', 0x10b4:u'\u10b4', 0x10b5:u'\u10b5',
+0x10b6:u'\u10b6', 0x10b7:u'\u10b7', 0x10b8:u'\u10b8', 0x10b9:u'\u10b9',
+0x10ba:u'\u10ba', 0x10bb:u'\u10bb', 0x10bc:u'\u10bc', 0x10bd:u'\u10bd',
+0x10be:u'\u10be', 0x10bf:u'\u10bf', 0x10c0:u'\u10c0', 0x10c1:u'\u10c1',
+0x10c2:u'\u10c2', 0x10c3:u'\u10c3', 0x10c4:u'\u10c4', 0x10c5:u'\u10c5',
+0x1e96:u'h\u0331', 0x1e97:u't\u0308', 0x1e98:u'w\u030a', 0x1e99:u'y\u030a',
+0x1e9a:u'a\u02be', 0x1e9b:u'\u1e61', 0x1e9e:u'\u1e9e', 0x1efa:u'\u1efa',
+0x1efc:u'\u1efc', 0x1efe:u'\u1efe', 0x1f50:u'\u03c5\u0313', 0x1f52:u'\u03c5\u0313\u0300',
+0x1f54:u'\u03c5\u0313\u0301', 0x1f56:u'\u03c5\u0313\u0342', 0x1f80:u'\u1f00\u03b9', 0x1f81:u'\u1f01\u03b9',
+0x1f82:u'\u1f02\u03b9', 0x1f83:u'\u1f03\u03b9', 0x1f84:u'\u1f04\u03b9', 0x1f85:u'\u1f05\u03b9',
+0x1f86:u'\u1f06\u03b9', 0x1f87:u'\u1f07\u03b9', 0x1f88:u'\u1f00\u03b9', 0x1f89:u'\u1f01\u03b9',
+0x1f8a:u'\u1f02\u03b9', 0x1f8b:u'\u1f03\u03b9', 0x1f8c:u'\u1f04\u03b9', 0x1f8d:u'\u1f05\u03b9',
+0x1f8e:u'\u1f06\u03b9', 0x1f8f:u'\u1f07\u03b9', 0x1f90:u'\u1f20\u03b9', 0x1f91:u'\u1f21\u03b9',
+0x1f92:u'\u1f22\u03b9', 0x1f93:u'\u1f23\u03b9', 0x1f94:u'\u1f24\u03b9', 0x1f95:u'\u1f25\u03b9',
+0x1f96:u'\u1f26\u03b9', 0x1f97:u'\u1f27\u03b9', 0x1f98:u'\u1f20\u03b9', 0x1f99:u'\u1f21\u03b9',
+0x1f9a:u'\u1f22\u03b9', 0x1f9b:u'\u1f23\u03b9', 0x1f9c:u'\u1f24\u03b9', 0x1f9d:u'\u1f25\u03b9',
+0x1f9e:u'\u1f26\u03b9', 0x1f9f:u'\u1f27\u03b9', 0x1fa0:u'\u1f60\u03b9', 0x1fa1:u'\u1f61\u03b9',
+0x1fa2:u'\u1f62\u03b9', 0x1fa3:u'\u1f63\u03b9', 0x1fa4:u'\u1f64\u03b9', 0x1fa5:u'\u1f65\u03b9',
+0x1fa6:u'\u1f66\u03b9', 0x1fa7:u'\u1f67\u03b9', 0x1fa8:u'\u1f60\u03b9', 0x1fa9:u'\u1f61\u03b9',
+0x1faa:u'\u1f62\u03b9', 0x1fab:u'\u1f63\u03b9', 0x1fac:u'\u1f64\u03b9', 0x1fad:u'\u1f65\u03b9',
+0x1fae:u'\u1f66\u03b9', 0x1faf:u'\u1f67\u03b9', 0x1fb2:u'\u1f70\u03b9', 0x1fb3:u'\u03b1\u03b9',
+0x1fb4:u'\u03ac\u03b9', 0x1fb6:u'\u03b1\u0342', 0x1fb7:u'\u03b1\u0342\u03b9', 0x1fbc:u'\u03b1\u03b9',
+0x1fbe:u'\u03b9', 0x1fc2:u'\u1f74\u03b9', 0x1fc3:u'\u03b7\u03b9', 0x1fc4:u'\u03ae\u03b9',
+0x1fc6:u'\u03b7\u0342', 0x1fc7:u'\u03b7\u0342\u03b9', 0x1fcc:u'\u03b7\u03b9', 0x1fd2:u'\u03b9\u0308\u0300',
+0x1fd3:u'\u03b9\u0308\u0301', 0x1fd6:u'\u03b9\u0342', 0x1fd7:u'\u03b9\u0308\u0342', 0x1fe2:u'\u03c5\u0308\u0300',
+0x1fe3:u'\u03c5\u0308\u0301', 0x1fe4:u'\u03c1\u0313', 0x1fe6:u'\u03c5\u0342', 0x1fe7:u'\u03c5\u0308\u0342',
+0x1ff2:u'\u1f7c\u03b9', 0x1ff3:u'\u03c9\u03b9', 0x1ff4:u'\u03ce\u03b9', 0x1ff6:u'\u03c9\u0342',
+0x1ff7:u'\u03c9\u0342\u03b9', 0x1ffc:u'\u03c9\u03b9', 0x20a8:u'rs', 0x2102:u'c',
+0x2103:u'\xb0c', 0x2107:u'\u025b', 0x2109:u'\xb0f', 0x210b:u'h',
+0x210c:u'h', 0x210d:u'h', 0x2110:u'i', 0x2111:u'i',
+0x2112:u'l', 0x2115:u'n', 0x2116:u'no', 0x2119:u'p',
+0x211a:u'q', 0x211b:u'r', 0x211c:u'r', 0x211d:u'r',
+0x2120:u'sm', 0x2121:u'tel', 0x2122:u'tm', 0x2124:u'z',
+0x2128:u'z', 0x212c:u'b', 0x212d:u'c', 0x2130:u'e',
+0x2131:u'f', 0x2132:u'\u2132', 0x2133:u'm', 0x213e:u'\u03b3',
+0x213f:u'\u03c0', 0x2145:u'd', 0x2183:u'\u2183', 0x2c00:u'\u2c00',
+0x2c01:u'\u2c01', 0x2c02:u'\u2c02', 0x2c03:u'\u2c03', 0x2c04:u'\u2c04',
+0x2c05:u'\u2c05', 0x2c06:u'\u2c06', 0x2c07:u'\u2c07', 0x2c08:u'\u2c08',
+0x2c09:u'\u2c09', 0x2c0a:u'\u2c0a', 0x2c0b:u'\u2c0b', 0x2c0c:u'\u2c0c',
+0x2c0d:u'\u2c0d', 0x2c0e:u'\u2c0e', 0x2c0f:u'\u2c0f', 0x2c10:u'\u2c10',
+0x2c11:u'\u2c11', 0x2c12:u'\u2c12', 0x2c13:u'\u2c13', 0x2c14:u'\u2c14',
+0x2c15:u'\u2c15', 0x2c16:u'\u2c16', 0x2c17:u'\u2c17', 0x2c18:u'\u2c18',
+0x2c19:u'\u2c19', 0x2c1a:u'\u2c1a', 0x2c1b:u'\u2c1b', 0x2c1c:u'\u2c1c',
+0x2c1d:u'\u2c1d', 0x2c1e:u'\u2c1e', 0x2c1f:u'\u2c1f', 0x2c20:u'\u2c20',
+0x2c21:u'\u2c21', 0x2c22:u'\u2c22', 0x2c23:u'\u2c23', 0x2c24:u'\u2c24',
+0x2c25:u'\u2c25', 0x2c26:u'\u2c26', 0x2c27:u'\u2c27', 0x2c28:u'\u2c28',
+0x2c29:u'\u2c29', 0x2c2a:u'\u2c2a', 0x2c2b:u'\u2c2b', 0x2c2c:u'\u2c2c',
+0x2c2d:u'\u2c2d', 0x2c2e:u'\u2c2e', 0x2c60:u'\u2c60', 0x2c62:u'\u2c62',
+0x2c63:u'\u2c63', 0x2c64:u'\u2c64', 0x2c67:u'\u2c67', 0x2c69:u'\u2c69',
+0x2c6b:u'\u2c6b', 0x2c6d:u'\u2c6d', 0x2c6e:u'\u2c6e', 0x2c6f:u'\u2c6f',
+0x2c70:u'\u2c70', 0x2c72:u'\u2c72', 0x2c75:u'\u2c75', 0x2c7e:u'\u2c7e',
+0x2c7f:u'\u2c7f', 0x2c80:u'\u2c80', 0x2c82:u'\u2c82', 0x2c84:u'\u2c84',
+0x2c86:u'\u2c86', 0x2c88:u'\u2c88', 0x2c8a:u'\u2c8a', 0x2c8c:u'\u2c8c',
+0x2c8e:u'\u2c8e', 0x2c90:u'\u2c90', 0x2c92:u'\u2c92', 0x2c94:u'\u2c94',
+0x2c96:u'\u2c96', 0x2c98:u'\u2c98', 0x2c9a:u'\u2c9a', 0x2c9c:u'\u2c9c',
+0x2c9e:u'\u2c9e', 0x2ca0:u'\u2ca0', 0x2ca2:u'\u2ca2', 0x2ca4:u'\u2ca4',
+0x2ca6:u'\u2ca6', 0x2ca8:u'\u2ca8', 0x2caa:u'\u2caa', 0x2cac:u'\u2cac',
+0x2cae:u'\u2cae', 0x2cb0:u'\u2cb0', 0x2cb2:u'\u2cb2', 0x2cb4:u'\u2cb4',
+0x2cb6:u'\u2cb6', 0x2cb8:u'\u2cb8', 0x2cba:u'\u2cba', 0x2cbc:u'\u2cbc',
+0x2cbe:u'\u2cbe', 0x2cc0:u'\u2cc0', 0x2cc2:u'\u2cc2', 0x2cc4:u'\u2cc4',
+0x2cc6:u'\u2cc6', 0x2cc8:u'\u2cc8', 0x2cca:u'\u2cca', 0x2ccc:u'\u2ccc',
+0x2cce:u'\u2cce', 0x2cd0:u'\u2cd0', 0x2cd2:u'\u2cd2', 0x2cd4:u'\u2cd4',
+0x2cd6:u'\u2cd6', 0x2cd8:u'\u2cd8', 0x2cda:u'\u2cda', 0x2cdc:u'\u2cdc',
+0x2cde:u'\u2cde', 0x2ce0:u'\u2ce0', 0x2ce2:u'\u2ce2', 0x2ceb:u'\u2ceb',
+0x2ced:u'\u2ced', 0x3371:u'hpa', 0x3373:u'au', 0x3375:u'ov',
+0x3380:u'pa', 0x3381:u'na', 0x3382:u'\u03bca', 0x3383:u'ma',
+0x3384:u'ka', 0x3385:u'kb', 0x3386:u'mb', 0x3387:u'gb',
+0x338a:u'pf', 0x338b:u'nf', 0x338c:u'\u03bcf', 0x3390:u'hz',
+0x3391:u'khz', 0x3392:u'mhz', 0x3393:u'ghz', 0x3394:u'thz',
+0x33a9:u'pa', 0x33aa:u'kpa', 0x33ab:u'mpa', 0x33ac:u'gpa',
+0x33b4:u'pv', 0x33b5:u'nv', 0x33b6:u'\u03bcv', 0x33b7:u'mv',
+0x33b8:u'kv', 0x33b9:u'mv', 0x33ba:u'pw', 0x33bb:u'nw',
+0x33bc:u'\u03bcw', 0x33bd:u'mw', 0x33be:u'kw', 0x33bf:u'mw',
+0x33c0:u'k\u03c9', 0x33c1:u'm\u03c9', 0x33c3:u'bq', 0x33c6:u'c\u2215kg',
+0x33c7:u'co.', 0x33c8:u'db', 0x33c9:u'gy', 0x33cb:u'hp',
+0x33cd:u'kk', 0x33ce:u'km', 0x33d7:u'ph', 0x33d9:u'ppm',
+0x33da:u'pr', 0x33dc:u'sv', 0x33dd:u'wb', 0xa640:u'\ua640',
+0xa642:u'\ua642', 0xa644:u'\ua644', 0xa646:u'\ua646', 0xa648:u'\ua648',
+0xa64a:u'\ua64a', 0xa64c:u'\ua64c', 0xa64e:u'\ua64e', 0xa650:u'\ua650',
+0xa652:u'\ua652', 0xa654:u'\ua654', 0xa656:u'\ua656', 0xa658:u'\ua658',
+0xa65a:u'\ua65a', 0xa65c:u'\ua65c', 0xa65e:u'\ua65e', 0xa662:u'\ua662',
+0xa664:u'\ua664', 0xa666:u'\ua666', 0xa668:u'\ua668', 0xa66a:u'\ua66a',
+0xa66c:u'\ua66c', 0xa680:u'\ua680', 0xa682:u'\ua682', 0xa684:u'\ua684',
+0xa686:u'\ua686', 0xa688:u'\ua688', 0xa68a:u'\ua68a', 0xa68c:u'\ua68c',
+0xa68e:u'\ua68e', 0xa690:u'\ua690', 0xa692:u'\ua692', 0xa694:u'\ua694',
+0xa696:u'\ua696', 0xa722:u'\ua722', 0xa724:u'\ua724', 0xa726:u'\ua726',
+0xa728:u'\ua728', 0xa72a:u'\ua72a', 0xa72c:u'\ua72c', 0xa72e:u'\ua72e',
+0xa732:u'\ua732', 0xa734:u'\ua734', 0xa736:u'\ua736', 0xa738:u'\ua738',
+0xa73a:u'\ua73a', 0xa73c:u'\ua73c', 0xa73e:u'\ua73e', 0xa740:u'\ua740',
+0xa742:u'\ua742', 0xa744:u'\ua744', 0xa746:u'\ua746', 0xa748:u'\ua748',
+0xa74a:u'\ua74a', 0xa74c:u'\ua74c', 0xa74e:u'\ua74e', 0xa750:u'\ua750',
+0xa752:u'\ua752', 0xa754:u'\ua754', 0xa756:u'\ua756', 0xa758:u'\ua758',
+0xa75a:u'\ua75a', 0xa75c:u'\ua75c', 0xa75e:u'\ua75e', 0xa760:u'\ua760',
+0xa762:u'\ua762', 0xa764:u'\ua764', 0xa766:u'\ua766', 0xa768:u'\ua768',
+0xa76a:u'\ua76a', 0xa76c:u'\ua76c', 0xa76e:u'\ua76e', 0xa779:u'\ua779',
+0xa77b:u'\ua77b', 0xa77d:u'\ua77d', 0xa77e:u'\ua77e', 0xa780:u'\ua780',
+0xa782:u'\ua782', 0xa784:u'\ua784', 0xa786:u'\ua786', 0xa78b:u'\ua78b',
+0xfb00:u'ff', 0xfb01:u'fi', 0xfb02:u'fl', 0xfb03:u'ffi',
+0xfb04:u'ffl', 0xfb05:u'st', 0xfb06:u'st', 0xfb13:u'\u0574\u0576',
+0xfb14:u'\u0574\u0565', 0xfb15:u'\u0574\u056b', 0xfb16:u'\u057e\u0576', 0xfb17:u'\u0574\u056d',
+0x10426:u'\U00010426', 0x10427:u'\U00010427', 0x1d400:u'a', 0x1d401:u'b',
 0x1d402:u'c', 0x1d403:u'd', 0x1d404:u'e', 0x1d405:u'f',
 0x1d406:u'g', 0x1d407:u'h', 0x1d408:u'i', 0x1d409:u'j',
 0x1d40a:u'k', 0x1d40b:u'l', 0x1d40c:u'm', 0x1d40d:u'n',
@@ -194,9 +270,9 @@ def map_table_b3(code):
 
 def map_table_b2(a):
     al = map_table_b3(a)
-    b = unicodedata.normalize("NFKC", al)
+    b = unicodedata_320.normalize("NFKC", al)
     bl = u"".join([map_table_b3(ch) for ch in b])
-    c = unicodedata.normalize("NFKC", bl)
+    c = unicodedata_320.normalize("NFKC", bl)
     if b != c:
         return c
     else:
@@ -208,29 +284,29 @@ def in_table_c11(code):
 
 
 def in_table_c12(code):
-    return unicodedata.category(code) == "Zs" and code != u" "
+    return unicodedata_320.category(code) == "Zs" and code != u" "
 
 def in_table_c11_c12(code):
-    return unicodedata.category(code) == "Zs"
+    return unicodedata_320.category(code) == "Zs"
 
 
 def in_table_c21(code):
-    return ord(code) < 128 and unicodedata.category(code) == "Cc"
+    return ord(code) < 128 and unicodedata_320.category(code) == "Cc"
 
 c22_specials = set([1757, 1807, 6158, 8204, 8205, 8232, 8233, 65279] + range(8288,8292) + range(8298,8304) + range(65529,65533) + range(119155,119163))
 def in_table_c22(code):
     c = ord(code)
     if c < 128: return False
-    if unicodedata.category(code) == "Cc": return True
+    if unicodedata_320.category(code) == "Cc": return True
     return c in c22_specials
 
 def in_table_c21_c22(code):
-    return unicodedata.category(code) == "Cc" or \
+    return unicodedata_320.category(code) == "Cc" or \
            ord(code) in c22_specials
 
 
 def in_table_c3(code):
-    return unicodedata.category(code) == "Co"
+    return unicodedata_320.category(code) == "Co"
 
 
 def in_table_c4(code):
@@ -241,7 +317,7 @@ def in_table_c4(code):
 
 
 def in_table_c5(code):
-    return unicodedata.category(code) == "Cs"
+    return unicodedata_320.category(code) == "Cs"
 
 
 c6_set = set(range(65529,65534))
@@ -265,8 +341,8 @@ def in_table_c9(code):
 
 
 def in_table_d1(code):
-    return unicodedata.bidirectional(code) in ("R","AL")
+    return unicodedata_320.bidirectional(code) in ("R","AL")
 
 
 def in_table_d2(code):
-    return unicodedata.bidirectional(code) == "L"
+    return unicodedata_320.bidirectional(code) == "L"

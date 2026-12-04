@@ -329,46 +329,27 @@ binascii_b2a_uu(PyObject *self, PyObject *args)
 }
 
 
-static int
-binascii_find_valid(unsigned char *s, Py_ssize_t slen, int num)
-{
-    /* Finds & returns the (num+1)th
-    ** valid character for base64, or -1 if none.
-    */
-
-    int ret = -1;
-    unsigned char c, b64val;
-
-    while ((slen > 0) && (ret == -1)) {
-        c = *s;
-        b64val = table_a2b_base64[c & 0x7f];
-        if ( ((c <= 0x7f) && (b64val != (unsigned char)-1)) ) {
-            if (num == 0)
-                ret = *s;
-            num--;
-        }
-
-        s++;
-        slen--;
-    }
-    return ret;
-}
-
-PyDoc_STRVAR(doc_a2b_base64, "(ascii) -> bin. Decode a line of base64 data");
+PyDoc_STRVAR(doc_a2b_base64,
+"(ascii[, strict_mode=False]) -> bin. Decode a line of base64 data");
 
 static PyObject *
-binascii_a2b_base64(PyObject *self, PyObject *args)
+binascii_a2b_base64(PyObject *self, PyObject *args, PyObject *kwargs)
 {
+    static char *kwlist[] = {"data", "strict_mode", NULL};
     Py_buffer pascii;
     unsigned char *ascii_data, *bin_data;
-    int leftbits = 0;
     unsigned char this_ch;
-    unsigned int leftchar = 0;
+    unsigned char leftchar = 0;
     PyObject *rv;
     Py_ssize_t ascii_len, bin_len;
     int quad_pos = 0;
+    int strict_mode = 0;
+    int pads = 0;
+    int b64val;
+    unsigned char *bin_data_start;
 
-    if ( !PyArg_ParseTuple(args, "s*:a2b_base64", &pascii) )
+    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "s*|i:a2b_base64",
+                                     kwlist, &pascii, &strict_mode))
         return NULL;
     ascii_data = pascii.buf;
     ascii_len = pascii.len;
@@ -388,67 +369,101 @@ binascii_a2b_base64(PyObject *self, PyObject *args)
         return NULL;
     }
     bin_data = (unsigned char *)PyString_AS_STRING(rv);
-    bin_len = 0;
+    bin_data_start = bin_data;
 
     for( ; ascii_len > 0; ascii_len--, ascii_data++) {
         this_ch = *ascii_data;
 
-        if (this_ch > 0x7f ||
-            this_ch == '\r' || this_ch == '\n' || this_ch == ' ')
+        if (this_ch >= 0x80) {
+            if (strict_mode) {
+                PyErr_SetString(Error, "Only base64 data is allowed");
+                goto error_end;
+            }
             continue;
-
-        /* Check for pad sequences and ignore
-        ** the invalid ones.
-        */
-        if (this_ch == BASE64_PAD) {
-            if ( (quad_pos < 2) ||
-                 ((quad_pos == 2) &&
-                  (binascii_find_valid(ascii_data, ascii_len, 1)
-                   != BASE64_PAD)) )
-            {
-                continue;
-            }
-            else {
-                /* A pad sequence means no more input.
-                ** We've already interpreted the data
-                ** from the quad at this point.
-                */
-                leftbits = 0;
-                break;
-            }
         }
 
-        this_ch = table_a2b_base64[*ascii_data];
-        if ( this_ch == (unsigned char) -1 )
+        if (this_ch == BASE64_PAD) {
+            pads++;
+            if (quad_pos >= 2 && quad_pos + pads <= 4) {
+                continue;
+            }
+            if (!strict_mode) {
+                continue;
+            }
+
+            if (quad_pos == 1) {
+                break;
+            }
+
+            PyErr_SetString(Error,
+                            (quad_pos == 0 && bin_data == bin_data_start) ?
+                            "Leading padding not allowed" :
+                            "Excess padding not allowed");
+            goto error_end;
+        }
+
+        b64val = (unsigned char)table_a2b_base64[this_ch];
+        if (b64val >= 64) {
+            if (strict_mode) {
+                PyErr_SetString(Error, "Only base64 data is allowed");
+                goto error_end;
+            }
             continue;
+        }
 
-        /*
-        ** Shift it in on the low end, and see if there's
-        ** a byte ready for output.
-        */
-        quad_pos = (quad_pos + 1) & 0x03;
-        leftchar = (leftchar << 6) | (this_ch);
-        leftbits += 6;
+        if (pads && strict_mode) {
+            PyErr_SetString(Error,
+                            (quad_pos + pads == 4) ?
+                            "Excess data after padding" :
+                            "Discontinuous padding not allowed");
+            goto error_end;
+        }
+        pads = 0;
 
-        if ( leftbits >= 8 ) {
-            leftbits -= 8;
-            *bin_data++ = (leftchar >> leftbits) & 0xff;
-            bin_len++;
-            leftchar &= ((1 << leftbits) - 1);
+        this_ch = (unsigned char)b64val;
+
+        switch (quad_pos) {
+        case 0:
+            quad_pos = 1;
+            leftchar = this_ch;
+            break;
+        case 1:
+            quad_pos = 2;
+            *bin_data++ = (leftchar << 2) | (this_ch >> 4);
+            leftchar = this_ch & 0x0f;
+            break;
+        case 2:
+            quad_pos = 3;
+            *bin_data++ = (leftchar << 4) | (this_ch >> 2);
+            leftchar = this_ch & 0x03;
+            break;
+        case 3:
+            quad_pos = 0;
+            *bin_data++ = (leftchar << 6) | this_ch;
+            leftchar = 0;
+            break;
         }
     }
 
-    if (leftbits != 0) {
-        PyBuffer_Release(&pascii);
+    if (quad_pos == 1) {
+        PyErr_Format(Error,
+                     "Invalid base64-encoded string: "
+                     "number of data characters (%zd) cannot be 1 more "
+                     "than a multiple of 4",
+                     (Py_ssize_t)(bin_data - bin_data_start) / 3 * 4 + 1);
+        goto error_end;
+    }
+
+    if (quad_pos != 0 && quad_pos + pads < 4) {
         PyErr_SetString(Error, "Incorrect padding");
-        Py_DECREF(rv);
-        return NULL;
+        goto error_end;
     }
 
     /* And set string size correctly. If the result string is empty
     ** (because the input was all invalid) return the shared empty
     ** string instead; _PyString_Resize() won't do this for us.
     */
+    bin_len = bin_data - bin_data_start;
     if (bin_len > 0) {
         /* rv is cleared on error */
         (void)_PyString_Resize(&rv, bin_len);
@@ -459,6 +474,11 @@ binascii_a2b_base64(PyObject *self, PyObject *args)
     }
     PyBuffer_Release(&pascii);
     return rv;
+
+error_end:
+    PyBuffer_Release(&pascii);
+    Py_DECREF(rv);
+    return NULL;
 }
 
 PyDoc_STRVAR(doc_b2a_base64, "(bin) -> ascii. Base64-code line of data");
@@ -1479,7 +1499,8 @@ binascii_b2a_qp (PyObject *self, PyObject *args, PyObject *kwargs)
 static struct PyMethodDef binascii_module_methods[] = {
     {"a2b_uu",     binascii_a2b_uu,     METH_VARARGS, doc_a2b_uu},
     {"b2a_uu",     binascii_b2a_uu,     METH_VARARGS, doc_b2a_uu},
-    {"a2b_base64", binascii_a2b_base64, METH_VARARGS, doc_a2b_base64},
+    {"a2b_base64", (PyCFunction)binascii_a2b_base64,
+     METH_VARARGS | METH_KEYWORDS, doc_a2b_base64},
     {"b2a_base64", binascii_b2a_base64, METH_VARARGS, doc_b2a_base64},
     {"a2b_hqx",    binascii_a2b_hqx,    METH_VARARGS, doc_a2b_hqx},
     {"b2a_hqx",    binascii_b2a_hqx,    METH_VARARGS, doc_b2a_hqx},

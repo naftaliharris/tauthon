@@ -77,6 +77,7 @@ class UnicodeDatabaseTest(unittest.TestCase):
         del self.db
 
 class UnicodeFunctionsTest(UnicodeDatabaseTest):
+    old = False
 
     # update this, if the database changes
     expectedchecksum = '6ccf1b1a36460d2694f9b0b0f0324942fe70ede6'
@@ -100,7 +101,8 @@ class UnicodeFunctionsTest(UnicodeDatabaseTest):
             ]
             h.update(''.join(data))
         result = h.hexdigest()
-        self.assertEqual(result, self.expectedchecksum)
+        if not self.old:
+            self.assertEqual(result, self.expectedchecksum)
 
     def test_digit(self):
         self.assertEqual(self.db.digit(u'A', None), None)
@@ -118,8 +120,15 @@ class UnicodeFunctionsTest(UnicodeDatabaseTest):
         self.assertEqual(self.db.numeric(u'9'), 9)
         self.assertEqual(self.db.numeric(u'\u215b'), 0.125)
         self.assertEqual(self.db.numeric(u'\u2468'), 9.0)
-        self.assertEqual(self.db.numeric(u'\ua627'), 7.0)
+        # New in 5.1.0
+        self.assertEqual(self.db.numeric(u'\ua627', None),
+                         None if self.old else 7.0)
         self.assertEqual(self.db.numeric(u'\U00020000', None), None)
+        # New in 4.1.0; a narrow build looks up the numeric value of BMP
+        # characters only
+        if sys.maxunicode > 0xffff:
+            self.assertEqual(self.db.numeric(u'\U0001012A', None),
+                             None if self.old else 9000)
 
         self.assertRaises(TypeError, self.db.numeric)
         self.assertRaises(TypeError, self.db.numeric, u'xx')
@@ -141,6 +150,8 @@ class UnicodeFunctionsTest(UnicodeDatabaseTest):
         self.assertEqual(self.db.category(u'a'), 'Ll')
         self.assertEqual(self.db.category(u'A'), 'Lu')
         self.assertEqual(self.db.category(u'\U00020000'), 'Lo')
+        self.assertEqual(self.db.category(u'\U0001012A'),
+                         'Cn' if self.old else 'No')
 
         self.assertRaises(TypeError, self.db.category)
         self.assertRaises(TypeError, self.db.category, u'xx')
@@ -153,6 +164,15 @@ class UnicodeFunctionsTest(UnicodeDatabaseTest):
 
         self.assertRaises(TypeError, self.db.bidirectional)
         self.assertRaises(TypeError, self.db.bidirectional, u'xx')
+
+    def test_bidirectional_unassigned(self):
+        self.assertEqual(self.db.bidirectional(u'\u0378'), '')
+        self.assertEqual(self.db.bidirectional(u'\u077F'), '' if self.old else 'AL')
+        self.assertEqual(self.db.bidirectional(u'\u20CF'), '')
+        self.assertEqual(self.db.bidirectional(u'\u0590'), '')
+        self.assertEqual(self.db.bidirectional(u'\uFFFF'), '')
+        self.assertEqual(self.db.bidirectional(u'\U0001FFFE'), '')
+        self.assertEqual(self.db.bidirectional(u'\U00010D01'), '')
 
     def test_decomposition(self):
         self.assertEqual(self.db.decomposition(u'\uFFFE'),'')
@@ -217,6 +237,34 @@ class UnicodeFunctionsTest(UnicodeDatabaseTest):
         self.assertEqual(self.db.normalize('NFC', u11c3_str_a), u11c3_str_b)
 
 
+    def test_long_combining_mark_run(self):
+        # gh-149079: avoid quadratic canonical ordering.
+        payload = u"a" + (u"\u0300\u0327" * 32)
+        nfd = u"a" + (u"\u0327" * 32) + (u"\u0300" * 32)
+        nfc = u"\u00e0" + (u"\u0327" * 32) + (u"\u0300" * 31)
+
+        self.assertEqual(self.db.normalize("NFD", payload), nfd)
+        self.assertEqual(self.db.normalize("NFKD", payload), nfd)
+        self.assertEqual(self.db.normalize("NFC", payload), nfc)
+        self.assertEqual(self.db.normalize("NFKC", payload), nfc)
+
+    def test_combining_mark_run_fast_paths(self):
+        # gh-149079: cover short runs and already-sorted long runs.
+        short_payload = u"a" + (u"\u0300\u0327" * 9) + u"\u0300"
+        short_nfd = u"a" + (u"\u0327" * 9) + (u"\u0300" * 10)
+        short_nfc = u"\u00e0" + (u"\u0327" * 9) + (u"\u0300" * 9)
+        long_sorted = u"a" + (u"\u0327" * 30) + (u"\u0300" * 30)
+        long_sorted_nfc = u"\u00e0" + (u"\u0327" * 30) + (u"\u0300" * 29)
+
+        self.assertEqual(self.db.normalize("NFD", short_payload), short_nfd)
+        self.assertEqual(self.db.normalize("NFKD", short_payload), short_nfd)
+        self.assertEqual(self.db.normalize("NFC", short_payload), short_nfc)
+        self.assertEqual(self.db.normalize("NFKC", short_payload), short_nfc)
+        self.assertEqual(self.db.normalize("NFD", long_sorted), long_sorted)
+        self.assertEqual(self.db.normalize("NFKD", long_sorted), long_sorted)
+        self.assertEqual(self.db.normalize("NFC", long_sorted), long_sorted_nfc)
+        self.assertEqual(self.db.normalize("NFKC", long_sorted), long_sorted_nfc)
+
     def test_east_asian_width(self):
         eaw = self.db.east_asian_width
         self.assertRaises(TypeError, eaw, 'a')
@@ -229,6 +277,15 @@ class UnicodeFunctionsTest(UnicodeDatabaseTest):
         self.assertEqual(eaw(u'\uFF1F'), 'F')
         self.assertEqual(eaw(u'\u2010'), 'A')
         self.assertEqual(eaw(u'\U00020000'), 'W')
+
+
+class Unicode_3_2_0_FunctionsTest(UnicodeFunctionsTest):
+    old = True
+
+    def setUp(self):
+        import unicodedata
+        self.db = unicodedata.ucd_3_2_0
+
 
 class UnicodeMiscTest(UnicodeDatabaseTest):
 
@@ -323,7 +380,8 @@ def test_main():
     test.test_support.run_unittest(
         UnicodeMiscTest,
         UnicodeMethodsTest,
-        UnicodeFunctionsTest
+        UnicodeFunctionsTest,
+        Unicode_3_2_0_FunctionsTest
     )
 
 if __name__ == "__main__":
