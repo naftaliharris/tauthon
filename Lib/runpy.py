@@ -11,6 +11,7 @@ importers when locating support scripts as well as when importing modules.
 
 import sys
 import imp
+from _ast import PyCF_DEFAULT_UTF8
 from pkgutil import read_code
 try:
     from imp import get_loader
@@ -229,7 +230,7 @@ def _get_code_from_file(fname):
     if code is None:
         # That didn't work, so try it as normal source code
         with open(fname, "rU") as f:
-            code = compile(f.read(), fname, 'exec')
+            code = compile(f.read(), fname, 'exec', PyCF_DEFAULT_UTF8)
     return code
 
 def run_path(path_name, init_globals=None, run_name=None):

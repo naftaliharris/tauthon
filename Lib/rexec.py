@@ -26,6 +26,7 @@ import __builtin__
 import os
 import ihooks
 import imp
+from _ast import PyCF_DEFAULT_UTF8
 
 __all__ = ["RExec"]
 
@@ -574,7 +575,7 @@ def test():
     else:
         text = fp.read()
         fp.close()
-        c = compile(text, fp.name, 'exec')
+        c = compile(text, fp.name, 'exec', PyCF_DEFAULT_UTF8)
         try:
             r.s_exec(c)
         except SystemExit, n:

@@ -57,6 +57,7 @@ import __builtin__
 import imp
 import os
 import sys
+from _ast import PyCF_DEFAULT_UTF8
 
 __all__ = ["BasicModuleLoader","Hooks","ModuleLoader","FancyModuleLoader",
            "BasicModuleImporter","ModuleImporter","install","uninstall"]
@@ -316,7 +317,7 @@ class FancyModuleLoader(ModuleLoader):
             code = marshal.load(file)
         elif type == PY_SOURCE:
             data = file.read()
-            code = compile(data, realfilename, 'exec')
+            code = compile(data, realfilename, 'exec', PyCF_DEFAULT_UTF8)
         else:
             return ModuleLoader.load_module(self, name, stuff)
 

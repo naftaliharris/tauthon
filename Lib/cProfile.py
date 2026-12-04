@@ -7,6 +7,7 @@
 __all__ = ["run", "runctx", "help", "Profile"]
 
 import _lsprof
+from _ast import PyCF_DEFAULT_UTF8
 
 # ____________________________________________________________
 # Simple interface
@@ -184,7 +185,7 @@ def main():
         progname = args[0]
         sys.path.insert(0, os.path.dirname(progname))
         with open(progname, 'rb') as fp:
-            code = compile(fp.read(), progname, 'exec')
+            code = compile(fp.read(), progname, 'exec', PyCF_DEFAULT_UTF8)
         globs = {
             '__file__': progname,
             '__name__': '__main__',

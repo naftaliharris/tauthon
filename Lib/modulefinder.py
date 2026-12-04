@@ -7,6 +7,7 @@ import marshal
 import os
 import sys
 import types
+from _ast import PyCF_DEFAULT_UTF8
 import struct
 
 if hasattr(sys.__stdout__, "newlines"):
@@ -306,7 +307,7 @@ class ModuleFinder:
             self.msgout(2, "load_module ->", m)
             return m
         if type == imp.PY_SOURCE:
-            co = compile(fp.read()+'\n', pathname, 'exec')
+            co = compile(fp.read()+'\n', pathname, 'exec', PyCF_DEFAULT_UTF8)
         elif type == imp.PY_COMPILED:
             if fp.read(4) != imp.get_magic():
                 self.msgout(2, "raise ImportError: Bad magic number", pathname)

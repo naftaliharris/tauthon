@@ -14,6 +14,9 @@ extern "C" {
 #define PyCF_SOURCE_IS_UTF8  0x0100
 #define PyCF_DONT_IMPLY_DEDENT 0x0200
 #define PyCF_ONLY_AST 0x0400
+/* The source is the content of a source file: without an encoding
+   declaration it is UTF-8 (PEP 3120), as for a module that is imported. */
+#define PyCF_DEFAULT_UTF8 0x0800
 
 typedef struct {
     int cf_flags;  /* bitmask of CO_xxx flags relevant to future */

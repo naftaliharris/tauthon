@@ -1475,6 +1475,29 @@ Py_SymtableString(const char *str, const char *filename, int start)
     return st;
 }
 
+/* Return 1 if the source s is valid UTF-8, 0 if not, -1 on error. */
+static int
+source_is_utf8(const char *s)
+{
+    const unsigned char *c;
+    PyObject *u;
+
+    for (c = (const unsigned char *)s; *c; c++)
+        if (*c >= 0x80)
+            break;
+    if (*c == '\0')
+        return 1;
+    u = PyUnicode_DecodeUTF8((const char *)c, strlen((const char *)c), NULL);
+    if (u != NULL) {
+        Py_DECREF(u);
+        return 1;
+    }
+    if (!PyErr_ExceptionMatches(PyExc_UnicodeDecodeError))
+        return -1;
+    PyErr_Clear();
+    return 0;
+}
+
 /* Preferred access to parser is through AST. */
 mod_ty
 PyParser_ASTFromString(const char *s, const char *filename, int start,
@@ -1493,8 +1516,23 @@ PyParser_ASTFromString(const char *s, const char *filename, int start,
         flags = &localflags;
     }
     if (n) {
+        PyCompilerFlags astflags;
+        int utf8;
+
         flags->cf_flags |= iflags & PyCF_MASK;
-        mod = PyAST_FromNode(n, flags, filename, arena);
+        astflags = *flags;
+        if (astflags.cf_flags & PyCF_DEFAULT_UTF8) {
+            /* Source that is not UTF-8 keeps the meaning Python 2.7 gave
+               it, as a byte string compiled without the flag */
+            utf8 = source_is_utf8(s);
+            if (utf8 < 0) {
+                PyNode_Free(n);
+                return NULL;
+            }
+            if (!utf8)
+                astflags.cf_flags &= ~PyCF_DEFAULT_UTF8;
+        }
+        mod = PyAST_FromNode(n, &astflags, filename, arena);
         PyNode_Free(n);
         return mod;
     }

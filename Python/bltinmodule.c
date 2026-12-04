@@ -685,7 +685,8 @@ builtin_compile(PyObject *self, PyObject *args, PyObject *kwds)
     cf.cf_flags = supplied_flags;
 
     if (supplied_flags &
-        ~(PyCF_MASK | PyCF_MASK_OBSOLETE | PyCF_DONT_IMPLY_DEDENT | PyCF_ONLY_AST))
+        ~(PyCF_MASK | PyCF_MASK_OBSOLETE | PyCF_DONT_IMPLY_DEDENT |
+          PyCF_ONLY_AST | PyCF_DEFAULT_UTF8))
     {
         PyErr_SetString(PyExc_ValueError,
                         "compile(): unrecognised flags");

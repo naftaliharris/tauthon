@@ -58,6 +58,7 @@ import tokenize
 import inspect
 import gc
 import dis
+from _ast import PyCF_DEFAULT_UTF8
 try:
     import cPickle
     pickle = cPickle
@@ -796,7 +797,8 @@ def main(argv=None):
                   outfile=counts_file, timing=timing)
         try:
             with open(progname) as fp:
-                code = compile(fp.read(), progname, 'exec')
+                code = compile(fp.read(), progname, 'exec',
+                               PyCF_DEFAULT_UTF8)
             # try to emulate __main__ namespace as much as possible
             globs = {
                 '__file__': progname,

@@ -2,6 +2,7 @@
 
 import sys
 import types
+from _ast import PyCF_DEFAULT_UTF8
 
 from opcode import *
 from opcode import __all__ as _opcodes_all
@@ -217,7 +218,7 @@ def _test():
         f.close()
     else:
         fn = "<stdin>"
-    code = compile(source, fn, "exec")
+    code = compile(source, fn, "exec", PyCF_DEFAULT_UTF8)
     dis(code)
 
 if __name__ == "__main__":

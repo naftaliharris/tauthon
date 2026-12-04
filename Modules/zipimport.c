@@ -1140,13 +1140,17 @@ static PyObject *
 compile_source(char *pathname, PyObject *source)
 {
     PyObject *code, *fixed_source;
+    PyCompilerFlags cf;
+
+    /* like a module imported from a file: UTF-8 without a declaration */
+    cf.cf_flags = PyCF_DEFAULT_UTF8;
 
     fixed_source = normalize_line_endings(source);
     if (fixed_source == NULL)
         return NULL;
 
-    code = Py_CompileString(PyString_AsString(fixed_source), pathname,
-                            Py_file_input);
+    code = Py_CompileStringFlags(PyString_AsString(fixed_source), pathname,
+                                 Py_file_input, &cf);
     Py_DECREF(fixed_source);
     return code;
 }

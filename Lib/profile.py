@@ -28,6 +28,7 @@ import sys
 import os
 import time
 import marshal
+from _ast import PyCF_DEFAULT_UTF8
 from optparse import OptionParser
 
 __all__ = ["run", "runctx", "help", "Profile"]
@@ -594,7 +595,7 @@ def main():
         progname = args[0]
         sys.path.insert(0, os.path.dirname(progname))
         with open(progname, 'rb') as fp:
-            code = compile(fp.read(), progname, 'exec')
+            code = compile(fp.read(), progname, 'exec', PyCF_DEFAULT_UTF8)
         globs = {
             '__file__': progname,
             '__name__': '__main__',

@@ -9,6 +9,12 @@ import marshal
 import os
 import sys
 import traceback
+import _ast
+
+# Source files without an encoding declaration are UTF-8 (PEP 3120).  When
+# compileall installs a cross build, an older build interpreter may not know
+# the flag; it then compiles as before.
+_DEFAULT_UTF8 = getattr(_ast, 'PyCF_DEFAULT_UTF8', 0)
 
 MAGIC = imp.get_magic()
 
@@ -110,7 +116,8 @@ def compile(file, cfile=None, dfile=None, doraise=False):
             timestamp = long(os.stat(file).st_mtime)
         codestring = f.read()
     try:
-        codeobject = __builtin__.compile(codestring, dfile or file,'exec')
+        codeobject = __builtin__.compile(codestring, dfile or file, 'exec',
+                                         _DEFAULT_UTF8)
     except Exception,err:
         py_exc = PyCompileError(err.__class__, err, dfile or file)
         if doraise:
