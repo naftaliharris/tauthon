@@ -134,6 +134,7 @@ extern "C" {
 #define POP_JUMP_IF_TRUE 115	/* "" */
 
 #define LOAD_GLOBAL	116	/* Index in name list */
+#define UNPACK_EX	117	/* Number of items before and after *target */
 
 #define CONTINUE_LOOP	119	/* Start of loop (absolute) */
 #define SETUP_LOOP	120	/* Target address (relative) */

@@ -1,0 +1,4 @@
+Added extended iterable unpacking of :pep:`3132`, ``first, *rest = seq``,
+with the ``UNPACK_EX`` opcode and the ``ast.Starred`` node. The parser
+module and the compiler package know the new grammar; the compiler
+package rejects starred targets with a SyntaxError.

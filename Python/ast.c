@@ -412,6 +412,11 @@ set_context(struct compiling *c, expr_ty e, expr_context_ty ctx, const node *n)
         case Subscript_kind:
             e->v.Subscript.ctx = ctx;
             break;
+        case Starred_kind:
+            e->v.Starred.ctx = ctx;
+            if (!set_context(c, e->v.Starred.value, ctx, n))
+                return 0;
+            break;
         case Name_kind:
             if (ctx == Store && !forbidden_check(c, n,
                                 PyBytes_AS_STRING(e->v.Name.id)))
@@ -601,11 +606,14 @@ ast_for_comp_op(struct compiling *c, const node *n)
 static asdl_seq *
 seq_for_testlist(struct compiling *c, const node *n)
 {
-    /* testlist: test (',' test)* [','] */
+    /* testlist: test (',' test)* [',']
+       testlist_star_expr: test|star_expr (',' test|star_expr)* [',']
+    */
     asdl_seq *seq;
     expr_ty expression;
     int i;
     assert(TYPE(n) == testlist ||
+           TYPE(n) == testlist_star_expr ||
            TYPE(n) == listmaker ||
            TYPE(n) == testlist_comp ||
            TYPE(n) == testlist_safe ||
@@ -616,7 +624,8 @@ seq_for_testlist(struct compiling *c, const node *n)
         return NULL;
 
     for (i = 0; i < NCH(n); i += 2) {
-        assert(TYPE(CHILD(n, i)) == test || TYPE(CHILD(n, i)) == old_test);
+        assert(TYPE(CHILD(n, i)) == test || TYPE(CHILD(n, i)) == old_test ||
+               TYPE(CHILD(n, i)) == star_expr);
 
         expression = ast_for_expr(c, CHILD(n, i));
         if (!expression)
@@ -2162,6 +2171,20 @@ ast_for_power(struct compiling *c, const node *n)
 */
 
 static expr_ty
+ast_for_starred(struct compiling *c, const node *n)
+{
+    expr_ty tmp;
+    REQ(n, star_expr);
+
+    tmp = ast_for_expr(c, CHILD(n, 1));
+    if (!tmp)
+        return NULL;
+
+    /* The Load context is changed later. */
+    return Starred(tmp, Load, LINENO(n), n->n_col_offset, c->c_arena);
+}
+
+static expr_ty
 ast_for_expr(struct compiling *c, const node *n)
 {
     /* handle the full range of simple expressions
@@ -2278,6 +2301,9 @@ ast_for_expr(struct compiling *c, const node *n)
                                n->n_col_offset, c->c_arena);
             }
             break;
+
+        case star_expr:
+            return ast_for_starred(c, n);
 
         /* The next five cases all handle BinOps.  The main body of code
            is the same in each case, but the switch turned inside out to
@@ -2482,6 +2508,7 @@ ast_for_testlist(struct compiling *c, const node* n)
     }
     else {
         assert(TYPE(n) == testlist ||
+               TYPE(n) == testlist_star_expr ||
                TYPE(n) == testlist_safe ||
                TYPE(n) == testlist1);
     }
@@ -2510,9 +2537,9 @@ static stmt_ty
 ast_for_expr_stmt(struct compiling *c, const node *n)
 {
     REQ(n, expr_stmt);
-    /* expr_stmt: testlist (augassign (yield_expr|testlist)
-                | ('=' (yield_expr|testlist))*)
-       testlist: test (',' test)* [',']
+    /* expr_stmt: testlist_star_expr (augassign (yield_expr|testlist)
+                | ('=' (yield_expr|testlist_star_expr))*)
+       testlist_star_expr: (test|star_expr) (',' test|star_expr)* [',']
        augassign: '+=' | '-=' | '*=' | '@=' | '/=' | '%=' | '&=' | '|=' | '^='
                 | '<<=' | '>>=' | '**=' | '//='
        test: ... here starts the operator precedence dance
@@ -2593,7 +2620,7 @@ ast_for_expr_stmt(struct compiling *c, const node *n)
             asdl_seq_SET(targets, i / 2, e);
         }
         value = CHILD(n, NCH(n) - 1);
-        if (TYPE(value) == testlist)
+        if (TYPE(value) == testlist_star_expr)
             expression = ast_for_testlist(c, value);
         else
             expression = ast_for_expr(c, value);

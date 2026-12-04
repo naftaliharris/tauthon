@@ -116,7 +116,7 @@ static void *opcode_targets[256] = {
     &&TARGET_POP_JUMP_IF_FALSE,
     &&TARGET_POP_JUMP_IF_TRUE,
     &&TARGET_LOAD_GLOBAL,
-    &&_unknown_opcode,
+    &&TARGET_UNPACK_EX,
     &&_unknown_opcode,
     &&TARGET_CONTINUE_LOOP,
     &&TARGET_SETUP_LOOP,

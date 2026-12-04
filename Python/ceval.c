@@ -649,7 +649,7 @@ enum why_code {
 };
 
 static enum why_code do_raise(PyObject *, PyObject *, PyObject *);
-static int unpack_iterable(PyObject *, int, PyObject **);
+static int unpack_iterable(PyObject *, int, int, PyObject **);
 
 /* Records whether tracing is on for any thread.  Counts the number of
    threads for which tstate->c_tracefunc is non-NULL, so if the value
@@ -2447,7 +2447,7 @@ PyEval_EvalFrameEx(PyFrameObject *f, int throwflag)
                     Py_INCREF(w);
                     PUSH(w);
                 }
-            } else if (unpack_iterable(v, oparg,
+            } else if (unpack_iterable(v, oparg, -1,
                                        stack_pointer + oparg)) {
                 STACK_GROW(oparg);
             } else {
@@ -2458,6 +2458,21 @@ PyEval_EvalFrameEx(PyFrameObject *f, int throwflag)
             break;
         }
 
+        TARGET(UNPACK_EX)
+        {
+            int totalargs = 1 + (oparg & 0xFF) + (oparg >> 8);
+            v = POP();
+
+            if (unpack_iterable(v, oparg & 0xFF, oparg >> 8,
+                                stack_pointer + totalargs)) {
+                STACK_GROW(totalargs);
+            } else {
+                /* unpack_iterable() raised an exception */
+                why = WHY_EXCEPTION;
+            }
+            Py_DECREF(v);
+            break;
+        }
 
         TARGET(STORE_ATTR)
         {
@@ -4300,11 +4315,13 @@ do_raise(PyObject *type, PyObject *value, PyObject *tb)
    sp).  Return 1 for success, 0 if error. */
 
 static int
-unpack_iterable(PyObject *v, int argcnt, PyObject **sp)
+unpack_iterable(PyObject *v, int argcnt, int argcntafter, PyObject **sp)
 {
-    int i = 0;
+    int i = 0, j = 0;
+    Py_ssize_t ll = 0;
     PyObject *it;  /* iter(v) */
     PyObject *w;
+    PyObject *l = NULL; /* variable list */
 
     assert(v != NULL);
 
@@ -4326,17 +4343,42 @@ unpack_iterable(PyObject *v, int argcnt, PyObject **sp)
         *--sp = w;
     }
 
-    /* We better have exhausted the iterator now. */
-    w = PyIter_Next(it);
-    if (w == NULL) {
-        if (PyErr_Occurred())
-            goto Error;
-        Py_DECREF(it);
-        return 1;
+    if (argcntafter == -1) {
+        /* We better have exhausted the iterator now. */
+        w = PyIter_Next(it);
+        if (w == NULL) {
+            if (PyErr_Occurred())
+                goto Error;
+            Py_DECREF(it);
+            return 1;
+        }
+        Py_DECREF(w);
+        PyErr_SetString(PyExc_ValueError, "too many values to unpack");
+        goto Error;
     }
-    Py_DECREF(w);
-    PyErr_SetString(PyExc_ValueError, "too many values to unpack");
-    /* fall through */
+
+    l = PySequence_List(it);
+    if (l == NULL)
+        goto Error;
+    *--sp = l;
+    i++;
+
+    ll = PyList_GET_SIZE(l);
+    if (ll < argcntafter) {
+        PyErr_Format(PyExc_ValueError, "need more than %zd values to unpack",
+                     argcnt + ll);
+        goto Error;
+    }
+
+    /* Pop the "after-variable" args off the list. */
+    for (j = argcntafter; j > 0; j--, i++) {
+        *--sp = PyList_GET_ITEM(l, ll - j);
+    }
+    /* Resize the list. */
+    Py_SIZE(l) = ll - argcntafter;
+    Py_DECREF(it);
+    return 1;
+
 Error:
     for (; i > 0; i--, sp++)
         Py_DECREF(*sp);

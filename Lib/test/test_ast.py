@@ -123,6 +123,9 @@ exec_tests = [
     "with a as b: pass",
     # With of several items, one With per item as in Python 2.7
     "with a as b, c as (d, e): pass",
+    # Starred
+    "a, *b, (c, *d) = e",
+    "for [*a, b] in c: pass",
 ]
 
 # These are compiled through "single"
@@ -685,6 +688,8 @@ exec_results = [
 ('Module', [('AsyncFunctionDef', (1, 6), 'f', ('arguments', [], None, None, [], [], [], [], None, None), [('AsyncWith', (2, 7), [('withitem', ('Name', (2, 12), 'a', ('Load',)), ('Name', (2, 17), 'b', ('Store',)))], [('Expr', (2, 20), ('Num', (2, 20), 1))])], [], None)]),
 ('Module', [('With', (1, 5), ('Name', (1, 5), 'a', ('Load',)), ('Name', (1, 10), 'b', ('Store',)), [('Pass', (1, 13))])]),
 ('Module', [('With', (1, 5), ('Name', (1, 5), 'a', ('Load',)), ('Name', (1, 10), 'b', ('Store',)), [('With', (1, 13), ('Name', (1, 13), 'c', ('Load',)), ('Tuple', (1, 19), [('Name', (1, 19), 'd', ('Store',)), ('Name', (1, 22), 'e', ('Store',))], ('Store',)), [('Pass', (1, 26))])])]),
+('Module', [('Assign', (1, 0), [('Tuple', (1, 0), [('Name', (1, 0), 'a', ('Store',)), ('Starred', (1, 3), ('Name', (1, 4), 'b', ('Store',)), ('Store',)), ('Tuple', (1, 8), [('Name', (1, 8), 'c', ('Store',)), ('Starred', (1, 11), ('Name', (1, 12), 'd', ('Store',)), ('Store',))], ('Store',))], ('Store',))], ('Name', (1, 17), 'e', ('Load',)))]),
+('Module', [('For', (1, 0), ('List', (1, 4), [('Starred', (1, 5), ('Name', (1, 6), 'a', ('Store',)), ('Store',)), ('Name', (1, 9), 'b', ('Store',))], ('Store',)), ('Name', (1, 15), 'c', ('Load',)), [('Pass', (1, 18))], [])]),
 ]
 single_results = [
 ('Interactive', [('Expr', (1, 0), ('BinOp', (1, 0), ('Num', (1, 0), 1), ('Add',), ('Num', (1, 2), 2)))]),
