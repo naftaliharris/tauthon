@@ -2735,19 +2735,17 @@ posix_listdir(PyObject *self, PyObject *args)
 static PyObject *
 posix__getfullpathname(PyObject *self, PyObject *args)
 {
-    /* assume encoded strings won't more than double no of chars */
-    char inbuf[MAX_PATH*2];
-    char *inbufp = inbuf;
-    Py_ssize_t insize = sizeof(inbuf);
-    char outbuf[MAX_PATH*2];
+    char *inbufp = NULL;
+    Py_ssize_t insize;
+    char outbuf[MAX_PATH*2], *outbufp = outbuf;
     char *temp;
+    DWORD result;
+    PyObject *v;
 
     Py_UNICODE *wpath;
     if (PyArg_ParseTuple(args, "u|:_getfullpathname", &wpath)) {
         Py_UNICODE woutbuf[MAX_PATH*2], *woutbufp = woutbuf;
         Py_UNICODE *wtemp;
-        DWORD result;
-        PyObject *v;
         result = GetFullPathNameW(wpath,
                                   sizeof(woutbuf)/sizeof(woutbuf[0]),
                                   woutbuf, &wtemp);
@@ -2769,18 +2767,33 @@ posix__getfullpathname(PyObject *self, PyObject *args)
        are also valid. */
     PyErr_Clear();
 
+    /* Let the parser allocate the encoded path, so that paths of any
+       length reach GetFullPathName() and fail with WindowsError there */
     if (!PyArg_ParseTuple (args, "et#:_getfullpathname",
                            Py_FileSystemDefaultEncoding, &inbufp,
                            &insize))
         return NULL;
-    if (!GetFullPathName(inbuf, sizeof(outbuf)/sizeof(outbuf[0]),
-                         outbuf, &temp))
-        return win32_error("GetFullPathName", inbuf);
-    if (PyUnicode_Check(PyTuple_GetItem(args, 0))) {
-        return PyUnicode_Decode(outbuf, strlen(outbuf),
-                                Py_FileSystemDefaultEncoding, NULL);
+    result = GetFullPathName(inbufp, sizeof(outbuf)/sizeof(outbuf[0]),
+                             outbuf, &temp);
+    if (result > sizeof(outbuf)/sizeof(outbuf[0])) {
+        outbufp = PyMem_Malloc(result);
+        if (!outbufp) {
+            PyMem_Free(inbufp);
+            return PyErr_NoMemory();
+        }
+        result = GetFullPathName(inbufp, result, outbufp, &temp);
     }
-    return PyString_FromString(outbuf);
+    if (!result)
+        v = win32_error("GetFullPathName", inbufp);
+    else if (PyUnicode_Check(PyTuple_GetItem(args, 0)))
+        v = PyUnicode_Decode(outbufp, strlen(outbufp),
+                             Py_FileSystemDefaultEncoding, NULL);
+    else
+        v = PyString_FromString(outbufp);
+    if (outbufp != outbuf)
+        PyMem_Free(outbufp);
+    PyMem_Free(inbufp);
+    return v;
 } /* end of posix__getfullpathname */
 #endif /* MS_WINDOWS */
 

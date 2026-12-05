@@ -7,7 +7,7 @@ import os
 import stat
 
 __all__ = ['commonprefix', 'exists', 'getatime', 'getctime', 'getmtime',
-           'getsize', 'isdir', 'isfile']
+           'getsize', 'isdir', 'isfile', 'ALLOW_MISSING']
 
 
 try:
@@ -111,3 +111,12 @@ def _splitext(p, sep, altsep, extsep):
             filenameIndex += 1
 
     return p, ''
+
+# A singleton with a true boolean value.
+@object.__new__
+class ALLOW_MISSING(object):
+    """Special value for use in realpath()."""
+    def __repr__(self):
+        return 'os.path.ALLOW_MISSING'
+    def __reduce__(self):
+        return self.__class__.__name__

@@ -1,0 +1,3 @@
+:func:`os.path.abspath` no longer raises :exc:`TypeError` for :class:`str`
+paths longer than 519 bytes; ``nt._getfullpathname()`` allocates its buffers
+for such paths, as it already did for :class:`unicode` paths.

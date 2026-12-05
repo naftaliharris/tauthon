@@ -1,0 +1,2 @@
+Added :func:`os.path.commonpath`, as in Python 3.5. Implemented in posixpath
+and ntpath. Based on patch by Rafik Draoui.
