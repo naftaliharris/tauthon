@@ -25,6 +25,7 @@ extern void initsignal(void);
 extern void init_sha(void);
 extern void init_sha256(void);
 extern void init_sha512(void);
+extern void init_sha3(void);
 extern void initstrop(void);
 extern void inittime(void);
 extern void initthread(void);
@@ -100,6 +101,7 @@ struct _inittab _PyImport_Inittab[] = {
     {"_sha", init_sha},
     {"_sha256", init_sha256},
     {"_sha512", init_sha512},
+    {"_sha3", init_sha3},
     {"strop", initstrop},
     {"time", inittime},
 #ifdef WITH_THREAD

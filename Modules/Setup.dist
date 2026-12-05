@@ -261,6 +261,9 @@ GLHACK=-Dclear=__GLclear
 #_sha256 sha256module.c
 #_sha512 sha512module.c
 
+# The _sha3 module implements SHA-3 (Keccak) and SHAKE.
+#_sha3 _sha3/sha3module.c
+
 
 # SGI IRIX specific modules -- off by default.
 

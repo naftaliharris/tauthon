@@ -12,6 +12,7 @@
 .. index::
    single: message digest, MD5
    single: secure hash algorithm, SHA1, SHA224, SHA256, SHA384, SHA512
+   single: secure hash algorithm, SHA3, Keccak, SHAKE
 
 **Source code:** :source:`Lib/hashlib.py`
 
@@ -19,7 +20,8 @@
 
 This module implements a common interface to many different secure hash and
 message digest algorithms.  Included are the FIPS secure hash algorithms SHA1,
-SHA224, SHA256, SHA384, and SHA512 (defined in FIPS 180-2) as well as RSA's MD5
+SHA224, SHA256, SHA384, and SHA512 (defined in FIPS 180-2), the SHA-3 hashes
+and SHAKE extendable-output functions (defined in FIPS 202) as well as RSA's MD5
 algorithm (defined in Internet :rfc:`1321`). The terms secure hash and message
 digest are interchangeable.  Older algorithms were called message digests.  The
 modern term is secure hash.
@@ -44,9 +46,15 @@ using the :meth:`update` method.  At any point you can ask it for the
 .. index:: single: OpenSSL; (use in module hashlib)
 
 Constructors for hash algorithms that are always present in this module are
-:func:`md5`, :func:`sha1`, :func:`sha224`, :func:`sha256`, :func:`sha384`, and
-:func:`sha512`.  Additional algorithms may also be available depending upon the
-OpenSSL library that Python uses on your platform.
+:func:`md5`, :func:`sha1`, :func:`sha224`, :func:`sha256`, :func:`sha384`,
+:func:`sha512`, :func:`sha3_224`, :func:`sha3_256`, :func:`sha3_384`,
+:func:`sha3_512`, :func:`shake_128`, and :func:`shake_256`.  Additional
+algorithms may also be available depending upon the OpenSSL library that Python
+uses on your platform.
+
+.. versionadded:: 2.8
+   SHA3 (Keccak) and SHAKE constructors :func:`sha3_224`, :func:`sha3_256`,
+   :func:`sha3_384`, :func:`sha3_512`, :func:`shake_128`, :func:`shake_256`.
 
 For example, to obtain the digest of the string ``'Nobody inspects the spammish
 repetition'``:
@@ -151,6 +159,28 @@ A hash object has the following methods:
 
    Return a copy ("clone") of the hash object.  This can be used to efficiently
    compute the digests of strings that share a common initial substring.
+
+
+SHAKE variable length digests
+-----------------------------
+
+The :func:`shake_128` and :func:`shake_256` algorithms provide variable
+length digests with length_in_bits//2 up to 128 or 256 bits of security.
+As such, their digest methods require a length. Maximum length is not limited
+by the SHAKE algorithm.
+
+.. method:: shake.digest(length)
+
+   Return the digest of the strings passed to the :meth:`update` method so far.
+   This is a string of *length* bytes which may contain non-ASCII characters,
+   including null bytes.
+
+
+.. method:: shake.hexdigest(length)
+
+   Like :meth:`digest` except the digest is returned as a string of double
+   length, containing only hexadecimal digits.  This may be used to exchange
+   the value safely in email or other non-binary environments.
 
 
 Key derivation

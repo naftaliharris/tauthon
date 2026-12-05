@@ -527,6 +527,9 @@
     <ClCompile Include="..\Modules\sha512module.c">
       <Filter>Modules</Filter>
     </ClCompile>
+    <ClCompile Include="..\Modules\_sha3\sha3module.c">
+      <Filter>Modules</Filter>
+    </ClCompile>
     <ClCompile Include="..\Modules\shamodule.c">
       <Filter>Modules</Filter>
     </ClCompile>
