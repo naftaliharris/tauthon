@@ -1308,6 +1308,10 @@ class Transformer:
         #                   (test (comp_for | (',' test)* [','])) )
         assert nodelist[0] == symbol.dictorsetmaker
         nodelist = nodelist[1:]
+        if any(node[0] == token.DOUBLESTAR for node in nodelist):
+            # PEP 448
+            raise SyntaxError, ("additional unpacking generalizations "
+                                "are not supported by the compiler package")
         if len(nodelist) == 1 or nodelist[1][0] == token.COMMA:
             # set literal
             items = []
@@ -1359,17 +1363,21 @@ class Transformer:
         while i < len_nodelist:
             node = nodelist[i]
 
-            if node[0]==token.STAR:
-                if star_node is not None:
-                    raise SyntaxError, 'already have the varargs indentifier'
-                star_node = self.com_node(nodelist[i+1])
-                i = i + 3
+            # argument: ( test [comp_for] | test '=' test |
+            #             '**' test | '*' test )
+            if dstar_node is not None or \
+               (node[1][0] == token.STAR and star_node is not None):
+                # PEP 448
+                raise SyntaxError, ("additional unpacking generalizations "
+                                    "are not supported by the compiler "
+                                    "package")
+            if node[1][0]==token.STAR:
+                star_node = self.com_node(node[2])
+                i = i + 2
                 continue
-            elif node[0]==token.DOUBLESTAR:
-                if dstar_node is not None:
-                    raise SyntaxError, 'already have the kwargs indentifier'
-                dstar_node = self.com_node(nodelist[i+1])
-                i = i + 3
+            elif node[1][0]==token.DOUBLESTAR:
+                dstar_node = self.com_node(node[2])
+                i = i + 2
                 continue
 
             # positional or named parameters
@@ -1395,7 +1403,10 @@ class Transformer:
             if kw:
                 raise SyntaxError, "non-keyword arg after keyword arg"
             if star_node:
-                raise SyntaxError, "only named arguments may follow *expression"
+                # PEP 448
+                raise SyntaxError, ("additional unpacking generalizations "
+                                    "are not supported by the compiler "
+                                    "package")
             return 0, self.com_node(nodelist[1])
         result = self.com_node(nodelist[3])
         n = nodelist[1]

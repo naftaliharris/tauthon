@@ -1,0 +1,4 @@
+Implement PEP 448 -- additional unpacking generalizations: any number of
+``*`` and ``**`` in function calls, and ``*`` and ``**`` in list, tuple, set
+and dictionary displays. Calls that Python 2.7 can write keep their AST and
+bytecode.

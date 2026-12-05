@@ -686,6 +686,81 @@ PyEval_EvalFrame(PyFrameObject *f) {
     return PyEval_EvalFrameEx(f, 0);
 }
 
+/* For BUILD_MAP_UNPACK_WITH_CALL (PEP 448): check that the mapping arg has
+   no key of sum, the keyword arguments so far.  func is the function
+   called, or NULL if it is unknown.  Return -1 with an exception set if
+   the key repeats or arg is not a mapping, else 0. */
+static int
+check_keyword_unpacking(PyObject *sum, PyObject *arg, PyObject *func)
+{
+    PyObject *keys, *it, *key;
+    int found = 0;
+
+    keys = PyMapping_Keys(arg);
+    if (keys == NULL) {
+        if (PyErr_ExceptionMatches(PyExc_AttributeError)) {
+            if (func != NULL)
+                PyErr_Format(PyExc_TypeError,
+                             "%.200s%.200s argument after ** "
+                             "must be a mapping, not %.200s",
+                             PyEval_GetFuncName(func),
+                             PyEval_GetFuncDesc(func),
+                             arg->ob_type->tp_name);
+            else
+                PyErr_Format(PyExc_TypeError,
+                             "argument after ** "
+                             "must be a mapping, not %.200s",
+                             arg->ob_type->tp_name);
+        }
+        return -1;
+    }
+    it = PyObject_GetIter(keys);
+    Py_DECREF(keys);
+    if (it == NULL)
+        return -1;
+    while ((key = PyIter_Next(it)) != NULL) {
+        found = PyDict_Contains(sum, key);
+        if (found != 0)
+            break;
+        Py_DECREF(key);
+    }
+    Py_DECREF(it);
+    if (key == NULL)
+        return PyErr_Occurred() ? -1 : 0;
+    if (found > 0) {
+        if (!PyString_Check(key) && !PyUnicode_Check(key)) {
+            if (func != NULL)
+                PyErr_Format(PyExc_TypeError,
+                             "%.200s%.200s keywords must be strings",
+                             PyEval_GetFuncName(func),
+                             PyEval_GetFuncDesc(func));
+            else
+                PyErr_SetString(PyExc_TypeError,
+                                "keywords must be strings");
+        }
+        else {
+            PyObject *name = PyObject_Str(key);
+            if (name != NULL) {
+                if (func != NULL)
+                    PyErr_Format(PyExc_TypeError,
+                                 "%.200s%.200s got multiple values "
+                                 "for keyword argument '%.400s'",
+                                 PyEval_GetFuncName(func),
+                                 PyEval_GetFuncDesc(func),
+                                 PyString_AS_STRING(name));
+                else
+                    PyErr_Format(PyExc_TypeError,
+                                 "function got multiple values "
+                                 "for keyword argument '%.400s'",
+                                 PyString_AS_STRING(name));
+                Py_DECREF(name);
+            }
+        }
+    }
+    Py_DECREF(key);
+    return -1;
+}
+
 PyObject *
 PyEval_EvalFrameEx(PyFrameObject *f, int throwflag)
 {
@@ -2731,6 +2806,132 @@ PyEval_EvalFrameEx(PyFrameObject *f, int throwflag)
                 DISPATCH();
             }
             break;
+        }
+
+        TARGET_WITH_IMPL(BUILD_TUPLE_UNPACK, _build_list_unpack)
+        TARGET(BUILD_LIST_UNPACK)
+        _build_list_unpack:
+        {
+            /* PEP 448: join oparg iterables into a list or a tuple */
+            int convert_to_tuple = opcode == BUILD_TUPLE_UNPACK;
+            int i;
+            PyObject *sum = PyList_New(0);
+            if (sum == NULL) {
+                why = WHY_EXCEPTION;
+                break;
+            }
+
+            for (i = oparg; i > 0; i--) {
+                PyObject *none_val;
+
+                none_val = _PyList_Extend((PyListObject *)sum, PEEK(i));
+                if (none_val == NULL) {
+                    Py_CLEAR(sum);
+                    break;
+                }
+                Py_DECREF(none_val);
+            }
+            if (sum == NULL) {
+                why = WHY_EXCEPTION;
+                break;
+            }
+
+            if (convert_to_tuple) {
+                x = PyList_AsTuple(sum);
+                Py_DECREF(sum);
+                if (x == NULL) {
+                    why = WHY_EXCEPTION;
+                    break;
+                }
+            }
+            else {
+                x = sum;
+            }
+
+            while (oparg--) {
+                w = POP();
+                Py_DECREF(w);
+            }
+            PUSH(x);
+            DISPATCH();
+        }
+
+        TARGET(BUILD_SET_UNPACK)
+        {
+            /* PEP 448: join oparg iterables into a set */
+            int i;
+            x = PySet_New(NULL);
+            if (x == NULL) {
+                why = WHY_EXCEPTION;
+                break;
+            }
+
+            for (i = oparg; i > 0; i--) {
+                if (_PySet_Update(x, PEEK(i)) < 0) {
+                    Py_CLEAR(x);
+                    break;
+                }
+            }
+            if (x == NULL) {
+                why = WHY_EXCEPTION;
+                break;
+            }
+
+            while (oparg--) {
+                w = POP();
+                Py_DECREF(w);
+            }
+            PUSH(x);
+            DISPATCH();
+        }
+
+        TARGET_WITH_IMPL(BUILD_MAP_UNPACK_WITH_CALL, _build_map_unpack)
+        TARGET(BUILD_MAP_UNPACK)
+        _build_map_unpack:
+        {
+            /* PEP 448: join mappings into a new dict; for a call, the
+               keys must not repeat, and the high byte of oparg is 1 when
+               the function is right below the mappings */
+            int with_call = opcode == BUILD_MAP_UNPACK_WITH_CALL;
+            int num_maps = with_call ? (oparg & 0xff) : oparg;
+            int function_location = with_call ? ((oparg >> 8) & 0xff) : 0;
+            int i;
+            PyObject *func = function_location == 1 ?
+                PEEK(function_location + num_maps) : NULL;
+            PyObject *sum = PyDict_New();
+            if (sum == NULL) {
+                why = WHY_EXCEPTION;
+                break;
+            }
+
+            for (i = num_maps; i > 0 && sum != NULL; i--) {
+                PyObject *arg = PEEK(i);
+                if (with_call && check_keyword_unpacking(sum, arg, func) < 0) {
+                    Py_CLEAR(sum);
+                    break;
+                }
+
+                if (PyDict_Update(sum, arg) < 0) {
+                    if (PyErr_ExceptionMatches(PyExc_AttributeError)) {
+                        PyErr_Format(PyExc_TypeError,
+                                "'%.200s' object is not a mapping",
+                                arg->ob_type->tp_name);
+                    }
+                    Py_CLEAR(sum);
+                    break;
+                }
+            }
+            if (sum == NULL) {
+                why = WHY_EXCEPTION;
+                break;
+            }
+
+            while (num_maps--) {
+                w = POP();
+                Py_DECREF(w);
+            }
+            PUSH(sum);
+            DISPATCH();
         }
 
         TARGET(BUILD_MAP)
