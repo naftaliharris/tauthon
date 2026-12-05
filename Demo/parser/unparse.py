@@ -353,6 +353,48 @@ class Unparser:
         else:
             assert False, "shouldn't get here"
 
+    # f-strings (PEP 498)
+    def _JoinedStr(self, t):
+        pieces = []
+        self._fstring_JoinedStr(t, pieces.append)
+        self._write_fstring(pieces)
+
+    def _FormattedValue(self, t):
+        pieces = []
+        self._fstring_FormattedValue(t, pieces.append)
+        self._write_fstring(pieces)
+
+    def _write_fstring(self, pieces):
+        # ''.join() makes the text unicode if a part is
+        self.write("f" + repr("".join(pieces)).lstrip("u"))
+
+    def _fstring_JoinedStr(self, t, write):
+        for value in t.values:
+            meth = getattr(self, "_fstring_" + type(value).__name__)
+            meth(value, write)
+
+    def _fstring_Str(self, t, write):
+        value = t.s.replace("{", "{{").replace("}", "}}")
+        write(value)
+
+    def _fstring_FormattedValue(self, t, write):
+        write("{")
+        expr = cStringIO.StringIO()
+        Unparser(t.value, expr)
+        expr = expr.getvalue().rstrip("\n")
+        if expr.startswith("{"):
+            write(" ")  # Separate pair of opening brackets as "{ {"
+        write(expr)
+        if t.conversion is not None and t.conversion != -1:
+            conversion = chr(t.conversion)
+            assert conversion in "sra"
+            write("!" + conversion)
+        if t.format_spec:
+            write(":")
+            meth = getattr(self, "_fstring_" + type(t.format_spec).__name__)
+            meth(t.format_spec, write)
+        write("}")
+
     def _Name(self, t):
         self.write(t.id)
 

@@ -29,6 +29,9 @@ typedef struct {
 
 #define PyPARSE_PRINT_IS_FUNCTION       0x0004
 #define PyPARSE_UNICODE_LITERALS        0x0008
+/* Tokenize as inside an 'async def', where 'async' and 'await' are
+   keywords; used for f-string expressions. */
+#define PyPARSE_ASYNC_DEF               0x0100
 
 
 

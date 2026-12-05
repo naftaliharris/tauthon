@@ -280,6 +280,16 @@ static PyTypeObject *Str_type;
 static char *Str_fields[]={
         "s",
 };
+static PyTypeObject *FormattedValue_type;
+static char *FormattedValue_fields[]={
+        "value",
+        "conversion",
+        "format_spec",
+};
+static PyTypeObject *JoinedStr_type;
+static char *JoinedStr_fields[]={
+        "values",
+};
 static PyTypeObject *Attribute_type;
 static char *Attribute_fields[]={
         "value",
@@ -845,6 +855,11 @@ static int init_types(void)
         if (!Num_type) return 0;
         Str_type = make_type("Str", expr_type, Str_fields, 1);
         if (!Str_type) return 0;
+        FormattedValue_type = make_type("FormattedValue", expr_type,
+                                        FormattedValue_fields, 3);
+        if (!FormattedValue_type) return 0;
+        JoinedStr_type = make_type("JoinedStr", expr_type, JoinedStr_fields, 1);
+        if (!JoinedStr_type) return 0;
         Attribute_type = make_type("Attribute", expr_type, Attribute_fields, 3);
         if (!Attribute_type) return 0;
         Subscript_type = make_type("Subscript", expr_type, Subscript_fields, 3);
@@ -2068,6 +2083,42 @@ Str(string s, int lineno, int col_offset, PyArena *arena)
 }
 
 expr_ty
+FormattedValue(expr_ty value, int conversion, expr_ty format_spec, int lineno,
+               int col_offset, PyArena *arena)
+{
+        expr_ty p;
+        if (!value) {
+                PyErr_SetString(PyExc_ValueError,
+                                "field value is required for FormattedValue");
+                return NULL;
+        }
+        p = (expr_ty)PyArena_Malloc(arena, sizeof(*p));
+        if (!p)
+                return NULL;
+        p->kind = FormattedValue_kind;
+        p->v.FormattedValue.value = value;
+        p->v.FormattedValue.conversion = conversion;
+        p->v.FormattedValue.format_spec = format_spec;
+        p->lineno = lineno;
+        p->col_offset = col_offset;
+        return p;
+}
+
+expr_ty
+JoinedStr(asdl_seq * values, int lineno, int col_offset, PyArena *arena)
+{
+        expr_ty p;
+        p = (expr_ty)PyArena_Malloc(arena, sizeof(*p));
+        if (!p)
+                return NULL;
+        p->kind = JoinedStr_kind;
+        p->v.JoinedStr.values = values;
+        p->lineno = lineno;
+        p->col_offset = col_offset;
+        return p;
+}
+
+expr_ty
 Attribute(expr_ty value, identifier attr, expr_context_ty ctx, int lineno, int
           col_offset, PyArena *arena)
 {
@@ -3234,6 +3285,34 @@ ast2obj_expr(void* _o)
                 value = ast2obj_string(o->v.Str.s);
                 if (!value) goto failed;
                 if (PyObject_SetAttrString(result, "s", value) == -1)
+                        goto failed;
+                Py_DECREF(value);
+                break;
+        case FormattedValue_kind:
+                result = PyType_GenericNew(FormattedValue_type, NULL, NULL);
+                if (!result) goto failed;
+                value = ast2obj_expr(o->v.FormattedValue.value);
+                if (!value) goto failed;
+                if (PyObject_SetAttrString(result, "value", value) == -1)
+                        goto failed;
+                Py_DECREF(value);
+                value = ast2obj_int(o->v.FormattedValue.conversion);
+                if (!value) goto failed;
+                if (PyObject_SetAttrString(result, "conversion", value) == -1)
+                        goto failed;
+                Py_DECREF(value);
+                value = ast2obj_expr(o->v.FormattedValue.format_spec);
+                if (!value) goto failed;
+                if (PyObject_SetAttrString(result, "format_spec", value) == -1)
+                        goto failed;
+                Py_DECREF(value);
+                break;
+        case JoinedStr_kind:
+                result = PyType_GenericNew(JoinedStr_type, NULL, NULL);
+                if (!result) goto failed;
+                value = ast2obj_list(o->v.JoinedStr.values, ast2obj_expr);
+                if (!value) goto failed;
+                if (PyObject_SetAttrString(result, "values", value) == -1)
                         goto failed;
                 Py_DECREF(value);
                 break;
@@ -6616,6 +6695,94 @@ obj2ast_expr(PyObject* obj, expr_ty* out, PyArena* arena)
                 if (*out == NULL) goto failed;
                 return 0;
         }
+        isinstance = PyObject_IsInstance(obj, (PyObject*)FormattedValue_type);
+        if (isinstance == -1) {
+                return 1;
+        }
+        if (isinstance) {
+                expr_ty value;
+                int conversion;
+                expr_ty format_spec;
+
+                if (PyObject_HasAttrString(obj, "value")) {
+                        int res;
+                        tmp = PyObject_GetAttrString(obj, "value");
+                        if (tmp == NULL) goto failed;
+                        res = obj2ast_expr(tmp, &value, arena);
+                        if (res != 0) goto failed;
+                        Py_XDECREF(tmp);
+                        tmp = NULL;
+                } else {
+                        PyErr_SetString(PyExc_TypeError, "required field \"value\" missing from FormattedValue");
+                        return 1;
+                }
+                if (PyObject_HasAttrString(obj, "conversion")) {
+                        int res;
+                        tmp = PyObject_GetAttrString(obj, "conversion");
+                        if (tmp == NULL) goto failed;
+                        res = obj2ast_int(tmp, &conversion, arena);
+                        if (res != 0) goto failed;
+                        Py_XDECREF(tmp);
+                        tmp = NULL;
+                } else {
+                        conversion = 0;
+                }
+                if (PyObject_HasAttrString(obj, "format_spec")) {
+                        int res;
+                        tmp = PyObject_GetAttrString(obj, "format_spec");
+                        if (tmp == NULL) goto failed;
+                        res = obj2ast_expr(tmp, &format_spec, arena);
+                        if (res != 0) goto failed;
+                        Py_XDECREF(tmp);
+                        tmp = NULL;
+                } else {
+                        format_spec = NULL;
+                }
+                *out = FormattedValue(value, conversion, format_spec, lineno,
+                                      col_offset, arena);
+                if (*out == NULL) goto failed;
+                return 0;
+        }
+        isinstance = PyObject_IsInstance(obj, (PyObject*)JoinedStr_type);
+        if (isinstance == -1) {
+                return 1;
+        }
+        if (isinstance) {
+                asdl_seq* values;
+
+                if (PyObject_HasAttrString(obj, "values")) {
+                        int res;
+                        Py_ssize_t len;
+                        Py_ssize_t i;
+                        tmp = PyObject_GetAttrString(obj, "values");
+                        if (tmp == NULL) goto failed;
+                        if (!PyList_Check(tmp)) {
+                                PyErr_Format(PyExc_TypeError, "JoinedStr field \"values\" must be a list, not a %.200s", tmp->ob_type->tp_name);
+                                goto failed;
+                        }
+                        len = PyList_GET_SIZE(tmp);
+                        values = asdl_seq_new(len, arena);
+                        if (values == NULL) goto failed;
+                        for (i = 0; i < len; i++) {
+                                expr_ty val;
+                                res = obj2ast_expr(PyList_GET_ITEM(tmp, i), &val, arena);
+                                if (res != 0) goto failed;
+                                if (len != PyList_GET_SIZE(tmp)) {
+                                        PyErr_SetString(PyExc_RuntimeError, "JoinedStr field \"values\" changed size during iteration");
+                                        goto failed;
+                                }
+                                asdl_seq_SET(values, i, val);
+                        }
+                        Py_XDECREF(tmp);
+                        tmp = NULL;
+                } else {
+                        PyErr_SetString(PyExc_TypeError, "required field \"values\" missing from JoinedStr");
+                        return 1;
+                }
+                *out = JoinedStr(values, lineno, col_offset, arena);
+                if (*out == NULL) goto failed;
+                return 0;
+        }
         isinstance = PyObject_IsInstance(obj, (PyObject*)Attribute_type);
         if (isinstance == -1) {
                 return 1;
@@ -8028,6 +8195,10 @@ init_ast(void)
         if (PyDict_SetItemString(d, "Repr", (PyObject*)Repr_type) < 0) return;
         if (PyDict_SetItemString(d, "Num", (PyObject*)Num_type) < 0) return;
         if (PyDict_SetItemString(d, "Str", (PyObject*)Str_type) < 0) return;
+        if (PyDict_SetItemString(d, "FormattedValue",
+            (PyObject*)FormattedValue_type) < 0) return;
+        if (PyDict_SetItemString(d, "JoinedStr", (PyObject*)JoinedStr_type) <
+            0) return;
         if (PyDict_SetItemString(d, "Attribute", (PyObject*)Attribute_type) <
             0) return;
         if (PyDict_SetItemString(d, "Subscript", (PyObject*)Subscript_type) <
