@@ -492,6 +492,19 @@ class CoroutineTest(unittest.TestCase):
             self.assertEqual(str(w[0].message),
                              "coroutine 'foo' was never awaited")
 
+    def test_func_9_no_leak(self):
+        # The warning used to leak a reference to None each time.
+        async def foo(): pass
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            foo()
+            before = sys.getrefcount(None)
+            for i in range(100):
+                foo()
+            after = sys.getrefcount(None)
+        self.assertLess(after - before, 50)
+
     def test_func_10(self):
         N = 0
 

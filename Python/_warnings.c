@@ -731,6 +731,9 @@ PyErr_WarnFormat(PyObject *category, Py_ssize_t stack_level,
         if (res == NULL) {
             ret = -1;
         }
+        else {
+            Py_DECREF(res);
+        }
         Py_DECREF(message);
     } else {
         ret = -1;

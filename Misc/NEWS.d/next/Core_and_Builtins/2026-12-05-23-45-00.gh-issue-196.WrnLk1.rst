@@ -1,0 +1,2 @@
+Fix a reference leak in ``PyErr_WarnFormat()``, which leaked a reference
+to ``None`` with each warning, such as "coroutine ... was never awaited".
