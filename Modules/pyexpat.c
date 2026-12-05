@@ -8,6 +8,16 @@
 
 #define XML_COMBINED_VERSION (10000*XML_MAJOR_VERSION+100*XML_MINOR_VERSION+XML_MICRO_VERSION)
 
+#if XML_COMBINED_VERSION >= 20900
+#  define EXPAT_GetCurrentLineNumber XML_GetCurrentLineNumber64
+#  define EXPAT_GetCurrentColumnNumber XML_GetCurrentColumnNumber64
+#  define EXPAT_GetCurrentByteIndex XML_GetCurrentByteIndex64
+#else
+#  define EXPAT_GetCurrentLineNumber XML_GetCurrentLineNumber
+#  define EXPAT_GetCurrentColumnNumber XML_GetCurrentColumnNumber
+#  define EXPAT_GetCurrentByteIndex XML_GetCurrentByteIndex
+#endif
+
 #ifndef PyDoc_STRVAR
 
 /*
@@ -123,8 +133,8 @@ set_error(xmlparseobject *self, enum XML_Error code)
     PyObject *err;
     char buffer[256];
     XML_Parser parser = self->itself;
-    int lineno = XML_GetErrorLineNumber(parser);
-    int column = XML_GetErrorColumnNumber(parser);
+    int lineno = (int)EXPAT_GetCurrentLineNumber(parser);
+    int column = (int)EXPAT_GetCurrentColumnNumber(parser);
 
     /* There is no risk of overflowing this buffer, since
        even for 64-bit integers, there is sufficient space. */
@@ -1046,13 +1056,20 @@ static PyObject *
 xmlparse_GetInputContext(xmlparseobject *self, PyObject *unused)
 {
     if (self->in_callback) {
+#if XML_COMBINED_VERSION >= 20900
+        int64_t offset;
+        uint64_t size;
+        const char *buffer
+            = XML_GetInputContext64(self->itself, &offset, &size);
+#else
         int offset, size;
         const char *buffer
             = XML_GetInputContext(self->itself, &offset, &size);
+#endif
 
         if (buffer != NULL)
             return PyString_FromStringAndSize(buffer + offset,
-                                              size - offset);
+                                              (Py_ssize_t)(size - offset));
         else
             Py_RETURN_NONE;
     }
@@ -1462,24 +1479,24 @@ xmlparse_getattr(xmlparseobject *self, char *name)
                                   XML_GetErrorCode(self->itself));
         if (strcmp(name, "ErrorLineNumber") == 0)
             return PyInt_FromLong((long)
-                                  XML_GetErrorLineNumber(self->itself));
+                                  EXPAT_GetCurrentLineNumber(self->itself));
         if (strcmp(name, "ErrorColumnNumber") == 0)
             return PyInt_FromLong((long)
-                                  XML_GetErrorColumnNumber(self->itself));
+                                  EXPAT_GetCurrentColumnNumber(self->itself));
         if (strcmp(name, "ErrorByteIndex") == 0)
             return PyInt_FromLong((long)
-                                  XML_GetErrorByteIndex(self->itself));
+                                  EXPAT_GetCurrentByteIndex(self->itself));
     }
     if (name[0] == 'C') {
         if (strcmp(name, "CurrentLineNumber") == 0)
             return PyInt_FromLong((long)
-                                  XML_GetCurrentLineNumber(self->itself));
+                                  EXPAT_GetCurrentLineNumber(self->itself));
         if (strcmp(name, "CurrentColumnNumber") == 0)
             return PyInt_FromLong((long)
-                                  XML_GetCurrentColumnNumber(self->itself));
+                                  EXPAT_GetCurrentColumnNumber(self->itself));
         if (strcmp(name, "CurrentByteIndex") == 0)
             return PyInt_FromLong((long)
-                                  XML_GetCurrentByteIndex(self->itself));
+                                  EXPAT_GetCurrentByteIndex(self->itself));
     }
     if (name[0] == 'b') {
         if (strcmp(name, "buffer_size") == 0)
@@ -2066,8 +2083,26 @@ MODULE_INITFUNC(void)
     capi.MICRO_VERSION = XML_MICRO_VERSION;
     capi.ErrorString = XML_ErrorString;
     capi.GetErrorCode = XML_GetErrorCode;
+    /* deprecated in Expat 2.8.0 and 2.9.0; the C API keeps them */
+#if defined(__GNUC__)
+#  pragma GCC diagnostic push
+#  pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#elif defined(_MSC_VER)
+#  pragma warning(push)
+#  pragma warning(disable: 4996)
+#endif
     capi.GetErrorColumnNumber = XML_GetErrorColumnNumber;
     capi.GetErrorLineNumber = XML_GetErrorLineNumber;
+#if XML_COMBINED_VERSION >= 20100
+    capi.SetHashSalt = XML_SetHashSalt;
+#else
+    capi.SetHashSalt = NULL;
+#endif
+#if defined(__GNUC__)
+#  pragma GCC diagnostic pop
+#elif defined(_MSC_VER)
+#  pragma warning(pop)
+#endif
     capi.Parse = XML_Parse;
     capi.ParserCreate_MM = XML_ParserCreate_MM;
     capi.ParserFree = XML_ParserFree;
@@ -2079,11 +2114,6 @@ MODULE_INITFUNC(void)
     capi.SetProcessingInstructionHandler = XML_SetProcessingInstructionHandler;
     capi.SetUnknownEncodingHandler = XML_SetUnknownEncodingHandler;
     capi.SetUserData = XML_SetUserData;
-#if XML_COMBINED_VERSION >= 20100
-    capi.SetHashSalt = XML_SetHashSalt;
-#else
-    capi.SetHashSalt = NULL;
-#endif
 #if XML_COMBINED_VERSION >= 20800
     capi.SetHashSalt16Bytes = XML_SetHashSalt16Bytes;
 #else
