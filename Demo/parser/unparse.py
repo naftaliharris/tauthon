@@ -162,6 +162,10 @@ class Unparser:
         self.fill("global ")
         interleave(lambda: self.write(", "), self.write, t.names)
 
+    def _Nonlocal(self, t):
+        self.fill("nonlocal ")
+        interleave(lambda: self.write(", "), self.write, t.names)
+
     def _Await(self, t):
         self.write("(")
         self.write("await")
@@ -176,6 +180,12 @@ class Unparser:
         if t.value:
             self.write(" ")
             self.dispatch(t.value)
+        self.write(")")
+
+    def _YieldFrom(self, t):
+        self.write("(")
+        self.write("yield from ")
+        self.dispatch(t.value)
         self.write(")")
 
     def _Raise(self, t):
@@ -239,11 +249,27 @@ class Unparser:
             self.fill("@")
             self.dispatch(deco)
         self.fill("class "+t.name)
-        if t.bases:
+        if t.bases or t.keywords or t.starargs or t.kwargs:
             self.write("(")
-            for a in t.bases:
-                self.dispatch(a)
-                self.write(", ")
+            comma = False
+            for e in t.bases:
+                if comma: self.write(", ")
+                else: comma = True
+                self.dispatch(e)
+            for e in t.keywords:
+                if comma: self.write(", ")
+                else: comma = True
+                self.dispatch(e)
+            if t.starargs:
+                if comma: self.write(", ")
+                else: comma = True
+                self.write("*")
+                self.dispatch(t.starargs)
+            if t.kwargs:
+                if comma: self.write(", ")
+                else: comma = True
+                self.write("**")
+                self.dispatch(t.kwargs)
             self.write(")")
         self.enter()
         self.dispatch(t.body)
@@ -264,6 +290,9 @@ class Unparser:
         self.fill(def_str)
         self.dispatch(t.args)
         self.write(")")
+        if t.returns:
+            self.write(" -> ")
+            self.dispatch(t.returns)
         self.enter()
         self.dispatch(t.body)
         self.leave()
@@ -468,7 +497,7 @@ class Unparser:
             self.dispatch(t.operand)
         self.write(")")
 
-    binop = { "Add":"+", "Sub":"-", "Mult":"*", "Div":"/", "Mod":"%",
+    binop = { "Add":"+", "Sub":"-", "Mult":"*", "MatMult":"@", "Div":"/", "Mod":"%",
                     "LShift":"<<", "RShift":">>", "BitOr":"|", "BitXor":"^", "BitAnd":"&",
                     "FloorDiv":"//", "Pow": "**"}
     def _BinOp(self, t):
@@ -560,30 +589,61 @@ class Unparser:
         interleave(lambda: self.write(', '), self.dispatch, t.dims)
 
     # others
+    def _param(self, t, annotations):
+        # a parameter: a Name, or a Tuple of nested ones, with annotations
+        if isinstance(t, ast.Tuple):
+            self.write("(")
+            interleave(lambda: self.write(", "),
+                       lambda elt: self._param(elt, annotations), t.elts)
+            if len(t.elts) == 1:
+                self.write(",")
+            self.write(")")
+        else:
+            self.dispatch(t)
+            if t.id in annotations:
+                self.write(": ")
+                self.dispatch(annotations[t.id])
+
     def _arguments(self, t):
         first = True
+        annotations = dict((a.arg, a.annotation) for a in t.annotations)
         # normal arguments
         defaults = [None] * (len(t.args) - len(t.defaults)) + t.defaults
         for a,d in zip(t.args, defaults):
             if first:first = False
             else: self.write(", ")
-            self.dispatch(a),
+            self._param(a, annotations)
             if d:
                 self.write("=")
                 self.dispatch(d)
 
-        # varargs
-        if t.vararg:
+        # varargs, or a bare star before keyword-only arguments
+        if t.vararg or t.kwonlyargs:
             if first:first = False
             else: self.write(", ")
             self.write("*")
-            self.write(t.vararg)
+            if t.vararg:
+                self.write(t.vararg)
+                if t.varargannotation:
+                    self.write(": ")
+                    self.dispatch(t.varargannotation)
+
+        # keyword-only arguments
+        for a, d in zip(t.kwonlyargs, t.kw_defaults):
+            self.write(", ")
+            self._param(a, annotations)
+            if d:
+                self.write("=")
+                self.dispatch(d)
 
         # kwargs
         if t.kwarg:
             if first:first = False
             else: self.write(", ")
             self.write("**"+t.kwarg)
+            if t.kwargannotation:
+                self.write(": ")
+                self.dispatch(t.kwargannotation)
 
     def _keyword(self, t):
         self.write(t.arg)

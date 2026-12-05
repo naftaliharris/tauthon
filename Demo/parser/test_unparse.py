@@ -157,6 +157,31 @@ class UnparseTestCase(ASTTestCase):
         self.check_roundtrip("def f(a = 5, b = 2): pass")
         self.check_roundtrip("def f(*args, **kwargs): pass")
 
+    def test_annotations(self):
+        self.check_roundtrip("def f(a: int, (b: str, c)=(1, 2), *args: tuple, "
+                             "d: float, e=5, **kw: dict) -> bool: pass")
+        self.check_roundtrip("async def f(x: int) -> None: await g(x)")
+
+    def test_keyword_only_arguments(self):
+        self.check_roundtrip("def f(a, *, b, c=1): pass")
+        self.check_roundtrip("def f(*args, b, **kw): pass")
+        self.check_roundtrip("lambda *, a, b=2: a + b")
+
+    def test_class_keywords(self):
+        self.check_roundtrip("class A(metaclass=M): pass")
+        self.check_roundtrip("class A(B, C, metaclass=M, *bases, **kw): pass")
+
+    def test_matrix_multiplication(self):
+        self.check_roundtrip("a @ b")
+        self.check_roundtrip("a @= b")
+
+    def test_nonlocal(self):
+        self.check_roundtrip("def f():\n    x = 1\n    def g():\n"
+                             "        nonlocal x\n        x += 1")
+
+    def test_yield_from(self):
+        self.check_roundtrip("def f():\n    yield from g()")
+
     def test_relative_import(self):
         self.check_roundtrip(relative_import)
 
