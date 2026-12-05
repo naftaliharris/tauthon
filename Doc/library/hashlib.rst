@@ -133,18 +133,28 @@ A hash object has the following methods:
       using hash algorithms supplied by OpenSSL.
 
 
-.. method:: hash.digest()
+.. method:: hash.digest([length])
 
    Return the digest of the strings passed to the :meth:`update` method so far.
    This is a string of :attr:`digest_size` bytes which may contain non-ASCII
    characters, including null bytes.
 
+   Extendable-output functions from OpenSSL, such as ``shake128``, take the
+   *length* of the digest in bytes.  Their :attr:`digest_size` is 0 if OpenSSL
+   has no default length for them, and then the *length* is required.
 
-.. method:: hash.hexdigest()
+   .. versionchanged:: 2.8
+      Added the *length* argument.
+
+
+.. method:: hash.hexdigest([length])
 
    Like :meth:`digest` except the digest is returned as a string of double length,
    containing only hexadecimal digits.  This may  be used to exchange the value
    safely in email or other non-binary environments.
+
+   .. versionchanged:: 2.8
+      Added the *length* argument.
 
 
 .. method:: hash.copy()

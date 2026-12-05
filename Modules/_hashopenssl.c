@@ -68,6 +68,17 @@
 #define HAS_FAST_PKCS5_PBKDF2_HMAC 1
 #endif
 
+#ifdef EVP_MD_FLAG_XOF
+/* OpenSSL >= 1.1.1: SHAKE and other extendable-output functions */
+#if OPENSSL_VERSION_NUMBER < 0x30000000L
+#define EVP_MD_CTX_get0_md EVP_MD_CTX_md
+#endif
+#define EVP_IS_XOF(ctx) \
+    ((EVP_MD_flags(EVP_MD_CTX_get0_md(ctx)) & EVP_MD_FLAG_XOF) != 0)
+#else
+#define EVP_IS_XOF(ctx) 0
+#endif
+
 
 typedef struct {
     PyObject_HEAD
@@ -213,83 +224,149 @@ EVP_copy(EVPobject *self, PyObject *unused)
     return (PyObject *)newobj;
 }
 
-PyDoc_STRVAR(EVP_digest__doc__,
-"Return the digest value as a string of binary data.");
-
-static PyObject *
-EVP_digest(EVPobject *self, PyObject *unused)
+/* Parse the optional length argument of digest() and hexdigest(), which
+ * only extendable-output functions such as SHAKE take.  The length stays -1
+ * when it is not given. */
+static int
+EVP_parse_length(EVPobject *self, PyObject *args, const char *method,
+                 Py_ssize_t *length)
 {
-    unsigned char digest[EVP_MAX_MD_SIZE];
+    *length = -1;
+    if (PyTuple_GET_SIZE(args) == 0) {
+        return 0;
+    }
+    if (!EVP_IS_XOF(self->ctx)) {
+        PyErr_Format(PyExc_TypeError, "%.200s() takes no arguments (%zd given)",
+                     method, PyTuple_GET_SIZE(args));
+        return -1;
+    }
+    if (!PyArg_ParseTuple(args, "n", length)) {
+        return -1;
+    }
+    if (*length < 0) {
+        PyErr_SetString(PyExc_ValueError, "length must be positive");
+        return -1;
+    }
+    /* the limit of the built-in SHAKE of Python 3 (bpo-34922) */
+    if (*length >= (1 << 29)) {
+        PyErr_SetString(PyExc_ValueError, "length is too large");
+        return -1;
+    }
+    return 0;
+}
+
+/* Return the digest as a string of length bytes, or of the digest size
+ * when length is -1. */
+static PyObject *
+EVP_final(EVPobject *self, Py_ssize_t length)
+{
     EVP_MD_CTX *temp_ctx;
     PyObject *retval;
-    unsigned int digest_size;
+    unsigned char *digest;
+    int ok;
+
+    if (length < 0) {
+        length = EVP_MD_CTX_size(self->ctx);
+        if (length <= 0) {
+            /* an extendable-output function without a default length */
+            PyErr_SetString(PyExc_TypeError,
+                            "the digest length must be given");
+            return NULL;
+        }
+    }
+
+    retval = PyString_FromStringAndSize(NULL, length);
+    if (retval == NULL) {
+        return NULL;
+    }
+    digest = (unsigned char *)PyString_AS_STRING(retval);
 
     temp_ctx = EVP_MD_CTX_new();
     if (temp_ctx == NULL) {
-        PyErr_NoMemory();
-        return NULL;
+        Py_DECREF(retval);
+        return PyErr_NoMemory();
     }
+    ok = locked_EVP_MD_CTX_copy(temp_ctx, self);
+#ifdef EVP_MD_FLAG_XOF
+    if (ok && EVP_IS_XOF(temp_ctx)) {
+        ok = EVP_DigestFinalXOF(temp_ctx, digest, length);
+    }
+    else
+#endif
+    if (ok) {
+        unsigned int digest_size;
+        ok = EVP_DigestFinal(temp_ctx, digest, &digest_size) &&
+             digest_size == (unsigned int)length;
+    }
+    EVP_MD_CTX_free(temp_ctx);
 
-    if (!locked_EVP_MD_CTX_copy(temp_ctx, self)) {
+    if (!ok) {
+        Py_DECREF(retval);
         return _setException(PyExc_ValueError);
     }
-    digest_size = EVP_MD_CTX_size(temp_ctx);
-    EVP_DigestFinal(temp_ctx, digest, NULL);
-
-    retval = PyString_FromStringAndSize((const char *)digest, digest_size);
-    EVP_MD_CTX_free(temp_ctx);
     return retval;
 }
 
-PyDoc_STRVAR(EVP_hexdigest__doc__,
-"Return the digest value as a string of hexadecimal digits.");
+PyDoc_STRVAR(EVP_digest__doc__,
+"digest([length]) -> string\n\
+\n\
+Return the digest value as a string of binary data. Extendable-output\n\
+functions such as SHAKE take the length of the digest.");
 
 static PyObject *
-EVP_hexdigest(EVPobject *self, PyObject *unused)
+EVP_digest(EVPobject *self, PyObject *args)
 {
-    unsigned char digest[EVP_MAX_MD_SIZE];
-    EVP_MD_CTX *temp_ctx;
-    PyObject *retval;
-    char *hex_digest;
-    unsigned int i, j, digest_size;
+    Py_ssize_t length;
 
-    temp_ctx = EVP_MD_CTX_new();
-    if (temp_ctx == NULL) {
-        PyErr_NoMemory();
+    if (EVP_parse_length(self, args, "digest", &length) < 0) {
         return NULL;
     }
+    return EVP_final(self, length);
+}
 
-    /* Get the raw (binary) digest value */
-    if (!locked_EVP_MD_CTX_copy(temp_ctx, self)) {
-        return _setException(PyExc_ValueError);
+PyDoc_STRVAR(EVP_hexdigest__doc__,
+"hexdigest([length]) -> string\n\
+\n\
+Return the digest value as a string of hexadecimal digits. Extendable-output\n\
+functions such as SHAKE take the length of the digest.");
+
+static PyObject *
+EVP_hexdigest(EVPobject *self, PyObject *args)
+{
+    Py_ssize_t length, i, j;
+    PyObject *digest, *retval;
+    const unsigned char *raw;
+    char *hex_digest;
+
+    if (EVP_parse_length(self, args, "hexdigest", &length) < 0) {
+        return NULL;
     }
-    digest_size = EVP_MD_CTX_size(temp_ctx);
-    EVP_DigestFinal(temp_ctx, digest, NULL);
-
-    EVP_MD_CTX_free(temp_ctx);
+    digest = EVP_final(self, length);
+    if (digest == NULL) {
+        return NULL;
+    }
+    length = PyString_GET_SIZE(digest);
+    raw = (const unsigned char *)PyString_AS_STRING(digest);
 
     /* Create a new string */
-    /* NOTE: not thread safe! modifying an already created string object */
-    /* (not a problem because we hold the GIL by default) */
-    retval = PyString_FromStringAndSize(NULL, digest_size * 2);
-    if (!retval)
-            return NULL;
-    hex_digest = PyString_AsString(retval);
-    if (!hex_digest) {
-            Py_DECREF(retval);
-            return NULL;
+    retval = PyString_FromStringAndSize(NULL, length * 2);
+    if (!retval) {
+        Py_DECREF(digest);
+        return NULL;
     }
+    hex_digest = PyString_AS_STRING(retval);
 
     /* Make hex version of the digest */
-    for(i=j=0; i<digest_size; i++) {
+    for(i=j=0; i<length; i++) {
         char c;
-        c = (digest[i] >> 4) & 0xf;
+        c = (raw[i] >> 4) & 0xf;
         c = (c>9) ? c+'a'-10 : c + '0';
         hex_digest[j++] = c;
-        c = (digest[i] & 0xf);
+        c = (raw[i] & 0xf);
         c = (c>9) ? c+'a'-10 : c + '0';
         hex_digest[j++] = c;
     }
+    Py_DECREF(digest);
     return retval;
 }
 
@@ -330,8 +407,8 @@ EVP_update(EVPobject *self, PyObject *args)
 
 static PyMethodDef EVP_methods[] = {
     {"update",    (PyCFunction)EVP_update,    METH_VARARGS, EVP_update__doc__},
-    {"digest",    (PyCFunction)EVP_digest,    METH_NOARGS,  EVP_digest__doc__},
-    {"hexdigest", (PyCFunction)EVP_hexdigest, METH_NOARGS,  EVP_hexdigest__doc__},
+    {"digest",    (PyCFunction)EVP_digest,    METH_VARARGS, EVP_digest__doc__},
+    {"hexdigest", (PyCFunction)EVP_hexdigest, METH_VARARGS, EVP_hexdigest__doc__},
     {"copy",      (PyCFunction)EVP_copy,      METH_NOARGS,  EVP_copy__doc__},
     {NULL,        NULL}         /* sentinel */
 };
@@ -349,7 +426,8 @@ EVP_get_digest_size(EVPobject *self, void *closure)
 {
     long size;
     size = EVP_MD_CTX_size(self->ctx);
-    return PyLong_FromLong(size);
+    /* 0 for extendable-output functions without a default length */
+    return PyLong_FromLong(size > 0 ? size : 0);
 }
 
 static PyMemberDef EVP_members[] = {
