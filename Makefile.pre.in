@@ -209,11 +209,12 @@ HOST_GNU_TYPE=  @host@
 TCLTK_INCLUDES=	@TCLTK_INCLUDES@
 TCLTK_LIBS=	@TCLTK_LIBS@
 
-# The task to run while instrument when building the profile-opt target
-# We exclude unittests with -x that take a ridiculous amount of time to
-# run in the instrumented training build, do not provide much value
-# or fail randomly when run in parallel (test_epoll, test_selectors).
-PROFILE_TASK=-m test.regrtest --pgo -w $(EXTRATESTOPTS) -x test_asyncore test_gdb test_multiprocessing test_subprocess test_epoll test_selectors test_ftplib test_concurrent_futures
+# The task to run when building the profile-opt target
+#
+# We exclude unittests (using "-x") that take a ridiculous amount of time to
+# run in the instrumented training build, do not provide much value or fail
+# randomly when run in parallel.
+PROFILE_TASK=-m test.regrtest --pgo -w $(EXTRATESTOPTS) -x test_concurrent_futures -x test_gdb -x test_subprocess
 
 # report files for gcov / lcov coverage report
 COVERAGE_INFO=	$(abs_builddir)/coverage.info
