@@ -899,9 +899,24 @@ if test "x$enable_profiling" = xyes; then
   LDFLAGS="-pg $LDFLAGS"
 fi
 
+# Tauthon is written in C99 and predates C23, where bool, true and false
+# became keywords: use the newest GNU C standard before C23 that the
+# compiler knows, gnu17 since GCC 8 and Clang 6, gnu99 back to GCC 3
 case $CC in
   *gcc* | *clang*)
-    BASECFLAGS="$BASECFLAGS -std=gnu17"
+    AC_CACHE_CHECK([for the C standard option of $CC], [ac_cv_cc_std], [
+      ac_cv_cc_std=no
+      ac_save_cflags="$CFLAGS"
+      for ac_std in gnu17 gnu11 gnu99; do
+        CFLAGS="$ac_save_cflags -std=$ac_std"
+        AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[]], [[]])],
+          [ac_cv_cc_std="-std=$ac_std"])
+        test "$ac_cv_cc_std" != no && break
+      done
+      CFLAGS="$ac_save_cflags"])
+    if test "$ac_cv_cc_std" != no; then
+      BASECFLAGS="$BASECFLAGS $ac_cv_cc_std"
+    fi
   ;;
 esac
 

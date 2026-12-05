@@ -1,0 +1,4 @@
+:func:`os.fdopen` checks the file descriptor with ``fstat()`` only on
+Windows, as Python 2.7 does: on Mac OS X 10.4 its ``fcntl()`` check failed
+with EBADF for a pipe without a reader, which broke :func:`os.popen2` and
+:mod:`subprocess`.

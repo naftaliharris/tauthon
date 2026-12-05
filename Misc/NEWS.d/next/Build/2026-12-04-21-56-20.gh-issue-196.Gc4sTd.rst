@@ -1,0 +1,3 @@
+``configure`` takes the newest C standard before C23 that the compiler
+knows (``gnu17``, ``gnu11`` or ``gnu99``), so that Tauthon builds again with
+older compilers such as GCC 4.0 of Mac OS X 10.4.

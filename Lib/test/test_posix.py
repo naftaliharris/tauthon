@@ -199,6 +199,17 @@ class PosixTester(unittest.TestCase):
 
     @unittest.skipUnless(hasattr(posix, 'fdopen'),
                          'test needs posix.fdopen()')
+    def test_fdopen_pipe_without_reader(self):
+        # Mac OS X 10.4 fails fstat() with EBADF on the write end of a pipe
+        # whose read end is closed, as it is when a child process has
+        # already exited; os.popen2() and subprocess open such pipes
+        r, w = os.pipe()
+        os.close(r)
+        fp = posix.fdopen(w, 'w')
+        fp.close()
+
+    @unittest.skipUnless(hasattr(posix, 'fdopen'),
+                         'test needs posix.fdopen()')
     def test_fdopen_directory(self):
         try:
             fd = os.open('.', os.O_RDONLY)

@@ -43,7 +43,13 @@
  */
 #if defined(__APPLE__)
 
-#if defined(__has_builtin) && __has_builtin(__builtin_available)
+#if defined(__has_builtin)
+#if __has_builtin(__builtin_available)
+#define HAVE_BUILTIN_AVAILABLE 1
+#endif
+#endif
+
+#ifdef HAVE_BUILTIN_AVAILABLE
 #  define HAVE_FSTATAT_RUNTIME __builtin_available(macOS 10.10, iOS 8.0, *)
 #  define HAVE_FACCESSAT_RUNTIME __builtin_available(macOS 10.10, iOS 8.0, *)
 #  define HAVE_FCHMODAT_RUNTIME __builtin_available(macOS 10.10, iOS 8.0, *)
@@ -7128,7 +7134,7 @@ Return an open file object connected to a file descriptor.");
 static PyObject *
 posix_fdopen(PyObject *self, PyObject *args)
 {
-    int fd, is_bad_fd;
+    int fd, is_bad_fd, have_stat;
     char *orgmode = "r";
     int bufsize = -1;
     FILE *fp;
@@ -7151,7 +7157,17 @@ posix_fdopen(PyObject *self, PyObject *args)
     }
     _Py_BEGIN_SUPPRESS_IPH
     errno = 0;
-    is_bad_fd = (!_PyVerify_fd(fd) || fstat(fd, &buf) != 0);
+    is_bad_fd = !_PyVerify_fd(fd);
+    have_stat = !is_bad_fd && fstat(fd, &buf) == 0;
+#ifdef MS_WINDOWS
+    /* With the CRT of Visual Studio 2015 and later, _PyVerify_fd() checks
+       nothing: let fstat() tell whether fd is valid (bpo-23524).  Elsewhere,
+       as in CPython 2.7, fdopen() reports a bad fd, and fstat() can fail on
+       a valid one: Mac OS X 10.4 gives EBADF for a pipe whose other end is
+       closed. */
+    if (!have_stat)
+        is_bad_fd = 1;
+#endif
     _Py_END_SUPPRESS_IPH
     if (is_bad_fd) {
         PyMem_FREE(mode);
@@ -7161,7 +7177,7 @@ posix_fdopen(PyObject *self, PyObject *args)
     {
         const char *msg;
         PyObject *exc;
-        if (S_ISDIR(buf.st_mode)) {
+        if (have_stat && S_ISDIR(buf.st_mode)) {
             PyMem_FREE(mode);
             msg = strerror(EISDIR);
             exc = PyObject_CallFunction(PyExc_IOError, "(iss)",
