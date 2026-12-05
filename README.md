@@ -500,6 +500,28 @@ What's new in Tauthon
     *More info: [PEP 563](https://www.python.org/dev/peps/pep-0563/)*
 
 
+* ### "dataclasses" Module
+
+    ```python
+    >>> from dataclasses import dataclass
+    >>> @dataclass
+    ... class InventoryItem:
+    ...     name: str
+    ...     unit_price: float
+    ...     quantity_on_hand: int = 0
+    ...
+    >>> InventoryItem('widget', 3.0)
+    InventoryItem(name='widget', unit_price=3.0, quantity_on_hand=0)
+    ```
+
+    The `dataclass` decorator adds `__init__`, `__repr__`, `__eq__` and
+    other methods to a class from its variable annotations. The module is
+    the one of Python 3.13, adapted to Python 2.
+
+    *More info: [PEP 557](https://www.python.org/dev/peps/pep-0557/),
+                [API Docs](https://docs.python.org/3/library/dataclasses.html)*
+
+
 * ### "concurrent.futures" Module
 
     ```python

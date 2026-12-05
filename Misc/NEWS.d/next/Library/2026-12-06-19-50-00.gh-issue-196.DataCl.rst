@@ -1,0 +1,2 @@
+Add the :mod:`dataclasses` module (PEP 557) of Python 3.13, adapted to
+Python 2.

@@ -4,9 +4,14 @@ import copy
 import types
 import inspect
 import keyword
+import functools
 import itertools
 import abc
-from reprlib import recursive_repr
+import collections
+try:
+    from thread import get_ident
+except ImportError:
+    from dummy_thread import get_ident
 
 
 __all__ = ['dataclass',
@@ -169,23 +174,45 @@ __all__ = ['dataclass',
 # Raised when an attempt is made to modify a frozen class.
 class FrozenInstanceError(AttributeError): pass
 
+def recursive_repr(fillvalue='...'):
+    'Decorator to make a repr function return fillvalue for a recursive call'
+
+    def decorating_function(user_function):
+        repr_running = set()
+
+        @functools.wraps(user_function)
+        def wrapper(self):
+            key = id(self), get_ident()
+            if key in repr_running:
+                return fillvalue
+            repr_running.add(key)
+            try:
+                result = user_function(self)
+            finally:
+                repr_running.discard(key)
+            return result
+
+        return wrapper
+
+    return decorating_function
+
 # A sentinel object for default values to signal that a default
 # factory will be used.  This is given a nice repr() which will appear
 # in the function signature of dataclasses' constructors.
-class _HAS_DEFAULT_FACTORY_CLASS:
+class _HAS_DEFAULT_FACTORY_CLASS(object):
     def __repr__(self):
         return '<factory>'
 _HAS_DEFAULT_FACTORY = _HAS_DEFAULT_FACTORY_CLASS()
 
 # A sentinel object to detect if a parameter is supplied or not.  Use
 # a class to give it a better repr.
-class _MISSING_TYPE:
+class _MISSING_TYPE(object):
     pass
 MISSING = _MISSING_TYPE()
 
 # A sentinel object to indicate that following fields are keyword-only by
 # default.  Use a class to give it a better repr.
-class _KW_ONLY_TYPE:
+class _KW_ONLY_TYPE(object):
     pass
 KW_ONLY = _KW_ONLY_TYPE()
 
@@ -194,7 +221,7 @@ KW_ONLY = _KW_ONLY_TYPE()
 _EMPTY_METADATA = types.MappingProxyType({})
 
 # Markers for the various kinds of fields and pseudo-fields.
-class _FIELD_BASE:
+class _FIELD_BASE(object):
     def __init__(self, name):
         self.name = name
     def __repr__(self):
@@ -215,6 +242,9 @@ _PARAMS = '__dataclass_params__'
 # __init__.
 _POST_INIT_NAME = '__post_init__'
 
+# Identifiers of Python 2.
+_IDENTIFIER_RE = re.compile(r'[A-Za-z_][A-Za-z0-9_]*\Z')
+
 # String regex that string annotations for ClassVar or InitVar must match.
 # Allows "identifier.identifier[" or "identifier[".
 # https://bugs.python.org/issue33453 for details.
@@ -227,8 +257,10 @@ _ATOMIC_TYPES = frozenset({
     types.NoneType,
     bool,
     int,
+    long,
     float,
     str,
+    unicode,
     # Other common types
     complex,
     bytes,
@@ -239,27 +271,31 @@ _ATOMIC_TYPES = frozenset({
     types.BuiltinFunctionType,
     types.FunctionType,
     type,
-    range,
+    xrange,
     property,
 })
 
 
-class InitVar:
+# Python 2 has no __class_getitem__ (PEP 560), so a metaclass provides
+# InitVar[type].
+class _InitVarMeta(type):
+    def __getitem__(cls, type):
+        return InitVar(type)
+
+class InitVar(metaclass=_InitVarMeta):
     __slots__ = ('type', )
 
     def __init__(self, type):
         self.type = type
 
     def __repr__(self):
-        if isinstance(self.type, type):
+        # The typing objects of Python 2, such as List[int], are classes.
+        if isinstance(self.type, type) and self.type.__module__ != 'typing':
             type_name = self.type.__name__
         else:
             # typing objects, e.g. List[int]
             type_name = repr(self.type)
         return f'dataclasses.InitVar[{type_name}]'
-
-    def __class_getitem__(cls, type):
-        return InitVar(type)
 
 # Instances of Field are only ever created from within this module,
 # and only from the field() function, although Field instances are
@@ -271,7 +307,7 @@ class InitVar:
 #
 # When cls._FIELDS is filled in with a list of Field objects, the name
 # and type fields will have been populated.
-class Field:
+class Field(object):
     __slots__ = ('name',
                  'type',
                  'default',
@@ -332,10 +368,8 @@ class Field:
             # it.
             func(self.default, owner, name)
 
-    __class_getitem__ = classmethod(types.GenericAlias)
 
-
-class _DataclassParams:
+class _DataclassParams(object):
     __slots__ = ('init',
                  'repr',
                  'eq',
@@ -425,7 +459,7 @@ def _tuple_str(obj_name, fields):
     return f'({",".join([f"{obj_name}.{f.name}" for f in fields])},)'
 
 
-class _FuncBuilder:
+class _FuncBuilder(object):
     def __init__(self, globals):
         self.names = []
         self.src = []
@@ -465,7 +499,8 @@ class _FuncBuilder:
         body = '\n'.join(body)
 
         # Compute the text of the entire function, add it to the text we're generating.
-        self.src.append(f'{f' {decorator}\n' if decorator else ''} def {name}({args}){return_annotation}:\n{body}')
+        decorator = f' {decorator}\n' if decorator else ''
+        self.src.append(f'{decorator} def {name}({args}){return_annotation}:\n{body}')
 
     def add_fns_to_class(self, cls):
         # The source to all of the functions we're generating.
@@ -500,14 +535,14 @@ class _FuncBuilder:
 
         # Now that we've generated the functions, assign them into cls.
         for name, fn in zip(self.names, fns):
-            fn.__qualname__ = f"{cls.__qualname__}.{fn.__name__}"
             if self.unconditional_adds.get(name, False):
                 setattr(cls, name, fn)
             else:
                 already_exists = _set_new_attribute(cls, name, fn)
 
                 # See if it's an error to overwrite this particular function.
-                if already_exists and (msg_extra := self.overwrite_errors.get(name)):
+                msg_extra = self.overwrite_errors.get(name)
+                if already_exists and msg_extra:
                     error_msg = (f'Cannot overwrite attribute {fn.__name__} '
                                  f'in class {cls.__name__}')
                     if not msg_extra is True:
@@ -690,10 +725,9 @@ def _frozen_set_del_attr(cls, fields, func_builder):
 
 def _is_classvar(a_type, typing):
     # This test uses a typing internal class, but it's the best way to
-    # test if this is a ClassVar.
-    return (a_type is typing.ClassVar
-            or (type(a_type) is typing._GenericAlias
-                and a_type.__origin__ is typing.ClassVar))
+    # test if this is a ClassVar.  In the typing module of Python 2,
+    # ClassVar and ClassVar[...] are instances of _ClassVar.
+    return type(a_type) is typing._ClassVar
 
 
 def _is_initvar(a_type, dataclasses):
@@ -808,7 +842,7 @@ def _get_field(cls, a_name, a_type, default_kw_only):
     typing = sys.modules.get('typing')
     if typing:
         if (_is_classvar(a_type, typing)
-            or (isinstance(f.type, str)
+            or (isinstance(f.type, basestring)
                 and _is_type(f.type, cls, typing, typing.ClassVar,
                              _is_classvar))):
             f._field_type = _FIELD_CLASSVAR
@@ -820,7 +854,7 @@ def _get_field(cls, a_name, a_type, default_kw_only):
         # currently in (dataclasses.py).
         dataclasses = sys.modules[__name__]
         if (_is_initvar(a_type, dataclasses)
-            or (isinstance(f.type, str)
+            or (isinstance(f.type, basestring)
                 and _is_type(f.type, cls, dataclasses, dataclasses.InitVar,
                              _is_initvar))):
             f._field_type = _FIELD_INITVAR
@@ -856,7 +890,9 @@ def _get_field(cls, a_name, a_type, default_kw_only):
     # For real fields, disallow mutable defaults.  Use unhashable as a proxy
     # indicator for mutability.  Read the __hash__ attribute from the class,
     # not the instance.
-    if f._field_type is _FIELD and f.default.__class__.__hash__ is None:
+    # Classic classes have no __hash__ unless they define one.
+    if (f._field_type is _FIELD
+            and getattr(f.default.__class__, '__hash__', 0) is None):
         raise ValueError(f'mutable default {type(f.default)} for field '
                          f'{f.name} is not allowed: use default_factory')
 
@@ -928,11 +964,15 @@ _hash_action = {(False, False, False, False): None,
 
 def _process_class(cls, init, repr, eq, order, unsafe_hash, frozen,
                    match_args, kw_only, slots, weakref_slot):
-    # Now that dicts retain insertion order, there's no reason to use
-    # an ordered dict.  I am leveraging that ordering here, because
-    # derived class fields overwrite base class fields, but the order
-    # is defined by the base class, which is found first.
-    fields = {}
+    # Dataclasses are new-style classes, as all classes in Python 3 are.
+    if isinstance(cls, types.ClassType):
+        cls = _new_style_class(cls)
+
+    # Dicts do not retain insertion order in Python 2, so use an ordered
+    # dict.  I am leveraging that ordering here, because derived class
+    # fields overwrite base class fields, but the order is defined by the
+    # base class, which is found first.
+    fields = collections.OrderedDict()
 
     if cls.__module__ in sys.modules:
         globals = sys.modules[cls.__module__].__dict__
@@ -981,7 +1021,7 @@ def _process_class(cls, init, repr, eq, order, unsafe_hash, frozen,
     # actual default value.  Pseudo-fields ClassVars and InitVars are
     # included, despite the fact that they're not real fields.  That's
     # dealt with later.
-    cls_annotations = inspect.get_annotations(cls)
+    cls_annotations = cls.__dict__.get('__annotations__', {})
 
     # Now find fields in our class.  While doing so, validate some
     # things, and set the default values (as class attributes) where
@@ -993,7 +1033,7 @@ def _process_class(cls, init, repr, eq, order, unsafe_hash, frozen,
     for name, type in cls_annotations.items():
         # See if this is a marker to change the value of kw_only.
         if (_is_kw_only(type, dataclasses)
-            or (isinstance(type, str)
+            or (isinstance(type, basestring)
                 and _is_type(type, cls, dataclasses, dataclasses.KW_ONLY,
                              _is_kw_only))):
             # Switch the default to kw_only=True, and ignore this
@@ -1099,15 +1139,15 @@ def _process_class(cls, init, repr, eq, order, unsafe_hash, frozen,
         flds = [f for f in field_list if f.repr]
         func_builder.add_fn('__repr__',
                             ('self',),
-                            ['  return f"{self.__class__.__qualname__}(' +
+                            ['  return f"{self.__class__.__name__}(' +
                              ', '.join([f"{f.name}={{self.{f.name}!r}}"
                                         for f in flds]) + ')"'],
                             locals={'__dataclasses_recursive_repr': recursive_repr},
                             decorator="@__dataclasses_recursive_repr()")
 
     if eq:
-        # Create __eq__ method.  There's no need for a __ne__ method,
-        # since python will call __eq__ and negate it.
+        # Create __eq__ method, and a __ne__ method, since Python 2 does
+        # not call __eq__ and negate it, as Python 3 does.
         cmp_fields = (field for field in field_list if field.compare)
         terms = [f'self.{field.name}==other.{field.name}' for field in cmp_fields]
         field_comparisons = ' and '.join(terms) or 'True'
@@ -1118,6 +1158,12 @@ def _process_class(cls, init, repr, eq, order, unsafe_hash, frozen,
                               '  if other.__class__ is self.__class__:',
                              f'   return {field_comparisons}',
                               '  return NotImplemented'])
+        func_builder.add_fn('__ne__',
+                            ('self', 'other'),
+                            [ '  result = self.__eq__(other)',
+                              '  if result is NotImplemented:',
+                              '   return result',
+                              '  return not result'])
 
     if order:
         # Create and set the ordering methods.
@@ -1198,26 +1244,26 @@ def _dataclass_setstate(self, state):
 
 
 def _get_slots(cls):
-    match cls.__dict__.get('__slots__'):
+    slots = cls.__dict__.get('__slots__')
+    if slots is None:
         # `__dictoffset__` and `__weakrefoffset__` can tell us whether
         # the base type has dict/weakref slots, in a way that works correctly
         # for both Python classes and C extension types. Extension types
         # don't use `__slots__` for slot creation
-        case None:
-            slots = []
-            if getattr(cls, '__weakrefoffset__', -1) != 0:
-                slots.append('__weakref__')
-            if getattr(cls, '__dictoffset__', -1) != 0:
-                slots.append('__dict__')
-            yield from slots
-        case str(slot):
-            yield slot
-        # Slots may be any iterable, but we cannot handle an iterator
-        # because it will already be (partially) consumed.
-        case iterable if not hasattr(iterable, '__next__'):
-            yield from iterable
-        case _:
-            raise TypeError(f"Slots of '{cls.__name__}' cannot be determined")
+        slots = []
+        if getattr(cls, '__weakrefoffset__', -1) != 0:
+            slots.append('__weakref__')
+        if getattr(cls, '__dictoffset__', -1) != 0:
+            slots.append('__dict__')
+        yield from slots
+    elif isinstance(slots, basestring):
+        yield slots
+    # Slots may be any iterable, but we cannot handle an iterator
+    # because it will already be (partially) consumed.
+    elif not hasattr(slots, 'next') and not hasattr(slots, '__next__'):
+        yield from slots
+    else:
+        raise TypeError(f"Slots of '{cls.__name__}' cannot be determined")
 
 
 def _update_func_cell_for__class__(f, oldcls, newcls):
@@ -1290,7 +1336,11 @@ def _add_slots(cls, is_frozen, weakref_slot):
 
     # And finally create the class.
     qualname = getattr(cls, '__qualname__', None)
-    newcls = type(cls)(cls.__name__, cls.__bases__, cls_dict)
+    # The typing module of Python 2 keeps the bases as written, such as
+    # Generic[T], in __orig_bases__, and cannot create a class from the
+    # erased ones.
+    bases = cls.__dict__.get('__orig_bases__', cls.__bases__)
+    newcls = type(cls)(cls.__name__, bases, cls_dict)
     if qualname is not None:
         newcls.__qualname__ = qualname
 
@@ -1301,6 +1351,19 @@ def _add_slots(cls, is_frozen, weakref_slot):
         if '__setstate__' not in cls_dict:
             newcls.__setstate__ = _dataclass_setstate
 
+    _update_class_cells(cls, newcls)
+    return newcls
+
+
+def _new_style_class(cls):
+    # Recreate a classic class as a new-style class, with the same
+    # namespace.
+    newcls = type(cls.__name__, cls.__bases__ + (object,), dict(cls.__dict__))
+    _update_class_cells(cls, newcls)
+    return newcls
+
+
+def _update_class_cells(cls, newcls):
     # Fix up any closures which reference __class__.  This is used to
     # fix zero argument super so that it points to the correct class
     # (the newly created one, which we're returning) and not the
@@ -1320,10 +1383,8 @@ def _add_slots(cls, is_frozen, weakref_slot):
                 or _update_func_cell_for__class__(member.fdel, cls, newcls)):
                 break
 
-    return newcls
 
-
-def dataclass(cls=None, /, *, init=True, repr=True, eq=True, order=False,
+def dataclass(cls=None, *, init=True, repr=True, eq=True, order=False,
               unsafe_hash=False, frozen=False, match_args=True,
               kw_only=False, slots=False, weakref_slot=False):
     """Add dunder methods based on the fields defined in the class.
@@ -1572,10 +1633,10 @@ def make_dataclass(cls_name, fields, *, bases=(), namespace=None, init=True,
     # While we're looking through the field names, validate that they
     # are identifiers, are not keywords, and not duplicates.
     seen = set()
-    annotations = {}
+    annotations = collections.OrderedDict()
     defaults = {}
     for item in fields:
-        if isinstance(item, str):
+        if isinstance(item, basestring):
             name = item
             tp = 'typing.Any'
         elif len(item) == 2:
@@ -1586,7 +1647,7 @@ def make_dataclass(cls_name, fields, *, bases=(), namespace=None, init=True,
         else:
             raise TypeError(f'Invalid field: {item!r}')
 
-        if not isinstance(name, str) or not name.isidentifier():
+        if not isinstance(name, basestring) or not _IDENTIFIER_RE.match(name):
             raise TypeError(f'Field names must be valid identifiers: {name!r}')
         if keyword.iskeyword(name):
             raise TypeError(f'Field names must not be keywords: {name!r}')
@@ -1596,15 +1657,17 @@ def make_dataclass(cls_name, fields, *, bases=(), namespace=None, init=True,
         seen.add(name)
         annotations[name] = tp
 
-    # Update 'ns' with the user-supplied namespace plus our calculated values.
-    def exec_body_callback(ns):
-        ns.update(namespace)
-        ns.update(defaults)
-        ns['__annotations__'] = annotations
+    # The user-supplied namespace plus our calculated values.
+    ns = {}
+    ns.update(namespace)
+    ns.update(defaults)
+    ns['__annotations__'] = annotations
 
-    # We use `types.new_class()` instead of simply `type()` to allow dynamic creation
-    # of generic dataclasses.
-    cls = types.new_class(cls_name, bases, {}, exec_body_callback)
+    # Python 2 has no types.new_class().  type() picks the metaclass of
+    # the bases, which need a new-style class among them.
+    if not any(isinstance(b, type) for b in bases):
+        bases += (object,)
+    cls = type(cls_name, bases, ns)
 
     # For pickling to work, the __module__ variable needs to be set to the frame
     # where the dataclass is created.
@@ -1626,7 +1689,7 @@ def make_dataclass(cls_name, fields, *, bases=(), namespace=None, init=True,
                      weakref_slot=weakref_slot)
 
 
-def replace(obj, /, **changes):
+def replace(*args, **changes):
     """Return a new object replacing specified fields with new values.
 
     This is especially useful for frozen classes.  Example usage::
@@ -1640,17 +1703,23 @@ def replace(obj, /, **changes):
       c1 = replace(c, x=3)
       assert c1.x == 3 and c1.y == 2
     """
+    # Python 2 has no positional-only parameters (PEP 570).
+    if len(args) != 1:
+        raise TypeError(f'replace() takes exactly 1 positional argument '
+                        f'({len(args)} given)')
+    obj, = args
     if not _is_dataclass_instance(obj):
         raise TypeError("replace() should be called on dataclass instances")
     return _replace(obj, **changes)
 
 
-def _replace(self, /, **changes):
+def _replace(*args, **changes):
     # We're going to mutate 'changes', but that's okay because it's a
     # new dict, even if called with 'replace(self, **my_changes)'.
 
     # It's an error to have init=False fields in 'changes'.
     # If a field is not in 'changes', read its value from the provided 'self'.
+    self, = args
 
     for f in getattr(self, _FIELDS).values():
         # Only consider normal fields or InitVars.

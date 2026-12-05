@@ -8,13 +8,12 @@ import abc
 import io
 import pickle
 import inspect
-import builtins
+import __builtin__ as builtins
 import types
 import weakref
 import traceback
 import unittest
-from unittest.mock import Mock
-from typing import ClassVar, Any, List, Union, Tuple, Dict, Generic, TypeVar, Optional, Protocol, DefaultDict
+from typing import ClassVar, Any, List, Union, Tuple, Dict, Generic, TypeVar, Optional, DefaultDict
 from typing import get_type_hints
 from collections import deque, OrderedDict, namedtuple, defaultdict
 from copy import deepcopy
@@ -67,7 +66,7 @@ class TestCase(unittest.TestCase):
         expected_output = "Field(name='id',type=None," \
                            f"default=1,default_factory={MISSING!r}," \
                            "init=True,repr=False,hash=None," \
-                           "compare=True,metadata=mappingproxy({})," \
+                           "compare=True,metadata=dict_proxy({})," \
                            f"kw_only={MISSING!r}," \
                            "_field_type=None)"
 
@@ -236,13 +235,13 @@ class TestCase(unittest.TestCase):
             x: int = 15
 
         o = Base()
-        self.assertEqual(repr(o), 'TestCase.test_overwrite_fields_in_derived_class.<locals>.Base(x=15.0, y=0)')
+        self.assertEqual(repr(o), 'Base(x=15.0, y=0)')
 
         o = C1()
-        self.assertEqual(repr(o), 'TestCase.test_overwrite_fields_in_derived_class.<locals>.C1(x=15, y=0, z=10)')
+        self.assertEqual(repr(o), 'C1(x=15, y=0, z=10)')
 
         o = C1(x=5)
-        self.assertEqual(repr(o), 'TestCase.test_overwrite_fields_in_derived_class.<locals>.C1(x=5, y=0, z=10)')
+        self.assertEqual(repr(o), 'C1(x=5, y=0, z=10)')
 
     def test_field_named_self(self):
         @dataclass
@@ -309,7 +308,8 @@ class TestCase(unittest.TestCase):
         # Attribute names can shadow built-in names
         # since code generation is used.
         # Ensure that this is not happening.
-        exclusions = {'None', 'True', 'False'}
+        # print is a keyword in Python 2.
+        exclusions = {'None', 'True', 'False', 'print'}
         builtins_names = sorted(
             b for b in builtins.__dict__.keys()
             if not b.startswith('__') and b not in exclusions
@@ -327,7 +327,8 @@ class TestCase(unittest.TestCase):
         # since code generation is used.
         # Ensure that this is not happening
         # for frozen data classes.
-        exclusions = {'None', 'True', 'False'}
+        # print is a keyword in Python 2.
+        exclusions = {'None', 'True', 'False', 'print'}
         builtins_names = sorted(
             b for b in builtins.__dict__.keys()
             if not b.startswith('__') and b not in exclusions
@@ -351,16 +352,11 @@ class TestCase(unittest.TestCase):
             pass
 
         for cls in [C0, C1]:
-            with self.subTest(cls=cls):
-                self.assertEqual(cls(), cls())
-                for idx, fn in enumerate([lambda a, b: a < b,
-                                          lambda a, b: a <= b,
-                                          lambda a, b: a > b,
-                                          lambda a, b: a >= b]):
-                    with self.subTest(idx=idx):
-                        with self.assertRaisesRegex(TypeError,
-                                                    f"not supported between instances of '{cls.__name__}' and '{cls.__name__}'"):
-                            fn(cls(), cls())
+            self.assertEqual(cls(), cls())
+            # Python 2 orders all objects, so check that no ordering
+            # methods were added.
+            for name in ('__lt__', '__le__', '__gt__', '__ge__'):
+                self.assertNotIn(name, cls.__dict__)
 
         @dataclass(order=True)
         class C:
@@ -379,17 +375,12 @@ class TestCase(unittest.TestCase):
             x: int
 
         for cls in [C0, C1]:
-            with self.subTest(cls=cls):
-                self.assertEqual(cls(1), cls(1))
-                self.assertNotEqual(cls(0), cls(1))
-                for idx, fn in enumerate([lambda a, b: a < b,
-                                          lambda a, b: a <= b,
-                                          lambda a, b: a > b,
-                                          lambda a, b: a >= b]):
-                    with self.subTest(idx=idx):
-                        with self.assertRaisesRegex(TypeError,
-                                                    f"not supported between instances of '{cls.__name__}' and '{cls.__name__}'"):
-                            fn(cls(0), cls(0))
+            self.assertEqual(cls(1), cls(1))
+            self.assertNotEqual(cls(0), cls(1))
+            # Python 2 orders all objects, so check that no ordering
+            # methods were added.
+            for name in ('__lt__', '__le__', '__gt__', '__ge__'):
+                self.assertNotIn(name, cls.__dict__)
 
         @dataclass(order=True)
         class C:
@@ -414,19 +405,14 @@ class TestCase(unittest.TestCase):
             y: int
 
         for cls in [C0, C1]:
-            with self.subTest(cls=cls):
-                self.assertEqual(cls(0, 0), cls(0, 0))
-                self.assertEqual(cls(1, 2), cls(1, 2))
-                self.assertNotEqual(cls(1, 0), cls(0, 0))
-                self.assertNotEqual(cls(1, 0), cls(1, 1))
-                for idx, fn in enumerate([lambda a, b: a < b,
-                                          lambda a, b: a <= b,
-                                          lambda a, b: a > b,
-                                          lambda a, b: a >= b]):
-                    with self.subTest(idx=idx):
-                        with self.assertRaisesRegex(TypeError,
-                                                    f"not supported between instances of '{cls.__name__}' and '{cls.__name__}'"):
-                            fn(cls(0, 0), cls(0, 0))
+            self.assertEqual(cls(0, 0), cls(0, 0))
+            self.assertEqual(cls(1, 2), cls(1, 2))
+            self.assertNotEqual(cls(1, 0), cls(0, 0))
+            self.assertNotEqual(cls(1, 0), cls(1, 1))
+            # Python 2 orders all objects, so check that no ordering
+            # methods were added.
+            for name in ('__lt__', '__le__', '__gt__', '__ge__'):
+                self.assertNotIn(name, cls.__dict__)
 
         @dataclass(order=True)
         class C:
@@ -436,24 +422,21 @@ class TestCase(unittest.TestCase):
         for idx, fn in enumerate([lambda a, b: a == b,
                                   lambda a, b: a <= b,
                                   lambda a, b: a >= b]):
-            with self.subTest(idx=idx):
-                self.assertTrue(fn(C(0, 0), C(0, 0)))
+            self.assertTrue(fn(C(0, 0), C(0, 0)))
 
         for idx, fn in enumerate([lambda a, b: a < b,
                                   lambda a, b: a <= b,
                                   lambda a, b: a != b]):
-            with self.subTest(idx=idx):
-                self.assertTrue(fn(C(0, 0), C(0, 1)))
-                self.assertTrue(fn(C(0, 1), C(1, 0)))
-                self.assertTrue(fn(C(1, 0), C(1, 1)))
+            self.assertTrue(fn(C(0, 0), C(0, 1)))
+            self.assertTrue(fn(C(0, 1), C(1, 0)))
+            self.assertTrue(fn(C(1, 0), C(1, 1)))
 
         for idx, fn in enumerate([lambda a, b: a > b,
                                   lambda a, b: a >= b,
                                   lambda a, b: a != b]):
-            with self.subTest(idx=idx):
-                self.assertTrue(fn(C(0, 1), C(0, 0)))
-                self.assertTrue(fn(C(1, 0), C(0, 1)))
-                self.assertTrue(fn(C(1, 1), C(1, 0)))
+            self.assertTrue(fn(C(0, 1), C(0, 0)))
+            self.assertTrue(fn(C(1, 0), C(0, 1)))
+            self.assertTrue(fn(C(1, 1), C(1, 0)))
 
     def test_compare_subclasses(self):
         # Comparisons fail for subclasses, even if no fields
@@ -468,17 +451,13 @@ class TestCase(unittest.TestCase):
 
         for idx, (fn, expected) in enumerate([(lambda a, b: a == b, False),
                                               (lambda a, b: a != b, True)]):
-            with self.subTest(idx=idx):
-                self.assertEqual(fn(B(0), C(0)), expected)
+            self.assertEqual(fn(B(0), C(0)), expected)
 
-        for idx, fn in enumerate([lambda a, b: a < b,
-                                  lambda a, b: a <= b,
-                                  lambda a, b: a > b,
-                                  lambda a, b: a >= b]):
-            with self.subTest(idx=idx):
-                with self.assertRaisesRegex(TypeError,
-                                            "not supported between instances of 'B' and 'C'"):
-                    fn(B(0), C(0))
+        # Python 2 orders all objects, so check that no ordering
+        # methods were added.
+        for name in ('__lt__', '__le__', '__gt__', '__ge__'):
+            self.assertNotIn(name, B.__dict__)
+            self.assertNotIn(name, C.__dict__)
 
     def test_eq_order(self):
         # Test combining eq and order.
@@ -488,37 +467,36 @@ class TestCase(unittest.TestCase):
             (True,  False, 'eq_only'),
             (True,  True,  'both'),
         ]:
-            with self.subTest(eq=eq, order=order):
-                if result == 'exception':
-                    with self.assertRaisesRegex(ValueError, 'eq must be true if order is true'):
-                        @dataclass(eq=eq, order=order)
-                        class C:
-                            pass
-                else:
+            if result == 'exception':
+                with self.assertRaisesRegex(ValueError, 'eq must be true if order is true'):
                     @dataclass(eq=eq, order=order)
                     class C:
                         pass
+            else:
+                @dataclass(eq=eq, order=order)
+                class C:
+                    pass
 
-                    if result == 'neither':
-                        self.assertNotIn('__eq__', C.__dict__)
-                        self.assertNotIn('__lt__', C.__dict__)
-                        self.assertNotIn('__le__', C.__dict__)
-                        self.assertNotIn('__gt__', C.__dict__)
-                        self.assertNotIn('__ge__', C.__dict__)
-                    elif result == 'both':
-                        self.assertIn('__eq__', C.__dict__)
-                        self.assertIn('__lt__', C.__dict__)
-                        self.assertIn('__le__', C.__dict__)
-                        self.assertIn('__gt__', C.__dict__)
-                        self.assertIn('__ge__', C.__dict__)
-                    elif result == 'eq_only':
-                        self.assertIn('__eq__', C.__dict__)
-                        self.assertNotIn('__lt__', C.__dict__)
-                        self.assertNotIn('__le__', C.__dict__)
-                        self.assertNotIn('__gt__', C.__dict__)
-                        self.assertNotIn('__ge__', C.__dict__)
-                    else:
-                        assert False, f'unknown result {result!r}'
+                if result == 'neither':
+                    self.assertNotIn('__eq__', C.__dict__)
+                    self.assertNotIn('__lt__', C.__dict__)
+                    self.assertNotIn('__le__', C.__dict__)
+                    self.assertNotIn('__gt__', C.__dict__)
+                    self.assertNotIn('__ge__', C.__dict__)
+                elif result == 'both':
+                    self.assertIn('__eq__', C.__dict__)
+                    self.assertIn('__lt__', C.__dict__)
+                    self.assertIn('__le__', C.__dict__)
+                    self.assertIn('__gt__', C.__dict__)
+                    self.assertIn('__ge__', C.__dict__)
+                elif result == 'eq_only':
+                    self.assertIn('__eq__', C.__dict__)
+                    self.assertNotIn('__lt__', C.__dict__)
+                    self.assertNotIn('__le__', C.__dict__)
+                    self.assertNotIn('__gt__', C.__dict__)
+                    self.assertNotIn('__ge__', C.__dict__)
+                else:
+                    assert False, f'unknown result {result!r}'
 
     def test_field_no_default(self):
         @dataclass
@@ -528,8 +506,8 @@ class TestCase(unittest.TestCase):
         self.assertEqual(C(5).x, 5)
 
         with self.assertRaisesRegex(TypeError,
-                                    r"__init__\(\) missing 1 required "
-                                    "positional argument: 'x'"):
+                                    r"__init__\(\) takes exactly 2 arguments "
+                                    r"\(1 given\)"):
             C()
 
     def test_field_default(self):
@@ -556,14 +534,14 @@ class TestCase(unittest.TestCase):
         with self.assertRaises(TypeError):
             C()
         c = C(10)
-        self.assertEqual(repr(c), 'TestCase.test_not_in_repr.<locals>.C()')
+        self.assertEqual(repr(c), 'C()')
 
         @dataclass
         class C:
             x: int = field(repr=False)
             y: int
         c = C(10, 20)
-        self.assertEqual(repr(c), 'TestCase.test_not_in_repr.<locals>.C(y=20)')
+        self.assertEqual(repr(c), 'C(y=20)')
 
     def test_not_in_compare(self):
         @dataclass
@@ -614,19 +592,18 @@ class TestCase(unittest.TestCase):
             (None,     False,   'absent'),
             (None,     True,    'field' ),
             ]:
-            with self.subTest(hash=hash_, compare=compare):
-                @dataclass(unsafe_hash=True)
-                class C:
-                    x: int = field(compare=compare, hash=hash_, default=5)
+            @dataclass(unsafe_hash=True)
+            class C:
+                x: int = field(compare=compare, hash=hash_, default=5)
 
-                if result == 'field':
-                    # __hash__ contains the field.
-                    self.assertEqual(hash(C(5)), hash((5,)))
-                elif result == 'absent':
-                    # The field is not present in the hash.
-                    self.assertEqual(hash(C(5)), hash(()))
-                else:
-                    assert False, f'unknown result {result!r}'
+            if result == 'field':
+                # __hash__ contains the field.
+                self.assertEqual(hash(C(5)), hash((5,)))
+            elif result == 'absent':
+                # The field is not present in the hash.
+                self.assertEqual(hash(C(5)), hash(()))
+            else:
+                assert False, f'unknown result {result!r}'
 
     def test_init_false_no_default(self):
         # If init=False and no default value, then the field won't be
@@ -738,44 +715,43 @@ class TestCase(unittest.TestCase):
                                       (dict, {}, {0:1}),
                                       (set, set(), set([1])),
                                       ]:
-            with self.subTest(typ=typ):
-                # Can't use a zero-length value.
-                with self.assertRaisesRegex(ValueError,
-                                            f'mutable default {typ} for field '
-                                            'x is not allowed'):
-                    @dataclass
-                    class Point:
-                        x: typ = empty
-
-
-                # Nor a non-zero-length value
-                with self.assertRaisesRegex(ValueError,
-                                            f'mutable default {typ} for field '
-                                            'y is not allowed'):
-                    @dataclass
-                    class Point:
-                        y: typ = non_empty
-
-                # Check subtypes also fail.
-                class Subclass(typ): pass
-
-                with self.assertRaisesRegex(ValueError,
-                                            "mutable default .*Subclass'>"
-                                            " for field z is not allowed"
-                                            ):
-                    @dataclass
-                    class Point:
-                        z: typ = Subclass()
-
-                # Because this is a ClassVar, it can be mutable.
+            # Can't use a zero-length value.
+            with self.assertRaisesRegex(ValueError,
+                                        f'mutable default {typ} for field '
+                                        'x is not allowed'):
                 @dataclass
-                class UsesMutableClassVar:
-                    z: ClassVar[typ] = typ()
+                class Point:
+                    x: typ = empty
 
-                # Because this is a ClassVar, it can be mutable.
+
+            # Nor a non-zero-length value
+            with self.assertRaisesRegex(ValueError,
+                                        f'mutable default {typ} for field '
+                                        'y is not allowed'):
                 @dataclass
-                class UsesMutableClassVarWithSubType:
-                    x: ClassVar[typ] = Subclass()
+                class Point:
+                    y: typ = non_empty
+
+            # Check subtypes also fail.
+            class Subclass(typ): pass
+
+            with self.assertRaisesRegex(ValueError,
+                                        "mutable default .*Subclass'>"
+                                        " for field z is not allowed"
+                                        ):
+                @dataclass
+                class Point:
+                    z: typ = Subclass()
+
+            # Because this is a ClassVar, it can be mutable.
+            @dataclass
+            class UsesMutableClassVar:
+                z: ClassVar[typ] = typ()
+
+            # Because this is a ClassVar, it can be mutable.
+            @dataclass
+            class UsesMutableClassVarWithSubType:
+                x: ClassVar[typ] = Subclass()
 
     def test_deliberately_mutable_defaults(self):
         # If a mutable default isn't in the known list of
@@ -840,7 +816,7 @@ class TestCase(unittest.TestCase):
         self.assertNotEqual(Point3D(1, 2, 3), (1, 2, 3))
 
         # Make sure we can't unpack.
-        with self.assertRaisesRegex(TypeError, 'unpack'):
+        with self.assertRaisesRegex(TypeError, 'is not iterable'):
             x, y, z = Point3D(4, 5, 6)
 
         # Make sure another class with the same field names isn't
@@ -929,8 +905,8 @@ class TestCase(unittest.TestCase):
         class C:
             x: int=field(default=MISSING)
         with self.assertRaisesRegex(TypeError,
-                                    r'__init__\(\) missing 1 required '
-                                    'positional argument'):
+                                    r'__init__\(\) takes exactly 2 arguments '
+                                    r'\(1 given\)'):
             C()
         self.assertNotIn('x', C.__dict__)
 
@@ -938,8 +914,8 @@ class TestCase(unittest.TestCase):
         class D:
             x: int
         with self.assertRaisesRegex(TypeError,
-                                    r'__init__\(\) missing 1 required '
-                                    'positional argument'):
+                                    r'__init__\(\) takes exactly 2 arguments '
+                                    r'\(1 given\)'):
             D()
         self.assertNotIn('x', D.__dict__)
 
@@ -951,8 +927,8 @@ class TestCase(unittest.TestCase):
         class C:
             x: int=field(default_factory=MISSING)
         with self.assertRaisesRegex(TypeError,
-                                    r'__init__\(\) missing 1 required '
-                                    'positional argument'):
+                                    r'__init__\(\) takes exactly 2 arguments '
+                                    r'\(1 given\)'):
             C()
         self.assertNotIn('x', C.__dict__)
 
@@ -960,8 +936,8 @@ class TestCase(unittest.TestCase):
         class D:
             x: int=field(default=MISSING, default_factory=MISSING)
         with self.assertRaisesRegex(TypeError,
-                                    r'__init__\(\) missing 1 required '
-                                    'positional argument'):
+                                    r'__init__\(\) takes exactly 2 arguments '
+                                    r'\(1 given\)'):
             D()
         self.assertNotIn('x', D.__dict__)
 
@@ -1162,7 +1138,7 @@ class TestCase(unittest.TestCase):
             s: ClassVar      = 4000
 
         c = C(5)
-        self.assertEqual(repr(c), 'TestCase.test_class_var.<locals>.C(x=5, y=10)')
+        self.assertEqual(repr(c), 'C(x=5, y=10)')
         self.assertEqual(len(fields(C)), 2)                 # We have 2 fields.
         self.assertEqual(len(C.__annotations__), 6)         # And 4 ClassVars.
         self.assertEqual(c.z, 1000)
@@ -1220,7 +1196,7 @@ class TestCase(unittest.TestCase):
             t: ClassVar[int] = 3000
 
         c = C(5)
-        self.assertEqual(repr(C(5)), 'TestCase.test_class_var_frozen.<locals>.C(x=5, y=10)')
+        self.assertEqual(repr(C(5)), 'C(x=5, y=10)')
         self.assertEqual(len(fields(C)), 2)                 # We have 2 fields
         self.assertEqual(len(C.__annotations__), 5)         # And 3 ClassVars
         self.assertEqual(c.z, 1000)
@@ -1287,10 +1263,7 @@ class TestCase(unittest.TestCase):
         self.assertEqual(repr(InitVar[int]), 'dataclasses.InitVar[int]')
         self.assertEqual(repr(InitVar[List[int]]),
                          'dataclasses.InitVar[typing.List[int]]')
-        self.assertEqual(repr(InitVar[list[int]]),
-                         'dataclasses.InitVar[list[int]]')
-        self.assertEqual(repr(InitVar[int|str]),
-                         'dataclasses.InitVar[int | str]')
+        # Python 2 has no list[int] (PEP 585) and no int|str (PEP 604).
 
     def test_init_var_inheritance(self):
         # Note that this deliberately tests that a dataclass need not
@@ -1376,7 +1349,7 @@ class TestCase(unittest.TestCase):
         @dataclass
         class C:
             x: list = field(default_factory=list, repr=False)
-        self.assertEqual(repr(C()), 'TestCase.test_default_factory.<locals>.C()')
+        self.assertEqual(repr(C()), 'C()')
         self.assertEqual(C().x, [])
 
         # hash
@@ -1398,6 +1371,7 @@ class TestCase(unittest.TestCase):
             x: list = field(default_factory=list, compare=False)
         self.assertEqual(C(), C([1]))
 
+    @unittest.skip('needs unittest.mock (Tauthon issue #11)')
     def test_default_factory_with_no_init(self):
         # We need a factory with a side effect.
         factory = Mock()
@@ -1412,6 +1386,7 @@ class TestCase(unittest.TestCase):
         C().x
         self.assertEqual(factory.call_count, 2)
 
+    @unittest.skip('needs unittest.mock (Tauthon issue #11)')
     def test_default_factory_not_called_if_value_given(self):
         # We need a factory that we can test if it's been called.
         factory = Mock()
@@ -1527,17 +1502,17 @@ class TestCase(unittest.TestCase):
         b.__dataclass_fields__ = []
 
         for obj in a, b:
-            with self.subTest(obj=obj):
-                self.assertFalse(is_dataclass(obj))
+            self.assertFalse(is_dataclass(obj))
 
-                # Indirect tests for _is_dataclass_instance().
-                with self.assertRaisesRegex(TypeError, 'should be called on dataclass instances'):
-                    asdict(obj)
-                with self.assertRaisesRegex(TypeError, 'should be called on dataclass instances'):
-                    astuple(obj)
-                with self.assertRaisesRegex(TypeError, 'should be called on dataclass instances'):
-                    replace(obj, x=0)
+            # Indirect tests for _is_dataclass_instance().
+            with self.assertRaisesRegex(TypeError, 'should be called on dataclass instances'):
+                asdict(obj)
+            with self.assertRaisesRegex(TypeError, 'should be called on dataclass instances'):
+                astuple(obj)
+            with self.assertRaisesRegex(TypeError, 'should be called on dataclass instances'):
+                replace(obj, x=0)
 
+    @unittest.skip('needs types.GenericAlias (PEP 585)')
     def test_is_dataclass_genericalias(self):
         @dataclass
         class A(types.GenericAlias):
@@ -1590,11 +1565,12 @@ class TestCase(unittest.TestCase):
             fields(C())
 
     def test_clean_traceback_from_fields_exception(self):
-        stdout = io.StringIO()
+        # traceback writes str in Python 2.
+        stdout = io.BytesIO()
         try:
             fields(object)
         except TypeError as exc:
-            traceback.print_exception(exc, file=stdout)
+            traceback.print_exc(file=stdout)
         printed_traceback = stdout.getvalue()
         self.assertNotIn("AttributeError", printed_traceback)
         self.assertNotIn("__dataclass_fields__", printed_traceback)
@@ -1934,7 +1910,8 @@ class TestCase(unittest.TestCase):
         self.assertTrue(t[0] is not dd) # make sure defaultdict is copied
 
     def test_dynamic_class_creation(self):
-        cls_dict = {'__annotations__': {'x': int, 'y': int},
+        # dicts are not ordered in Python 2.
+        cls_dict = {'__annotations__': OrderedDict([('x', int), ('y', int)]),
                     }
 
         # Create the class.
@@ -1947,7 +1924,8 @@ class TestCase(unittest.TestCase):
         self.assertEqual(asdict(cls(1, 2)), {'x': 1, 'y': 2})
 
     def test_dynamic_class_creation_using_field(self):
-        cls_dict = {'__annotations__': {'x': int, 'y': int},
+        # dicts are not ordered in Python 2.
+        cls_dict = {'__annotations__': OrderedDict([('x', int), ('y', int)]),
                     'y': field(default=5),
                     }
 
@@ -2183,16 +2161,16 @@ class TestCase(unittest.TestCase):
         samples = [P(1), P(1, 2), Q(1), q, R(1), R(1, [2, 3, 4])]
         for sample in samples:
             for proto in range(pickle.HIGHEST_PROTOCOL + 1):
-                with self.subTest(sample=sample, proto=proto):
-                    new_sample = pickle.loads(pickle.dumps(sample, proto))
-                    self.assertEqual(sample.x, new_sample.x)
-                    self.assertEqual(sample.y, new_sample.y)
-                    self.assertIsNot(sample, new_sample)
-                    new_sample.x = 42
-                    another_new_sample = pickle.loads(pickle.dumps(new_sample, proto))
-                    self.assertEqual(new_sample.x, another_new_sample.x)
-                    self.assertEqual(sample.y, another_new_sample.y)
+                new_sample = pickle.loads(pickle.dumps(sample, proto))
+                self.assertEqual(sample.x, new_sample.x)
+                self.assertEqual(sample.y, new_sample.y)
+                self.assertIsNot(sample, new_sample)
+                new_sample.x = 42
+                another_new_sample = pickle.loads(pickle.dumps(new_sample, proto))
+                self.assertEqual(new_sample.x, another_new_sample.x)
+                self.assertEqual(sample.y, another_new_sample.y)
 
+    @unittest.skip('Python 2 has no __qualname__ (PEP 3155)')
     def test_dataclasses_qualnames(self):
         @dataclass(order=True, unsafe_hash=True, frozen=True)
         class A:
@@ -2212,7 +2190,7 @@ class TestCase(unittest.TestCase):
             '__setattr__',
             '__delattr__',
         ):
-            self.assertEqual(getattr(A, function).__qualname__, f"TestCase.test_dataclasses_qualnames.<locals>.A.{function}")
+            self.assertEqual(getattr(A, function).__qualname__, f"A.{function}")
 
         with self.assertRaisesRegex(TypeError, r"A\.__init__\(\) missing"):
             A()
@@ -2312,7 +2290,8 @@ class TestDocString(unittest.TestCase):
         class C:
             x: Union[int, type(None)] = None
 
-        self.assertDocStrEqual(C.__doc__, "C(x:Optional[int]=None)")
+        # The typing module of Python 2 shows Optional[int] as a Union.
+        self.assertDocStrEqual(C.__doc__, "C(x:Union[int, NoneType]=None)")
 
     def test_docstring_list_field(self):
         @dataclass
@@ -2420,6 +2399,7 @@ class TestInit(unittest.TestCase):
                 self.x = 2 * x
         self.assertEqual(C(5).x, 10)
 
+    @unittest.skip('needs typing.Protocol')
     def test_inherit_from_protocol(self):
         # Dataclasses inheriting from protocol should preserve their own `__init__`.
         # See bpo-45081.
@@ -2452,12 +2432,12 @@ class TestRepr(unittest.TestCase):
             y: int = 10
 
         o = C(4)
-        self.assertEqual(repr(o), 'TestRepr.test_repr.<locals>.C(x=4, y=10)')
+        self.assertEqual(repr(o), 'C(x=4, y=10)')
 
         @dataclass
         class D(C):
             x: int = 20
-        self.assertEqual(repr(D()), 'TestRepr.test_repr.<locals>.D(x=20, y=10)')
+        self.assertEqual(repr(D()), 'D(x=20, y=10)')
 
         @dataclass
         class C:
@@ -2467,15 +2447,15 @@ class TestRepr(unittest.TestCase):
             @dataclass
             class E:
                 pass
-        self.assertEqual(repr(C.D(0)), 'TestRepr.test_repr.<locals>.C.D(i=0)')
-        self.assertEqual(repr(C.E()), 'TestRepr.test_repr.<locals>.C.E()')
+        self.assertEqual(repr(C.D(0)), 'D(i=0)')
+        self.assertEqual(repr(C.E()), 'E()')
 
     def test_no_repr(self):
         # Test a class with no __repr__ and repr=False.
         @dataclass(repr=False)
         class C:
             x: int
-        self.assertIn(f'{__name__}.TestRepr.test_no_repr.<locals>.C object at',
+        self.assertIn(f'{__name__}.C object at',
                       repr(C(3)))
 
         # Test a class with a __repr__ and repr=False.
@@ -2517,7 +2497,7 @@ class TestEq(unittest.TestCase):
         # Test a class with recursive child
         @dataclass
         class C:
-            recursive: object = ...
+            recursive: object = Ellipsis
         c = C()
         c.recursive = c
         self.assertEqual(c, c)
@@ -2711,47 +2691,45 @@ class TestHash(unittest.TestCase):
             return 0
 
         def test(case, unsafe_hash, eq, frozen, with_hash, result):
-            with self.subTest(case=case, unsafe_hash=unsafe_hash, eq=eq,
-                              frozen=frozen):
-                if result != 'exception':
-                    if with_hash:
-                        @dataclass(unsafe_hash=unsafe_hash, eq=eq, frozen=frozen)
-                        class C:
-                            def __hash__(self):
-                                return 0
-                    else:
-                        @dataclass(unsafe_hash=unsafe_hash, eq=eq, frozen=frozen)
-                        class C:
-                            pass
-
-                # See if the result matches what's expected.
-                if result == 'fn':
-                    # __hash__ contains the function we generated.
-                    self.assertIn('__hash__', C.__dict__)
-                    self.assertIsNotNone(C.__dict__['__hash__'])
-
-                elif result == '':
-                    # __hash__ is not present in our class.
-                    if not with_hash:
-                        self.assertNotIn('__hash__', C.__dict__)
-
-                elif result == 'none':
-                    # __hash__ is set to None.
-                    self.assertIn('__hash__', C.__dict__)
-                    self.assertIsNone(C.__dict__['__hash__'])
-
-                elif result == 'exception':
-                    # Creating the class should cause an exception.
-                    #  This only happens with with_hash==True.
-                    assert(with_hash)
-                    with self.assertRaisesRegex(TypeError, 'Cannot overwrite attribute __hash__'):
-                        @dataclass(unsafe_hash=unsafe_hash, eq=eq, frozen=frozen)
-                        class C:
-                            def __hash__(self):
-                                return 0
-
+            if result != 'exception':
+                if with_hash:
+                    @dataclass(unsafe_hash=unsafe_hash, eq=eq, frozen=frozen)
+                    class C:
+                        def __hash__(self):
+                            return 0
                 else:
-                    assert False, f'unknown result {result!r}'
+                    @dataclass(unsafe_hash=unsafe_hash, eq=eq, frozen=frozen)
+                    class C:
+                        pass
+
+            # See if the result matches what's expected.
+            if result == 'fn':
+                # __hash__ contains the function we generated.
+                self.assertIn('__hash__', C.__dict__)
+                self.assertIsNotNone(C.__dict__['__hash__'])
+
+            elif result == '':
+                # __hash__ is not present in our class.
+                if not with_hash:
+                    self.assertNotIn('__hash__', C.__dict__)
+
+            elif result == 'none':
+                # __hash__ is set to None.
+                self.assertIn('__hash__', C.__dict__)
+                self.assertIsNone(C.__dict__['__hash__'])
+
+            elif result == 'exception':
+                # Creating the class should cause an exception.
+                #  This only happens with with_hash==True.
+                assert(with_hash)
+                with self.assertRaisesRegex(TypeError, 'Cannot overwrite attribute __hash__'):
+                    @dataclass(unsafe_hash=unsafe_hash, eq=eq, frozen=frozen)
+                    class C:
+                        def __hash__(self):
+                            return 0
+
+            else:
+                assert False, f'unknown result {result!r}'
 
         # There are 8 cases of:
         #  unsafe_hash=True/False
@@ -2871,46 +2849,45 @@ class TestHash(unittest.TestCase):
             (True,  True,  Base,   'tuple'),
             ]:
 
-            with self.subTest(frozen=frozen, eq=eq, base=base, expected=expected):
-                # First, create the class.
-                if frozen is None and eq is None:
-                    @dataclass
-                    class C(base):
-                        i: int
-                elif frozen is None:
-                    @dataclass(eq=eq)
-                    class C(base):
-                        i: int
-                elif eq is None:
-                    @dataclass(frozen=frozen)
-                    class C(base):
-                        i: int
-                else:
-                    @dataclass(frozen=frozen, eq=eq)
-                    class C(base):
-                        i: int
+            # First, create the class.
+            if frozen is None and eq is None:
+                @dataclass
+                class C(base):
+                    i: int
+            elif frozen is None:
+                @dataclass(eq=eq)
+                class C(base):
+                    i: int
+            elif eq is None:
+                @dataclass(frozen=frozen)
+                class C(base):
+                    i: int
+            else:
+                @dataclass(frozen=frozen, eq=eq)
+                class C(base):
+                    i: int
 
-                # Now, make sure it hashes as expected.
-                if expected == 'unhashable':
-                    c = C(10)
-                    with self.assertRaisesRegex(TypeError, 'unhashable type'):
-                        hash(c)
+            # Now, make sure it hashes as expected.
+            if expected == 'unhashable':
+                c = C(10)
+                with self.assertRaisesRegex(TypeError, 'unhashable type'):
+                    hash(c)
 
-                elif expected == 'base':
-                    self.assertEqual(hash(C(10)), 301)
+            elif expected == 'base':
+                self.assertEqual(hash(C(10)), 301)
 
-                elif expected == 'object':
-                    # I'm not sure what test to use here.  object's
-                    #  hash isn't based on id(), so calling hash()
-                    #  won't tell us much.  So, just check the
-                    #  function used is object's.
-                    self.assertIs(C.__hash__, object.__hash__)
+            elif expected == 'object':
+                # I'm not sure what test to use here.  object's
+                #  hash isn't based on id(), so calling hash()
+                #  won't tell us much.  So, just check the
+                #  function used is object's.
+                self.assertIs(C.__hash__, object.__hash__)
 
-                elif expected == 'tuple':
-                    self.assertEqual(hash(C(42)), hash((42,)))
+            elif expected == 'tuple':
+                self.assertEqual(hash(C(42)), hash((42,)))
 
-                else:
-                    assert False, f'unknown value for expected={expected!r}'
+            else:
+                assert False, f'unknown value for expected={expected!r}'
 
 
 class TestFrozen(unittest.TestCase):
@@ -2919,36 +2896,34 @@ class TestFrozen(unittest.TestCase):
 
     def test_frozen(self):
         for slots in (False, True):
-            with self.subTest(slots=slots):
 
-                @dataclass(frozen=True, slots=slots)
-                class C:
-                    i: int
+            @dataclass(frozen=True, slots=slots)
+            class C:
+                i: int
 
-                c = C(10)
-                self.assertEqual(c.i, 10)
-                with self.assertRaises(FrozenInstanceError):
-                    c.i = 5
-                self.assertEqual(c.i, 10)
-                with self.assertRaises(FrozenInstanceError):
-                    del c.i
-                self.assertEqual(c.i, 10)
+            c = C(10)
+            self.assertEqual(c.i, 10)
+            with self.assertRaises(FrozenInstanceError):
+                c.i = 5
+            self.assertEqual(c.i, 10)
+            with self.assertRaises(FrozenInstanceError):
+                del c.i
+            self.assertEqual(c.i, 10)
 
     def test_frozen_empty(self):
         for slots in (False, True):
-            with self.subTest(slots=slots):
 
-                @dataclass(frozen=True, slots=slots)
-                class C:
-                    pass
+            @dataclass(frozen=True, slots=slots)
+            class C:
+                pass
 
-                c = C()
-                self.assertFalse(hasattr(c, 'i'))
-                with self.assertRaises(FrozenInstanceError):
-                    c.i = 5
-                self.assertFalse(hasattr(c, 'i'))
-                with self.assertRaises(FrozenInstanceError):
-                    del c.i
+            c = C()
+            self.assertFalse(hasattr(c, 'i'))
+            with self.assertRaises(FrozenInstanceError):
+                c.i = 5
+            self.assertFalse(hasattr(c, 'i'))
+            with self.assertRaises(FrozenInstanceError):
+                del c.i
 
     def test_inherit(self):
         @dataclass(frozen=True)
@@ -2987,7 +2962,7 @@ class TestFrozen(unittest.TestCase):
         class Frozen:
             pass
 
-        class NotDataclass:
+        class NotDataclass(object):
             pass
 
         for bases in (
@@ -2996,14 +2971,13 @@ class TestFrozen(unittest.TestCase):
             (Frozen, NotDataclass),
             (NotDataclass, Frozen),
         ):
-            with self.subTest(bases=bases):
-                with self.assertRaisesRegex(
-                    TypeError,
-                    'cannot inherit non-frozen dataclass from a frozen one',
-                ):
-                    @dataclass
-                    class NotFrozenChild(*bases):
-                        pass
+            with self.assertRaisesRegex(
+                TypeError,
+                'cannot inherit non-frozen dataclass from a frozen one',
+            ):
+                @dataclass
+                class NotFrozenChild(*bases):
+                    pass
 
         for bases in (
             (NotFrozen, Frozen),
@@ -3011,21 +2985,20 @@ class TestFrozen(unittest.TestCase):
             (NotFrozen, NotDataclass),
             (NotDataclass, NotFrozen),
         ):
-            with self.subTest(bases=bases):
-                with self.assertRaisesRegex(
-                    TypeError,
-                    'cannot inherit frozen dataclass from a non-frozen one',
-                ):
-                    @dataclass(frozen=True)
-                    class FrozenChild(*bases):
-                        pass
+            with self.assertRaisesRegex(
+                TypeError,
+                'cannot inherit frozen dataclass from a non-frozen one',
+            ):
+                @dataclass(frozen=True)
+                class FrozenChild(*bases):
+                    pass
 
     def test_inherit_frozen_mutliple_inheritance_regular_mixins(self):
         @dataclass(frozen=True)
         class Frozen:
             pass
 
-        class NotDataclass:
+        class NotDataclass(object):
             pass
 
         class C1(Frozen, NotDataclass):
@@ -3090,54 +3063,51 @@ class TestFrozen(unittest.TestCase):
     #  class and without an intermediate class.
     def test_inherit_nonfrozen_from_frozen(self):
         for intermediate_class in [True, False]:
-            with self.subTest(intermediate_class=intermediate_class):
-                @dataclass(frozen=True)
-                class C:
-                    i: int
+            @dataclass(frozen=True)
+            class C:
+                i: int
 
-                if intermediate_class:
-                    class I(C): pass
-                else:
-                    I = C
+            if intermediate_class:
+                class I(C): pass
+            else:
+                I = C
 
-                with self.assertRaisesRegex(TypeError,
-                                            'cannot inherit non-frozen dataclass from a frozen one'):
-                    @dataclass
-                    class D(I):
-                        pass
+            with self.assertRaisesRegex(TypeError,
+                                        'cannot inherit non-frozen dataclass from a frozen one'):
+                @dataclass
+                class D(I):
+                    pass
 
     def test_inherit_frozen_from_nonfrozen(self):
         for intermediate_class in [True, False]:
-            with self.subTest(intermediate_class=intermediate_class):
-                @dataclass
-                class C:
-                    i: int
+            @dataclass
+            class C:
+                i: int
 
-                if intermediate_class:
-                    class I(C): pass
-                else:
-                    I = C
+            if intermediate_class:
+                class I(C): pass
+            else:
+                I = C
 
-                with self.assertRaisesRegex(TypeError,
-                                            'cannot inherit frozen dataclass from a non-frozen one'):
-                    @dataclass(frozen=True)
-                    class D(I):
-                        pass
+            with self.assertRaisesRegex(TypeError,
+                                        'cannot inherit frozen dataclass from a non-frozen one'):
+                @dataclass(frozen=True)
+                class D(I):
+                    pass
 
     def test_inherit_from_normal_class(self):
         for intermediate_class in [True, False]:
-            with self.subTest(intermediate_class=intermediate_class):
-                class C:
-                    pass
+            class C:
+                pass
 
-                if intermediate_class:
-                    class I(C): pass
-                else:
-                    I = C
+            if intermediate_class:
+                class I(C): pass
+            else:
+                I = C
 
-                @dataclass(frozen=True)
-                class D(I):
-                    i: int
+            @dataclass(frozen=True)
+            class D(I):
+                i: int
 
             d = D(10)
             with self.assertRaises(FrozenInstanceError):
@@ -3146,121 +3116,121 @@ class TestFrozen(unittest.TestCase):
     def test_non_frozen_normal_derived(self):
         # See bpo-32953 and https://github.com/python/cpython/issues/105936
         for slots in (False, True):
-            with self.subTest(slots=slots):
 
-                @dataclass(frozen=True, slots=slots)
-                class D:
-                    x: int
-                    y: int = 10
-                    z: int = 1
+            @dataclass(frozen=True, slots=slots)
+            class D:
+                x: int
+                y: int = 10
+                z: int = 1
 
-                    @property
-                    def readonly(self) -> int:
-                        return self.x
+                @property
+                def readonly(self) -> int:
+                    return self.x
 
-                    @property
-                    def prop(self) -> int:
-                        return self.z
+                @property
+                def prop(self) -> int:
+                    return self.z
 
-                    @prop.setter
-                    def prop(self, val: int) -> None:
-                        object.__setattr__(self, 'z', val)
+                @prop.setter
+                def prop(self, val: int) -> None:
+                    object.__setattr__(self, 'z', val)
 
-                    @prop.deleter
-                    def prop(self) -> None:
-                        object.__setattr__(self, 'z', 0)
+                @prop.deleter
+                def prop(self) -> None:
+                    object.__setattr__(self, 'z', 0)
 
-                d = D(5)
-                self.assertEqual(d.x, 5)
-                self.assertEqual(d.y, 10)
-                self.assertEqual(d.z, 1)
-                self.assertEqual(d.readonly, 5)
-                self.assertEqual(d.prop, 1)
+            d = D(5)
+            self.assertEqual(d.x, 5)
+            self.assertEqual(d.y, 10)
+            self.assertEqual(d.z, 1)
+            self.assertEqual(d.readonly, 5)
+            self.assertEqual(d.prop, 1)
 
-                with self.assertRaises(FrozenInstanceError):
-                    d.x = 5
-                with self.assertRaises(FrozenInstanceError):
-                    d.readonly = 5
-                with self.assertRaises(FrozenInstanceError):
-                    d.z = 5
-                with self.assertRaises(FrozenInstanceError):
-                    d.prop = 5
-                with self.assertRaises(FrozenInstanceError):
-                    del d.prop
+            with self.assertRaises(FrozenInstanceError):
+                d.x = 5
+            with self.assertRaises(FrozenInstanceError):
+                d.readonly = 5
+            with self.assertRaises(FrozenInstanceError):
+                d.z = 5
+            with self.assertRaises(FrozenInstanceError):
+                d.prop = 5
+            with self.assertRaises(FrozenInstanceError):
+                del d.prop
 
-                self.assertEqual(d.x, 5)
-                self.assertEqual(d.y, 10)
-                self.assertEqual(d.z, 1)
-                self.assertEqual(d.readonly, 5)
-                self.assertEqual(d.prop, 1)
+            self.assertEqual(d.x, 5)
+            self.assertEqual(d.y, 10)
+            self.assertEqual(d.z, 1)
+            self.assertEqual(d.readonly, 5)
+            self.assertEqual(d.prop, 1)
 
-                class S(D):
-                    pass
+            class S(D):
+                pass
 
-                s = S(3)
-                self.assertEqual(s.x, 3)
-                self.assertEqual(s.y, 10)
-                self.assertEqual(s.z, 1)
-                self.assertEqual(s.readonly, 3)
-                self.assertEqual(s.prop, 1)
-                # Can set new attrs:
-                s.cached = True
-                self.assertTrue(s.cached)
-                # Can mutate them:
-                s.cached = False
-                self.assertFalse(s.cached)
+            s = S(3)
+            self.assertEqual(s.x, 3)
+            self.assertEqual(s.y, 10)
+            self.assertEqual(s.z, 1)
+            self.assertEqual(s.readonly, 3)
+            self.assertEqual(s.prop, 1)
+            # Can set new attrs:
+            s.cached = True
+            self.assertTrue(s.cached)
+            # Can mutate them:
+            s.cached = False
+            self.assertFalse(s.cached)
 
-                # Can also change writable properties:
-                with self.assertRaisesRegex(
-                    AttributeError,
-                    'object has no setter',
-                ) as cm:
-                    s.readonly = 5
-                self.assertNotIsInstance(cm.exception, FrozenInstanceError)
-                s.prop = 2
-                self.assertEqual(s.x, 3)
-                self.assertEqual(s.readonly, 3)
-                self.assertEqual(s.prop, 2)
-                self.assertEqual(s.z, 2)
+            # Can also change writable properties:
+            with self.assertRaisesRegex(
+                AttributeError,
+                "can't set attribute",
+            ) as cm:
+                s.readonly = 5
+            self.assertNotIsInstance(cm.exception, FrozenInstanceError)
+            s.prop = 2
+            self.assertEqual(s.x, 3)
+            self.assertEqual(s.readonly, 3)
+            self.assertEqual(s.prop, 2)
+            self.assertEqual(s.z, 2)
 
-                # But can't change the frozen attributes.
-                with self.assertRaises(FrozenInstanceError):
-                    s.x = 5
-                with self.assertRaises(FrozenInstanceError):
-                    s.y = 5
-                with self.assertRaises(FrozenInstanceError):
-                    s.z = 5
-                self.assertEqual(s.x, 3)
-                self.assertEqual(s.y, 10)
-                self.assertEqual(s.z, 2)
-                self.assertIs(s.cached, False)
+            # But can't change the frozen attributes.
+            with self.assertRaises(FrozenInstanceError):
+                s.x = 5
+            with self.assertRaises(FrozenInstanceError):
+                s.y = 5
+            with self.assertRaises(FrozenInstanceError):
+                s.z = 5
+            self.assertEqual(s.x, 3)
+            self.assertEqual(s.y, 10)
+            self.assertEqual(s.z, 2)
+            self.assertIs(s.cached, False)
 
-                with self.assertRaises(FrozenInstanceError):
-                    del s.x
-                self.assertEqual(s.x, 3)
-                with self.assertRaises(FrozenInstanceError):
-                    del s.y
-                self.assertEqual(s.y, 10)
-                with self.assertRaisesRegex(
-                    AttributeError,
-                    'object has no deleter',
-                ) as cm:
-                    del s.readonly
-                self.assertNotIsInstance(cm.exception, FrozenInstanceError)
-                self.assertEqual(s.x, 3)
-                self.assertEqual(s.readonly, 3)
+            with self.assertRaises(FrozenInstanceError):
+                del s.x
+            self.assertEqual(s.x, 3)
+            with self.assertRaises(FrozenInstanceError):
+                del s.y
+            self.assertEqual(s.y, 10)
+            with self.assertRaisesRegex(
+                AttributeError,
+                "can't delete attribute",
+            ) as cm:
+                del s.readonly
+            self.assertNotIsInstance(cm.exception, FrozenInstanceError)
+            self.assertEqual(s.x, 3)
+            self.assertEqual(s.readonly, 3)
+            del s.cached
+            self.assertFalse(hasattr(s, 'cached'))
+            # Python 2 names only the attribute.
+            with self.assertRaisesRegex(
+                AttributeError,
+                "cached",
+            ) as cm:
                 del s.cached
-                self.assertFalse(hasattr(s, 'cached'))
-                with self.assertRaisesRegex(
-                    AttributeError,
-                    "object has no attribute 'cached'",
-                ) as cm:
-                    del s.cached
-                self.assertNotIsInstance(cm.exception, FrozenInstanceError)
-                del s.prop
-                self.assertEqual(s.z, 0)
-                self.assertEqual(s.prop, 0)
-                del s.prop
+            self.assertNotIsInstance(cm.exception, FrozenInstanceError)
+            del s.prop
+            self.assertEqual(s.z, 0)
+            self.assertEqual(s.prop, 0)
+            del s.prop
 
     def test_non_frozen_normal_derived_from_empty_frozen(self):
         @dataclass(frozen=True)
@@ -3330,36 +3300,33 @@ class TestFrozen(unittest.TestCase):
 
     def test_frozen_deepcopy_with_slots(self):
         # see: https://github.com/python/cpython/issues/89683
-        with self.subTest('generated __slots__'):
-            @dataclass(frozen=True, slots=True)
-            class C:
-                s: str
+        @dataclass(frozen=True, slots=True)
+        class C:
+            s: str
 
-            c = C('hello')
-            self.assertEqual(deepcopy(c), c)
+        c = C('hello')
+        self.assertEqual(deepcopy(c), c)
 
-        with self.subTest('user-defined __slots__ and no __{get,set}state__'):
-            @dataclass(frozen=True, slots=False)
-            class C:
-                __slots__ = ('s',)
-                s: str
+        @dataclass(frozen=True, slots=False)
+        class C:
+            __slots__ = ('s',)
+            s: str
 
-            # with user-defined slots, __getstate__ and __setstate__ are not
-            # automatically added, hence the error
-            err = r"^cannot\ assign\ to\ field\ 's'$"
-            self.assertRaisesRegex(FrozenInstanceError, err, deepcopy, C(''))
+        # with user-defined slots, __getstate__ and __setstate__ are not
+        # automatically added, hence the error
+        err = r"^cannot\ assign\ to\ field\ 's'$"
+        self.assertRaisesRegex(FrozenInstanceError, err, deepcopy, C(''))
 
-        with self.subTest('user-defined __slots__ and __{get,set}state__'):
-            @dataclass(frozen=True, slots=False)
-            class C:
-                __slots__ = ('s',)
-                __getstate__ = dataclasses._dataclass_getstate
-                __setstate__ = dataclasses._dataclass_setstate
+        @dataclass(frozen=True, slots=False)
+        class C:
+            __slots__ = ('s',)
+            __getstate__ = dataclasses._dataclass_getstate
+            __setstate__ = dataclasses._dataclass_setstate
 
-                s: str
+            s: str
 
-            c = C('hello')
-            self.assertEqual(deepcopy(c), c)
+        c = C('hello')
+        self.assertEqual(deepcopy(c), c)
 
 
 class TestSlots(unittest.TestCase):
@@ -3373,7 +3340,7 @@ class TestSlots(unittest.TestCase):
         #  also have a default value (of type
         #  types.MemberDescriptorType).
         with self.assertRaisesRegex(TypeError,
-                                    r"__init__\(\) missing 1 required positional argument: 'x'"):
+                                    r"__init__\(\) takes exactly 2 arguments \(1 given\)"):
             C()
 
         # We can create an instance, and assign to x.
@@ -3502,21 +3469,21 @@ class TestSlots(unittest.TestCase):
         foo: str
         bar: int
 
+    @unittest.skip('Python 2 pickles classes by __name__, so not nested ones')
     def test_frozen_pickle(self):
         # bpo-43999
 
         self.assertEqual(self.FrozenSlotsClass.__slots__, ("foo", "bar"))
         for proto in range(pickle.HIGHEST_PROTOCOL + 1):
-            with self.subTest(proto=proto):
-                obj = self.FrozenSlotsClass("a", 1)
-                p = pickle.loads(pickle.dumps(obj, protocol=proto))
-                self.assertIsNot(obj, p)
-                self.assertEqual(obj, p)
+            obj = self.FrozenSlotsClass("a", 1)
+            p = pickle.loads(pickle.dumps(obj, protocol=proto))
+            self.assertIsNot(obj, p)
+            self.assertEqual(obj, p)
 
-                obj = self.FrozenWithoutSlotsClass("a", 1)
-                p = pickle.loads(pickle.dumps(obj, protocol=proto))
-                self.assertIsNot(obj, p)
-                self.assertEqual(obj, p)
+            obj = self.FrozenWithoutSlotsClass("a", 1)
+            p = pickle.loads(pickle.dumps(obj, protocol=proto))
+            self.assertIsNot(obj, p)
+            self.assertEqual(obj, p)
 
     @dataclass(frozen=True, slots=True)
     class FrozenSlotsGetStateClass:
@@ -3558,33 +3525,31 @@ class TestSlots(unittest.TestCase):
             object.__setattr__(self, 'foo', state[0])
             object.__setattr__(self, 'bar', state[1])
 
+    @unittest.skip('Python 2 pickles classes by __name__, so not nested ones')
     def test_frozen_slots_pickle_custom_state(self):
         for proto in range(pickle.HIGHEST_PROTOCOL + 1):
-            with self.subTest(proto=proto):
-                obj = self.FrozenSlotsGetStateClass('a', 1)
-                dumped = pickle.dumps(obj, protocol=proto)
+            obj = self.FrozenSlotsGetStateClass('a', 1)
+            dumped = pickle.dumps(obj, protocol=proto)
 
-                self.assertTrue(obj.getstate_called)
-                self.assertEqual(obj, pickle.loads(dumped))
-
-        for proto in range(pickle.HIGHEST_PROTOCOL + 1):
-            with self.subTest(proto=proto):
-                obj = self.FrozenSlotsSetStateClass('a', 1)
-                obj2 = pickle.loads(pickle.dumps(obj, protocol=proto))
-
-                self.assertTrue(obj2.setstate_called)
-                self.assertEqual(obj, obj2)
+            self.assertTrue(obj.getstate_called)
+            self.assertEqual(obj, pickle.loads(dumped))
 
         for proto in range(pickle.HIGHEST_PROTOCOL + 1):
-            with self.subTest(proto=proto):
-                obj = self.FrozenSlotsAllStateClass('a', 1)
-                dumped = pickle.dumps(obj, protocol=proto)
+            obj = self.FrozenSlotsSetStateClass('a', 1)
+            obj2 = pickle.loads(pickle.dumps(obj, protocol=proto))
 
-                self.assertTrue(obj.getstate_called)
+            self.assertTrue(obj2.setstate_called)
+            self.assertEqual(obj, obj2)
 
-                obj2 = pickle.loads(dumped)
-                self.assertTrue(obj2.setstate_called)
-                self.assertEqual(obj, obj2)
+        for proto in range(pickle.HIGHEST_PROTOCOL + 1):
+            obj = self.FrozenSlotsAllStateClass('a', 1)
+            dumped = pickle.dumps(obj, protocol=proto)
+
+            self.assertTrue(obj.getstate_called)
+
+            obj2 = pickle.loads(dumped)
+            self.assertTrue(obj2.setstate_called)
+            self.assertEqual(obj, obj2)
 
     def test_slots_with_default_no_init(self):
         # Originally reported in bpo-44649.
@@ -3690,7 +3655,7 @@ class TestSlots(unittest.TestCase):
         # A *can* also specify weakref_slot=True if it wants to (gh-93521)
         @dataclass(slots=True, weakref_slot=True)
         class A(Base):
-            ...
+            pass
 
         # __weakref__ is in the base class, not A.  But an instance of A
         # is still weakref-able.
@@ -3707,7 +3672,7 @@ class TestSlots(unittest.TestCase):
 
         @dataclass(slots=True)
         class A(Base):
-            ...
+            pass
 
         # __weakref__ is in the base class, not A.  Even though A doesn't
         # specify weakref_slot, it should still be weakref-able.
@@ -3754,17 +3719,10 @@ class TestSlots(unittest.TestCase):
         self.assertTrue(A.__weakref__)
         A()
 
-        @dataclass(slots=True, weakref_slot=True)
-        class B[T2]:
-            pass
-        self.assertEqual(B.__slots__, ('__weakref__',))
-        self.assertTrue(B.__weakref__)
-        B()
-
     def test_dataclass_derived_generic_from_base(self):
         T = typing.TypeVar('T')
 
-        class RawBase: ...
+        class RawBase(object): pass
 
         @dataclass(slots=True, weakref_slot=True)
         class C1(typing.Generic[T], RawBase):
@@ -3779,17 +3737,10 @@ class TestSlots(unittest.TestCase):
         self.assertTrue(C2.__weakref__)
         C2()
 
-        @dataclass(slots=True, weakref_slot=True)
-        class D[T2](RawBase):
-            pass
-        self.assertEqual(D.__slots__, ())
-        self.assertTrue(D.__weakref__)
-        D()
-
     def test_dataclass_derived_generic_from_slotted_base(self):
         T = typing.TypeVar('T')
 
-        class WithSlots:
+        class WithSlots(object):
             __slots__ = ('a', 'b')
 
         @dataclass(slots=True, weakref_slot=True)
@@ -3805,17 +3756,10 @@ class TestSlots(unittest.TestCase):
         self.assertTrue(E2.__weakref__)
         E2()
 
-        @dataclass(slots=True, weakref_slot=True)
-        class F[T2](WithSlots):
-            pass
-        self.assertEqual(F.__slots__, ('__weakref__',))
-        self.assertTrue(F.__weakref__)
-        F()
-
     def test_dataclass_derived_generic_from_slotted_base_with_weakref(self):
         T = typing.TypeVar('T')
 
-        class WithWeakrefSlot:
+        class WithWeakrefSlot(object):
             __slots__ = ('__weakref__',)
 
         @dataclass(slots=True, weakref_slot=True)
@@ -3831,24 +3775,18 @@ class TestSlots(unittest.TestCase):
         self.assertTrue(G2.__weakref__)
         G2()
 
-        @dataclass(slots=True, weakref_slot=True)
-        class H[T2](WithWeakrefSlot):
-            pass
-        self.assertEqual(H.__slots__, ())
-        self.assertTrue(H.__weakref__)
-        H()
-
     def test_dataclass_slot_dict(self):
-        class WithDictSlot:
+        class WithDictSlot(object):
             __slots__ = ('__dict__',)
 
         @dataclass(slots=True)
-        class A(WithDictSlot): ...
+        class A(WithDictSlot): pass
 
         self.assertEqual(A.__slots__, ())
         self.assertEqual(A().__dict__, {})
         A()
 
+    @unittest.skip('needs the heap types of _testcapi of Python 3')
     @support.cpython_only
     def test_dataclass_slot_dict_ctype(self):
         # https://github.com/python/cpython/issues/123935
@@ -3868,6 +3806,7 @@ class TestSlots(unittest.TestCase):
         self.assertEqual(_testcapi.HeapCTypeWithWeakref.__dictoffset__, 0)
         self.assertEqual(DoesNotHaveDictOffset.__slots__, ('__dict__',))
 
+    @unittest.skip('Python 2 has no __init_subclass__ (PEP 487)')
     @support.cpython_only
     def test_slots_with_wrong_init_subclass(self):
         # TODO: This test is for a kinda-buggy behavior.
@@ -3924,7 +3863,7 @@ class TestSlots(unittest.TestCase):
     def test_class_cell_from_other_class(self):
         # This test fails without the "is oldcls" check in
         # _update_func_cell_for__class__.
-        class Base:
+        class Base(object):
             def meth(self):
                 return "Base"
 
@@ -3946,11 +3885,12 @@ class TestSlots(unittest.TestCase):
 
 
 class TestDescriptors(unittest.TestCase):
+    @unittest.skip('Python 2 has no __set_name__ (PEP 487)')
     def test_set_name(self):
         # See bpo-33141.
 
         # Create a descriptor.
-        class D:
+        class D(object):
             def __set_name__(self, owner, name):
                 self.name = name + 'x'
             def __get__(self, instance, owner):
@@ -3974,11 +3914,12 @@ class TestDescriptors(unittest.TestCase):
         self.assertEqual(C.c.name, 'cx')
         self.assertEqual(C().c, 1)
 
+    @unittest.skip('Python 2 has no __set_name__ (PEP 487)')
     def test_non_descriptor(self):
         # PEP 487 says __set_name__ should work on non-descriptors.
         # Create a descriptor.
 
-        class D:
+        class D(object):
             def __set_name__(self, owner, name):
                 self.name = name + 'x'
 
@@ -3987,9 +3928,10 @@ class TestDescriptors(unittest.TestCase):
             c: int=field(default=D(), init=False)
         self.assertEqual(C.c.name, 'cx')
 
+    @unittest.skip('needs unittest.mock (Tauthon issue #11)')
     def test_lookup_on_instance(self):
         # See bpo-33175.
-        class D:
+        class D(object):
             pass
 
         d = D()
@@ -4003,9 +3945,10 @@ class TestDescriptors(unittest.TestCase):
 
         self.assertEqual(d.__set_name__.call_count, 0)
 
+    @unittest.skip('needs unittest.mock (Tauthon issue #11)')
     def test_lookup_on_class(self):
         # See bpo-33175.
-        class D:
+        class D(object):
             pass
         D.__set_name__ = Mock()
 
@@ -4016,8 +3959,9 @@ class TestDescriptors(unittest.TestCase):
 
         self.assertEqual(D.__set_name__.call_count, 1)
 
+    @unittest.skip('needs unittest.mock (Tauthon issue #11)')
     def test_init_calls_set(self):
-        class D:
+        class D(object):
             pass
 
         D.__set__ = Mock()
@@ -4031,8 +3975,9 @@ class TestDescriptors(unittest.TestCase):
         c = C(5)
         self.assertEqual(D.__set__.call_count, 1)
 
+    @unittest.skip('needs unittest.mock (Tauthon issue #11)')
     def test_getting_field_calls_get(self):
-        class D:
+        class D(object):
             pass
 
         D.__set__ = Mock()
@@ -4049,8 +3994,9 @@ class TestDescriptors(unittest.TestCase):
         value = c.i
         self.assertEqual(D.__get__.call_count, 1)
 
+    @unittest.skip('needs unittest.mock (Tauthon issue #11)')
     def test_setting_field_calls_set(self):
-        class D:
+        class D(object):
             pass
 
         D.__set__ = Mock()
@@ -4066,8 +4012,9 @@ class TestDescriptors(unittest.TestCase):
         c.i = 10
         self.assertEqual(D.__set__.call_count, 1)
 
+    @unittest.skip('needs unittest.mock (Tauthon issue #11)')
     def test_setting_uninitialized_descriptor_field(self):
-        class D:
+        class D(object):
             pass
 
         D.__set__ = Mock()
@@ -4088,7 +4035,7 @@ class TestDescriptors(unittest.TestCase):
         self.assertEqual(D.__set__.call_count, 0)
 
     def test_default_value(self):
-        class D:
+        class D(object):
             def __get__(self, instance: Any, owner: object) -> int:
                 if instance is None:
                     return 100
@@ -4109,7 +4056,7 @@ class TestDescriptors(unittest.TestCase):
         self.assertEqual(c.i, 5)
 
     def test_no_default_value(self):
-        class D:
+        class D(object):
             def __get__(self, instance: Any, owner: object) -> int:
                 if instance is None:
                     raise AttributeError()
@@ -4123,7 +4070,7 @@ class TestDescriptors(unittest.TestCase):
         class C:
             i: D = D()
 
-        with self.assertRaisesRegex(TypeError, 'missing 1 required positional argument'):
+        with self.assertRaisesRegex(TypeError, r'takes exactly 2 arguments \(1 given\)'):
             c = C()
 
 class TestStringAnnotations(unittest.TestCase):
@@ -4151,17 +4098,16 @@ class TestStringAnnotations(unittest.TestCase):
                         'typing.ClassVar.[int]',
                         'typing.ClassVar+',
                         ):
-            with self.subTest(typestr=typestr):
-                @dataclass
-                class C:
-                    x: typestr
+            @dataclass
+            class C:
+                x: typestr
 
-                # x is a ClassVar, so C() takes no args.
-                C()
+            # x is a ClassVar, so C() takes no args.
+            C()
 
-                # And it won't appear in the class's dict because it doesn't
-                # have a default.
-                self.assertNotIn('x', C.__dict__)
+            # And it won't appear in the class's dict because it doesn't
+            # have a default.
+            self.assertNotIn('x', C.__dict__)
 
     def test_isnt_classvar(self):
         for typestr in ('CV',
@@ -4175,13 +4121,12 @@ class TestStringAnnotations(unittest.TestCase):
                         'dataclasses.ClassVar[int]',
                         'typingxClassVar[str]',
                         ):
-            with self.subTest(typestr=typestr):
-                @dataclass
-                class C:
-                    x: typestr
+            @dataclass
+            class C:
+                x: typestr
 
-                # x is not a ClassVar, so C() takes one arg.
-                self.assertEqual(C(10).x, 10)
+            # x is not a ClassVar, so C() takes one arg.
+            self.assertEqual(C(10).x, 10)
 
     def test_initvar(self):
         # These tests assume that both "import dataclasses" and "from
@@ -4204,15 +4149,14 @@ class TestStringAnnotations(unittest.TestCase):
                         'dataclasses.InitVar.[int]',
                         'dataclasses.InitVar+',
                         ):
-            with self.subTest(typestr=typestr):
-                @dataclass
-                class C:
-                    x: typestr
+            @dataclass
+            class C:
+                x: typestr
 
-                # x is an InitVar, so doesn't create a member.
-                with self.assertRaisesRegex(AttributeError,
-                                            "object has no attribute 'x'"):
-                    C(1).x
+            # x is an InitVar, so doesn't create a member.
+            with self.assertRaisesRegex(AttributeError,
+                                        "object has no attribute 'x'"):
+                C(1).x
 
     def test_isnt_initvar(self):
         for typestr in ('IV',
@@ -4220,13 +4164,12 @@ class TestStringAnnotations(unittest.TestCase):
                         'xdataclasses.xInitVar',
                         'typing.xInitVar[int]',
                         ):
-            with self.subTest(typestr=typestr):
-                @dataclass
-                class C:
-                    x: typestr
+            @dataclass
+            class C:
+                x: typestr
 
-                # x is not an InitVar, so there will be a member x.
-                self.assertEqual(C(10).x, 10)
+            # x is not an InitVar, so there will be a member x.
+            self.assertEqual(C(10).x, 10)
 
     def test_classvar_module_level_import(self):
         from test.test_dataclasses import dataclass_module_1
@@ -4237,37 +4180,35 @@ class TestStringAnnotations(unittest.TestCase):
         for m in (dataclass_module_1, dataclass_module_1_str,
                   dataclass_module_2, dataclass_module_2_str,
                   ):
-            with self.subTest(m=m):
-                # There's a difference in how the ClassVars are
-                # interpreted when using string annotations or
-                # not. See the imported modules for details.
-                if m.USING_STRINGS:
-                    c = m.CV(10)
-                else:
-                    c = m.CV()
-                self.assertEqual(c.cv0, 20)
+            # There's a difference in how the ClassVars are
+            # interpreted when using string annotations or
+            # not. See the imported modules for details.
+            if m.USING_STRINGS:
+                c = m.CV(10)
+            else:
+                c = m.CV()
+            self.assertEqual(c.cv0, 20)
 
 
-                # There's a difference in how the InitVars are
-                # interpreted when using string annotations or
-                # not. See the imported modules for details.
-                c = m.IV(0, 1, 2, 3, 4)
+            # There's a difference in how the InitVars are
+            # interpreted when using string annotations or
+            # not. See the imported modules for details.
+            c = m.IV(0, 1, 2, 3, 4)
 
-                for field_name in ('iv0', 'iv1', 'iv2', 'iv3'):
-                    with self.subTest(field_name=field_name):
-                        with self.assertRaisesRegex(AttributeError, f"object has no attribute '{field_name}'"):
-                            # Since field_name is an InitVar, it's
-                            # not an instance field.
-                            getattr(c, field_name)
+            for field_name in ('iv0', 'iv1', 'iv2', 'iv3'):
+                with self.assertRaisesRegex(AttributeError, f"object has no attribute '{field_name}'"):
+                    # Since field_name is an InitVar, it's
+                    # not an instance field.
+                    getattr(c, field_name)
 
-                if m.USING_STRINGS:
-                    # iv4 is interpreted as a normal field.
-                    self.assertIn('not_iv4', c.__dict__)
-                    self.assertEqual(c.not_iv4, 4)
-                else:
-                    # iv4 is interpreted as an InitVar, so it
-                    # won't exist on the instance.
-                    self.assertNotIn('not_iv4', c.__dict__)
+            if m.USING_STRINGS:
+                # iv4 is interpreted as a normal field.
+                self.assertIn('not_iv4', c.__dict__)
+                self.assertEqual(c.not_iv4, 4)
+            else:
+                # iv4 is interpreted as an InitVar, so it
+                # won't exist on the instance.
+                self.assertNotIn('not_iv4', c.__dict__)
 
     def test_text_annotations(self):
         from test.test_dataclasses import dataclass_textanno
@@ -4332,7 +4273,7 @@ class TestMakeDataclass(unittest.TestCase):
         C = make_dataclass('C',
                            [('y', int)],
                            bases=(Base1, Base2))
-        with self.assertRaisesRegex(TypeError, 'required positional'):
+        with self.assertRaisesRegex(TypeError, r'takes exactly 3 arguments \(2 given\)'):
             c = C(2)
         c = C(1, 2)
         self.assertIsInstance(c, C)
@@ -4410,66 +4351,60 @@ class TestMakeDataclass(unittest.TestCase):
     def test_pickle_support(self):
         for klass in [ByMakeDataClass, ManualModuleMakeDataClass]:
             for proto in range(pickle.HIGHEST_PROTOCOL + 1):
-                with self.subTest(proto=proto):
-                    self.assertEqual(
-                        pickle.loads(pickle.dumps(klass, proto)),
-                        klass,
-                    )
-                    self.assertEqual(
-                        pickle.loads(pickle.dumps(klass(1), proto)),
-                        klass(1),
-                    )
+                self.assertEqual(
+                    pickle.loads(pickle.dumps(klass, proto)),
+                    klass,
+                )
+                self.assertEqual(
+                    pickle.loads(pickle.dumps(klass(1), proto)),
+                    klass(1),
+                )
 
     def test_cannot_be_pickled(self):
         for klass in [WrongNameMakeDataclass, WrongModuleMakeDataclass]:
             for proto in range(pickle.HIGHEST_PROTOCOL + 1):
-                with self.subTest(proto=proto):
-                    with self.assertRaises(pickle.PickleError):
-                        pickle.dumps(klass, proto)
-                    with self.assertRaises(pickle.PickleError):
-                        pickle.dumps(klass(1), proto)
+                with self.assertRaises(pickle.PickleError):
+                    pickle.dumps(klass, proto)
+                with self.assertRaises(pickle.PickleError):
+                    pickle.dumps(klass(1), proto)
 
     def test_invalid_type_specification(self):
         for bad_field in [(),
                           (1, 2, 3, 4),
                           ]:
-            with self.subTest(bad_field=bad_field):
-                with self.assertRaisesRegex(TypeError, r'Invalid field: '):
-                    make_dataclass('C', ['a', bad_field])
+            with self.assertRaisesRegex(TypeError, r'Invalid field: '):
+                make_dataclass('C', ['a', bad_field])
 
         # And test for things with no len().
         for bad_field in [float,
                           lambda x:x,
                           ]:
-            with self.subTest(bad_field=bad_field):
-                with self.assertRaisesRegex(TypeError, r'has no len\(\)'):
-                    make_dataclass('C', ['a', bad_field])
+            with self.assertRaisesRegex(TypeError, r'has no len\(\)'):
+                make_dataclass('C', ['a', bad_field])
 
     def test_duplicate_field_names(self):
         for field in ['a', 'ab']:
-            with self.subTest(field=field):
-                with self.assertRaisesRegex(TypeError, 'Field name duplicated'):
-                    make_dataclass('C', [field, 'a', field])
+            with self.assertRaisesRegex(TypeError, 'Field name duplicated'):
+                make_dataclass('C', [field, 'a', field])
 
     def test_keyword_field_names(self):
-        for field in ['for', 'async', 'await', 'as']:
-            with self.subTest(field=field):
-                with self.assertRaisesRegex(TypeError, 'must not be keywords'):
-                    make_dataclass('C', ['a', field])
-                with self.assertRaisesRegex(TypeError, 'must not be keywords'):
-                    make_dataclass('C', [field])
-                with self.assertRaisesRegex(TypeError, 'must not be keywords'):
-                    make_dataclass('C', [field, 'a'])
+        # async and await are keywords only in an async def.
+        for field in ['for', 'print', 'exec', 'as']:
+            with self.assertRaisesRegex(TypeError, 'must not be keywords'):
+                make_dataclass('C', ['a', field])
+            with self.assertRaisesRegex(TypeError, 'must not be keywords'):
+                make_dataclass('C', [field])
+            with self.assertRaisesRegex(TypeError, 'must not be keywords'):
+                make_dataclass('C', [field, 'a'])
 
     def test_non_identifier_field_names(self):
         for field in ['()', 'x,y', '*', '2@3', '', 'little johnny tables']:
-            with self.subTest(field=field):
-                with self.assertRaisesRegex(TypeError, 'must be valid identifiers'):
-                    make_dataclass('C', ['a', field])
-                with self.assertRaisesRegex(TypeError, 'must be valid identifiers'):
-                    make_dataclass('C', [field])
-                with self.assertRaisesRegex(TypeError, 'must be valid identifiers'):
-                    make_dataclass('C', [field, 'a'])
+            with self.assertRaisesRegex(TypeError, 'must be valid identifiers'):
+                make_dataclass('C', ['a', field])
+            with self.assertRaisesRegex(TypeError, 'must be valid identifiers'):
+                make_dataclass('C', [field])
+            with self.assertRaisesRegex(TypeError, 'must be valid identifiers'):
+                make_dataclass('C', [field, 'a'])
 
     def test_underscore_field_names(self):
         # Unlike namedtuple, it's okay if dataclass field names have
@@ -4480,9 +4415,8 @@ class TestMakeDataclass(unittest.TestCase):
         # No reason to prevent weird class names, since
         # types.new_class allows them.
         for classname in ['()', 'x,y', '*', '2@3', '']:
-            with self.subTest(classname=classname):
-                C = make_dataclass(classname, ['a', 'b'])
-                self.assertEqual(C.__name__, classname)
+            C = make_dataclass(classname, ['a', 'b'])
+            self.assertEqual(C.__name__, classname)
 
 class TestReplace(unittest.TestCase):
     def test(self):
@@ -4632,7 +4566,7 @@ class TestReplace(unittest.TestCase):
 
         c = C(None)
         c.f = c
-        self.assertEqual(repr(c), "TestReplace.test_recursive_repr.<locals>.C(f=...)")
+        self.assertEqual(repr(c), "C(f=...)")
 
     def test_recursive_repr_two_attrs(self):
         @dataclass
@@ -4643,8 +4577,7 @@ class TestReplace(unittest.TestCase):
         c = C(None, None)
         c.f = c
         c.g = c
-        self.assertEqual(repr(c), "TestReplace.test_recursive_repr_two_attrs"
-                                  ".<locals>.C(f=..., g=...)")
+        self.assertEqual(repr(c), "C(f=..., g=...)")
 
     def test_recursive_repr_indirection(self):
         @dataclass
@@ -4659,9 +4592,7 @@ class TestReplace(unittest.TestCase):
         d = D(None)
         c.f = d
         d.f = c
-        self.assertEqual(repr(c), "TestReplace.test_recursive_repr_indirection"
-                                  ".<locals>.C(f=TestReplace.test_recursive_repr_indirection"
-                                  ".<locals>.D(f=...))")
+        self.assertEqual(repr(c), "C(f=D(f=...))")
 
     def test_recursive_repr_indirection_two(self):
         @dataclass
@@ -4682,10 +4613,7 @@ class TestReplace(unittest.TestCase):
         c.f = d
         d.f = e
         e.f = c
-        self.assertEqual(repr(c), "TestReplace.test_recursive_repr_indirection_two"
-                                  ".<locals>.C(f=TestReplace.test_recursive_repr_indirection_two"
-                                  ".<locals>.D(f=TestReplace.test_recursive_repr_indirection_two"
-                                  ".<locals>.E(f=...)))")
+        self.assertEqual(repr(c), "C(f=D(f=E(f=...)))")
 
     def test_recursive_repr_misc_attrs(self):
         @dataclass
@@ -4695,8 +4623,7 @@ class TestReplace(unittest.TestCase):
 
         c = C(None, 1)
         c.f = c
-        self.assertEqual(repr(c), "TestReplace.test_recursive_repr_misc_attrs"
-                                  ".<locals>.C(f=..., g=1)")
+        self.assertEqual(repr(c), "C(f=..., g=1)")
 
     ## def test_initvar(self):
     ##     @dataclass
@@ -4714,7 +4641,7 @@ class TestReplace(unittest.TestCase):
 
 class TestAbstract(unittest.TestCase):
     def test_abc_implementation(self):
-        class Ordered(abc.ABC):
+        class Ordered(metaclass=abc.ABCMeta):
             @abc.abstractmethod
             def __lt__(self, other):
                 pass
@@ -4733,7 +4660,7 @@ class TestAbstract(unittest.TestCase):
         self.assertGreater(Date(2020,12,25), Date(2020,8,31))
 
     def test_maintain_abc(self):
-        class A(abc.ABC):
+        class A(metaclass=abc.ABCMeta):
             @abc.abstractmethod
             def foo(self):
                 pass
@@ -4745,7 +4672,7 @@ class TestAbstract(unittest.TestCase):
             day: 'int'
 
         self.assertTrue(inspect.isabstract(Date))
-        msg = "class Date without an implementation for abstract method 'foo'"
+        msg = "Can't instantiate abstract class Date with abstract methods foo"
         self.assertRaisesRegex(TypeError, msg, Date)
 
 
@@ -4905,7 +4832,7 @@ class TestKeywordArgs(unittest.TestCase):
             b: int
             c: int
         A(3, c=5, b=4)
-        msg = "takes 2 positional arguments but 4 were given"
+        msg = r"takes exactly 2 positional arguments \(4 given\)"
         with self.assertRaisesRegex(TypeError, msg):
             A(3, 4, 5)
 
@@ -4917,7 +4844,7 @@ class TestKeywordArgs(unittest.TestCase):
             b: int
             c: int
         B(a=3, b=4, c=5)
-        msg = "takes 1 positional argument but 4 were given"
+        msg = r"takes exactly 1 positional argument \(4 given\)"
         with self.assertRaisesRegex(TypeError, msg):
             B(3, 4, 5)
 
@@ -4953,7 +4880,7 @@ class TestKeywordArgs(unittest.TestCase):
             b: int
             c: int
         A(3, c=5, b=4)
-        msg = "takes 2 positional arguments but 4 were given"
+        msg = r"takes exactly 2 positional arguments \(4 given\)"
         with self.assertRaisesRegex(TypeError, msg):
             A(3, 4, 5)
 
@@ -5086,6 +5013,10 @@ class TestKeywordArgs(unittest.TestCase):
                            kw_only=True)
         self.assertTrue(fields(B)[0].kw_only)
         self.assertFalse(fields(B)[1].kw_only)
+
+
+def test_main():
+    support.run_unittest(__name__)
 
 
 if __name__ == '__main__':
