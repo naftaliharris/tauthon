@@ -3,6 +3,7 @@
 import os
 import sys
 import imp
+from _ast import PyCF_DEFAULT_UTF8
 import os.path
 from types import ModuleType
 
@@ -278,7 +279,8 @@ class ImpLoader:
             mod_type = self.etc[2]
             if mod_type==imp.PY_SOURCE:
                 source = self.get_source(fullname)
-                self.code = compile(source, self.filename, 'exec')
+                self.code = compile(source, self.filename, 'exec',
+                                    PyCF_DEFAULT_UTF8)
             elif mod_type==imp.PY_COMPILED:
                 self._reopen()
                 try:

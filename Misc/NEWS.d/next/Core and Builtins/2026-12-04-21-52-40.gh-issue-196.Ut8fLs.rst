@@ -1,0 +1,7 @@
+Source files without an encoding declaration are UTF-8 (:pep:`3120`) also
+when they are not imported but compiled from their content: ``python -m``,
+:func:`runpy.run_path`, :mod:`zipimport`, :mod:`py_compile` and
+:mod:`compileall`, so that installed ``.pyc`` files are right.  These loaders
+pass the new :func:`compile` flag :data:`ast.PyCF_DEFAULT_UTF8`; strings
+compiled without it, and source that is not valid UTF-8, keep their meaning
+of Python 2.7.

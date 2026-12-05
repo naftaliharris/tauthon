@@ -231,7 +231,8 @@ from_node(const node *n, PyCompilerFlags *flags,
     } else if (TYPE(n) == encoding_decl) {
         c.c_encoding = STR(n);
         n = CHILD(n, 0);
-    } else if (unicode_default) {
+    } else if (unicode_default ||
+               (flags && flags->cf_flags & PyCF_DEFAULT_UTF8)) {
         c.c_encoding = "utf-8";
     } else {
         c.c_encoding = NULL;

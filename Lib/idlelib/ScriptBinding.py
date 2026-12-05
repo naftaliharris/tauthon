@@ -22,6 +22,7 @@ import re
 import string
 import tabnanny
 import tokenize
+from _ast import PyCF_DEFAULT_UTF8
 import tkMessageBox
 from idlelib import PyShell
 
@@ -99,7 +100,7 @@ class ScriptBinding:
         try:
             try:
                 # If successful, return the compiled code
-                return compile(source, filename, "exec")
+                return compile(source, filename, "exec", PyCF_DEFAULT_UTF8)
             except (SyntaxError, OverflowError, ValueError) as err:
                 try:
                     msg, (errorfilename, lineno, offset, line) = err

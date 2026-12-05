@@ -28,6 +28,17 @@ helper provided in this module.  The result will be a tree of objects whose
 classes all inherit from :class:`ast.AST`.  An abstract syntax tree can be
 compiled into a Python code object using the built-in :func:`compile` function.
 
+.. data:: PyCF_DEFAULT_UTF8
+
+   A flag for :func:`compile`: the source is the content of a source file, so
+   without an encoding declaration it is UTF-8 (:pep:`3120`), as for a module
+   that is imported.  Source that is not valid UTF-8, and any byte string
+   compiled without the flag, is read as in Python 2.7.
+   :mod:`py_compile`, :mod:`compileall`, :mod:`runpy`, :mod:`pkgutil` and
+   :mod:`zipimport` compile source files with it.
+
+   .. versionadded:: 2.8
+
 
 Node classes
 ------------

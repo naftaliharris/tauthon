@@ -21,6 +21,7 @@ import __builtin__
 # for the DirectoryImporter
 import struct
 import marshal
+from _ast import PyCF_DEFAULT_UTF8
 
 __all__ = ["ImportManager","Importer","BuiltinImporter"]
 
@@ -425,7 +426,7 @@ def _compile(pathname, timestamp):
     codestring = open(pathname, 'rU').read()
     if codestring and codestring[-1] != '\n':
         codestring = codestring + '\n'
-    code = __builtin__.compile(codestring, pathname, 'exec')
+    code = __builtin__.compile(codestring, pathname, 'exec', PyCF_DEFAULT_UTF8)
 
     # try to cache the compiled code
     try:

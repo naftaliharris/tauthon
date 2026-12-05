@@ -13,6 +13,7 @@ import threading
 import io
 
 import linecache
+from _ast import PyCF_DEFAULT_UTF8
 from code import InteractiveInterpreter
 from platform import python_version, system
 
@@ -651,7 +652,8 @@ class ModifiedInterpreter(InteractiveInterpreter):
         if source is None:
             source = open(filename, "r").read()
         try:
-            code = compile(source, filename, "exec", dont_inherit=True)
+            code = compile(source, filename, "exec", PyCF_DEFAULT_UTF8,
+                           dont_inherit=True)
         except (OverflowError, SyntaxError):
             self.tkconsole.resetoutput()
             print('*** Error in script or command!\n'

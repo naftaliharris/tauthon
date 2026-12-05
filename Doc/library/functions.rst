@@ -235,6 +235,11 @@ section.
    can be found as the :attr:`~__future__._Feature.compiler_flag` attribute on
    the :class:`~__future__._Feature` instance in the :mod:`__future__` module.
 
+   A byte string *source* without an encoding declaration (see :pep:`263`) is
+   read as in Python 2.7.  Source files are UTF-8 by default (:pep:`3120`);
+   to compile the content of a source file the same way, pass
+   :data:`ast.PyCF_DEFAULT_UTF8` in *flags*.
+
    This function raises :exc:`SyntaxError` if the compiled source is invalid,
    and :exc:`TypeError` if the source contains null bytes.
 
@@ -263,6 +268,9 @@ section.
    .. versionchanged:: 2.7
       Allowed use of Windows and Mac newlines.  Also input in ``'exec'`` mode
       does not have to end in a newline anymore.
+
+   .. versionchanged:: 2.8
+      Added the :data:`ast.PyCF_DEFAULT_UTF8` flag.
 
 
 .. class:: complex([real[, imag]])
