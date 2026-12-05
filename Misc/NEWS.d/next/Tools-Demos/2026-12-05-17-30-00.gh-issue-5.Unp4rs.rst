@@ -1,0 +1,3 @@
+Demo/parser/unparse.py writes the syntax Tauthon added: ``@`` and ``@=``,
+``yield from``, ``nonlocal``, annotations and ``->``, keyword-only arguments
+and class keywords such as ``metaclass=``, so that test_unparse passes again.
