@@ -178,6 +178,36 @@ What's new in Tauthon
     *More info: [PEP 3132](https://www.python.org/dev/peps/pep-3132/)*
 
 
+* ### "raise ... from ..." Syntax
+
+    ```python
+    >>> try:
+    ...     {}['config']
+    ... except KeyError as e:
+    ...     raise RuntimeError('no configuration') from e
+    ...
+    Traceback (most recent call last):
+      File "<stdin>", line 2, in <module>
+    KeyError: 'config'
+
+    The above exception was the direct cause of the following exception:
+
+    Traceback (most recent call last):
+      File "<stdin>", line 4, in <module>
+    RuntimeError: no configuration
+    ```
+
+    `raise ... from None` leaves the cause out. The exception gets
+    `__cause__` and `__suppress_context__` in its `__dict__`, and its cause
+    `__traceback__`, as `future.utils.raise_from` sets them on Python 2.
+    Caveat: Exceptions are not chained implicitly (`__context__`), and only
+    exceptions raised this way get these attributes, so that code for Python
+    2.7 that sets them itself keeps working as before.
+
+    *More info: [PEP 3134](https://www.python.org/dev/peps/pep-3134/),
+                [PEP 415](https://www.python.org/dev/peps/pep-0415/)*
+
+
 * ### "typing" Module
 
     ```python

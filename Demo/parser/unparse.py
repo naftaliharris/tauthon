@@ -188,6 +188,9 @@ class Unparser:
         if t.tback:
             self.write(", ")
             self.dispatch(t.tback)
+        if t.cause:
+            self.write(" from ")
+            self.dispatch(t.cause)
 
     def _TryExcept(self, t):
         self.fill("try")

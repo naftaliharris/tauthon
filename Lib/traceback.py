@@ -107,7 +107,31 @@ def extract_tb(tb, limit = None):
     return list
 
 
-def print_exception(etype, value, tb, limit=None, file=None):
+_cause_message = (
+    "\nThe above exception was the direct cause "
+    "of the following exception:\n")
+
+def _iter_chain(etype, value, tb, seen=None):
+    # Exception chaining (PEP 3134), explicit part: the cause of
+    # raise ... from ... comes before the exception.  A __cause__ that
+    # code merely assigned is not shown, as in Python 2.7.
+    if seen is None:
+        seen = set()
+    if isinstance(value, BaseException):
+        seen.add(id(value))
+        cause = getattr(value, '__cause__', None)
+        if (getattr(value, '__suppress_context__', False) and
+                isinstance(cause, BaseException) and
+                id(cause) not in seen):
+            cause_tb = getattr(cause, '__traceback__', None)
+            if not isinstance(cause_tb, types.TracebackType):
+                cause_tb = None
+            for item in _iter_chain(type(cause), cause, cause_tb, seen):
+                yield item
+            yield None, _cause_message, None
+    yield etype, value, tb
+
+def print_exception(etype, value, tb, limit=None, file=None, chain=True):
     """Print exception up to 'limit' stack trace entries from 'tb' to 'file'.
 
     This differs from print_tb() in the following ways: (1) if
@@ -117,17 +141,28 @@ def print_exception(etype, value, tb, limit=None, file=None):
     appropriate format, it prints the line where the syntax error
     occurred with a caret on the next line indicating the approximate
     position of the error.
+
+    If chain is true (the default), the cause of an exception raised
+    with "raise ... from ..." is printed first, as the interpreter does.
     """
     if file is None:
         file = sys.stderr
-    if tb:
-        _print(file, 'Traceback (most recent call last):')
-        print_tb(tb, limit, file)
-    lines = format_exception_only(etype, value)
-    for line in lines:
-        _print(file, line, '')
+    if chain:
+        values = _iter_chain(etype, value, tb)
+    else:
+        values = [(etype, value, tb)]
+    for etype, value, tb in values:
+        if etype is None:
+            _print(file, value)
+            continue
+        if tb:
+            _print(file, 'Traceback (most recent call last):')
+            print_tb(tb, limit, file)
+        lines = format_exception_only(etype, value)
+        for line in lines:
+            _print(file, line, '')
 
-def format_exception(etype, value, tb, limit = None):
+def format_exception(etype, value, tb, limit = None, chain=True):
     """Format a stack trace and the exception information.
 
     The arguments have the same meaning as the corresponding arguments
@@ -136,12 +171,19 @@ def format_exception(etype, value, tb, limit = None):
     these lines are concatenated and printed, exactly the same text is
     printed as does print_exception().
     """
-    if tb:
-        list = ['Traceback (most recent call last):\n']
-        list = list + format_tb(tb, limit)
+    list = []
+    if chain:
+        values = _iter_chain(etype, value, tb)
     else:
-        list = []
-    list = list + format_exception_only(etype, value)
+        values = [(etype, value, tb)]
+    for etype, value, tb in values:
+        if etype is None:
+            list.append(value + '\n')
+            continue
+        if tb:
+            list.append('Traceback (most recent call last):\n')
+            list.extend(format_tb(tb, limit))
+        list.extend(format_exception_only(etype, value))
     return list
 
 def format_exception_only(etype, value):
@@ -234,7 +276,7 @@ def _some_str(value):
     return '<unprintable %s object>' % type(value).__name__
 
 
-def print_exc(limit=None, file=None):
+def print_exc(limit=None, file=None, chain=True):
     """Shorthand for 'print_exception(sys.exc_type, sys.exc_value, sys.exc_traceback, limit, file)'.
     (In fact, it uses sys.exc_info() to retrieve the same information
     in a thread-safe way.)"""
@@ -242,21 +284,21 @@ def print_exc(limit=None, file=None):
         file = sys.stderr
     try:
         etype, value, tb = sys.exc_info()
-        print_exception(etype, value, tb, limit, file)
+        print_exception(etype, value, tb, limit, file, chain)
     finally:
         etype = value = tb = None
 
 
-def format_exc(limit=None):
+def format_exc(limit=None, chain=True):
     """Like print_exc() but return a string."""
     try:
         etype, value, tb = sys.exc_info()
-        return ''.join(format_exception(etype, value, tb, limit))
+        return ''.join(format_exception(etype, value, tb, limit, chain))
     finally:
         etype = value = tb = None
 
 
-def print_last(limit=None, file=None):
+def print_last(limit=None, file=None, chain=True):
     """This is a shorthand for 'print_exception(sys.last_type,
     sys.last_value, sys.last_traceback, limit, file)'."""
     if not hasattr(sys, "last_type"):
@@ -264,7 +306,7 @@ def print_last(limit=None, file=None):
     if file is None:
         file = sys.stderr
     print_exception(sys.last_type, sys.last_value, sys.last_traceback,
-                    limit, file)
+                    limit, file, chain)
 
 
 def print_stack(f=None, limit=None, file=None):

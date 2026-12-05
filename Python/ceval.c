@@ -649,6 +649,7 @@ enum why_code {
 };
 
 static enum why_code do_raise(PyObject *, PyObject *, PyObject *);
+static enum why_code do_raise_from(PyObject *, PyObject *);
 static int unpack_iterable(PyObject *, int, int, PyObject **);
 
 /* Records whether tracing is on for any thread.  Counts the number of
@@ -2122,6 +2123,14 @@ PyEval_EvalFrameEx(PyFrameObject *f, int throwflag)
             }
             break;
             }
+
+        TARGET_NOARG(RAISE_FROM)
+        {
+            v = POP(); /* cause */
+            w = POP(); /* exc */
+            why = do_raise_from(w, v);
+            break;
+        }
 
         TARGET_NOARG(RETURN_VALUE)
         {
@@ -4308,6 +4317,124 @@ do_raise(PyObject *type, PyObject *value, PyObject *tb)
     Py_XDECREF(value);
     Py_XDECREF(type);
     Py_XDECREF(tb);
+    return WHY_EXCEPTION;
+}
+
+#define IS_BASE_EXCEPTION_CLASS(x) \
+    (PyType_Check(x) && PyType_IsSubtype((PyTypeObject *)(x), \
+                                         (PyTypeObject *)PyExc_BaseException))
+#define IS_BASE_EXCEPTION(x) \
+    PyObject_TypeCheck((x), (PyTypeObject *)PyExc_BaseException)
+
+/* Sets an attribute of exception chaining in the __dict__ of exc, where
+   code for Python 2.7 (future.utils.raise_from, Django) keeps them too. */
+static int
+set_chaining_attr(PyObject *exc, const char *name, PyObject *value)
+{
+    int res;
+    PyObject *key = PyString_InternFromString(name);
+    if (key == NULL)
+        return -1;
+    res = PyObject_GenericSetAttr(exc, key, value);
+    Py_DECREF(key);
+    return res;
+}
+
+/* raise exc from cause (PEP 3134); "from None" (PEP 415) suppresses the
+   context.  As in Python 3, exc and cause derive from BaseException; the
+   other forms of raise stay those of 2.7.  The exception gets __cause__
+   and __suppress_context__ in its __dict__; exceptions that are not
+   raised this way do not have them, as in 2.7.  Steals the references to
+   exc and cause. */
+static enum why_code
+do_raise_from(PyObject *exc, PyObject *cause)
+{
+    PyThreadState *tstate = PyThreadState_GET();
+    PyObject *type = NULL, *value = NULL, *fixed_cause = NULL;
+    PyObject **dictptr;
+
+    if (IS_BASE_EXCEPTION_CLASS(exc)) {
+        type = exc;
+        exc = NULL;
+        value = PyObject_CallObject(type, NULL);
+        if (value == NULL)
+            goto raise_error;
+        if (!IS_BASE_EXCEPTION(value)) {
+            PyErr_Format(PyExc_TypeError,
+                         "calling %s() should have returned an instance of "
+                         "BaseException, not '%s'",
+                         ((PyTypeObject *)type)->tp_name,
+                         Py_TYPE(value)->tp_name);
+            goto raise_error;
+        }
+    }
+    else if (IS_BASE_EXCEPTION(exc)) {
+        value = exc;
+        exc = NULL;
+        type = (PyObject *)Py_TYPE(value);
+        Py_INCREF(type);
+    }
+    else {
+        PyErr_SetString(PyExc_TypeError,
+                        "exceptions must derive from BaseException");
+        goto raise_error;
+    }
+
+    if (IS_BASE_EXCEPTION_CLASS(cause)) {
+        fixed_cause = PyObject_CallObject(cause, NULL);
+        if (fixed_cause == NULL)
+            goto raise_error;
+        if (!IS_BASE_EXCEPTION(fixed_cause)) {
+            PyErr_Format(PyExc_TypeError,
+                         "calling %s() should have returned an instance of "
+                         "BaseException, not '%s'",
+                         ((PyTypeObject *)cause)->tp_name,
+                         Py_TYPE(fixed_cause)->tp_name);
+            goto raise_error;
+        }
+    }
+    else if (IS_BASE_EXCEPTION(cause)) {
+        fixed_cause = cause;
+        Py_INCREF(fixed_cause);
+    }
+    else if (cause != Py_None) {
+        PyErr_SetString(PyExc_TypeError,
+                        "exception causes must derive from BaseException");
+        goto raise_error;
+    }
+
+    /* Python 2.7 does not keep the traceback in the exception.  In the
+       usual case, except E as e: raise X from e, the cause is the
+       exception being handled: give it __traceback__, if it has none, so
+       that the chain can be printed. */
+    if (fixed_cause != NULL && fixed_cause == tstate->exc_value &&
+        tstate->exc_traceback != NULL &&
+        PyTraceBack_Check(tstate->exc_traceback)) {
+        dictptr = _PyObject_GetDictPtr(fixed_cause);
+        if (dictptr == NULL || *dictptr == NULL ||
+            PyDict_GetItemString(*dictptr, "__traceback__") == NULL) {
+            if (set_chaining_attr(fixed_cause, "__traceback__",
+                                  tstate->exc_traceback) < 0)
+                goto raise_error;
+        }
+    }
+
+    if (set_chaining_attr(value, "__cause__",
+                          fixed_cause != NULL ? fixed_cause : Py_None) < 0 ||
+        set_chaining_attr(value, "__suppress_context__", Py_True) < 0)
+        goto raise_error;
+
+    Py_XDECREF(fixed_cause);
+    Py_DECREF(cause);
+    PyErr_Restore(type, value, NULL);
+    return WHY_EXCEPTION;
+
+ raise_error:
+    Py_XDECREF(exc);
+    Py_XDECREF(cause);
+    Py_XDECREF(type);
+    Py_XDECREF(value);
+    Py_XDECREF(fixed_cause);
     return WHY_EXCEPTION;
 }
 

@@ -130,6 +130,7 @@ static char *Raise_fields[]={
         "type",
         "inst",
         "tback",
+        "cause",
 };
 static PyTypeObject *TryExcept_type;
 static char *TryExcept_fields[]={
@@ -774,7 +775,7 @@ static int init_types(void)
         if (!With_type) return 0;
         AsyncWith_type = make_type("AsyncWith", stmt_type, AsyncWith_fields, 2);
         if (!AsyncWith_type) return 0;
-        Raise_type = make_type("Raise", stmt_type, Raise_fields, 3);
+        Raise_type = make_type("Raise", stmt_type, Raise_fields, 4);
         if (!Raise_type) return 0;
         TryExcept_type = make_type("TryExcept", stmt_type, TryExcept_fields, 3);
         if (!TryExcept_type) return 0;
@@ -1445,8 +1446,8 @@ AsyncWith(asdl_seq * items, asdl_seq * body, int lineno, int col_offset,
 }
 
 stmt_ty
-Raise(expr_ty type, expr_ty inst, expr_ty tback, int lineno, int col_offset,
-      PyArena *arena)
+Raise(expr_ty type, expr_ty inst, expr_ty tback, expr_ty cause, int lineno, int
+      col_offset, PyArena *arena)
 {
         stmt_ty p;
         p = (stmt_ty)PyArena_Malloc(arena, sizeof(*p));
@@ -1456,6 +1457,7 @@ Raise(expr_ty type, expr_ty inst, expr_ty tback, int lineno, int col_offset,
         p->v.Raise.type = type;
         p->v.Raise.inst = inst;
         p->v.Raise.tback = tback;
+        p->v.Raise.cause = cause;
         p->lineno = lineno;
         p->col_offset = col_offset;
         return p;
@@ -2793,6 +2795,11 @@ ast2obj_stmt(void* _o)
                 value = ast2obj_expr(o->v.Raise.tback);
                 if (!value) goto failed;
                 if (PyObject_SetAttrString(result, "tback", value) == -1)
+                        goto failed;
+                Py_DECREF(value);
+                value = ast2obj_expr(o->v.Raise.cause);
+                if (!value) goto failed;
+                if (PyObject_SetAttrString(result, "cause", value) == -1)
                         goto failed;
                 Py_DECREF(value);
                 break;
@@ -5138,6 +5145,7 @@ obj2ast_stmt(PyObject* obj, stmt_ty* out, PyArena* arena)
                 expr_ty type;
                 expr_ty inst;
                 expr_ty tback;
+                expr_ty cause;
 
                 if (PyObject_HasAttrString(obj, "type")) {
                         int res;
@@ -5172,7 +5180,19 @@ obj2ast_stmt(PyObject* obj, stmt_ty* out, PyArena* arena)
                 } else {
                         tback = NULL;
                 }
-                *out = Raise(type, inst, tback, lineno, col_offset, arena);
+                if (PyObject_HasAttrString(obj, "cause")) {
+                        int res;
+                        tmp = PyObject_GetAttrString(obj, "cause");
+                        if (tmp == NULL) goto failed;
+                        res = obj2ast_expr(tmp, &cause, arena);
+                        if (res != 0) goto failed;
+                        Py_XDECREF(tmp);
+                        tmp = NULL;
+                } else {
+                        cause = NULL;
+                }
+                *out = Raise(type, inst, tback, cause, lineno, col_offset,
+                             arena);
                 if (*out == NULL) goto failed;
                 return 0;
         }

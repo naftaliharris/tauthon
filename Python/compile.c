@@ -945,6 +945,8 @@ opcode_stack_effect(int opcode, int oparg)
 
         case RAISE_VARARGS:
             return -oparg;
+        case RAISE_FROM:
+            return -2;
 #define NARGS(o) (((o) % 256) + 2*(((o) / 256) % 256))
         case CALL_FUNCTION:
             return -NARGS(oparg);
@@ -2536,6 +2538,13 @@ compiler_visit_stmt(struct compiler *c, stmt_ty s)
     case If_kind:
         return compiler_if(c, s);
     case Raise_kind:
+        if (s->v.Raise.cause) {
+            /* raise type from cause (PEP 3134) */
+            VISIT(c, expr, s->v.Raise.type);
+            VISIT(c, expr, s->v.Raise.cause);
+            ADDOP(c, RAISE_FROM);
+            break;
+        }
         n = 0;
         if (s->v.Raise.type) {
             VISIT(c, expr, s->v.Raise.type);

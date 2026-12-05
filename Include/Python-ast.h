@@ -166,6 +166,7 @@ struct _stmt {
                         expr_ty type;
                         expr_ty inst;
                         expr_ty tback;
+                        expr_ty cause;
                 } Raise;
                 
                 struct {
@@ -487,9 +488,9 @@ stmt_ty _Py_With(expr_ty context_expr, expr_ty optional_vars, asdl_seq * body,
 #define AsyncWith(a0, a1, a2, a3, a4) _Py_AsyncWith(a0, a1, a2, a3, a4)
 stmt_ty _Py_AsyncWith(asdl_seq * items, asdl_seq * body, int lineno, int
                       col_offset, PyArena *arena);
-#define Raise(a0, a1, a2, a3, a4, a5) _Py_Raise(a0, a1, a2, a3, a4, a5)
-stmt_ty _Py_Raise(expr_ty type, expr_ty inst, expr_ty tback, int lineno, int
-                  col_offset, PyArena *arena);
+#define Raise(a0, a1, a2, a3, a4, a5, a6) _Py_Raise(a0, a1, a2, a3, a4, a5, a6)
+stmt_ty _Py_Raise(expr_ty type, expr_ty inst, expr_ty tback, expr_ty cause, int
+                  lineno, int col_offset, PyArena *arena);
 #define TryExcept(a0, a1, a2, a3, a4, a5) _Py_TryExcept(a0, a1, a2, a3, a4, a5)
 stmt_ty _Py_TryExcept(asdl_seq * body, asdl_seq * handlers, asdl_seq * orelse,
                       int lineno, int col_offset, PyArena *arena);

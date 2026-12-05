@@ -2742,13 +2742,27 @@ ast_for_flow_stmt(struct compiling *c, const node *n)
             }
         case raise_stmt:
             if (NCH(ch) == 1)
-                return Raise(NULL, NULL, NULL, LINENO(n), n->n_col_offset,
-                             c->c_arena);
+                return Raise(NULL, NULL, NULL, NULL, LINENO(n),
+                             n->n_col_offset, c->c_arena);
             else if (NCH(ch) == 2) {
                 expr_ty expression = ast_for_expr(c, CHILD(ch, 1));
                 if (!expression)
                     return NULL;
-                return Raise(expression, NULL, NULL, LINENO(n),
+                return Raise(expression, NULL, NULL, NULL, LINENO(n),
+                             n->n_col_offset, c->c_arena);
+            }
+            else if (NCH(ch) == 4 && TYPE(CHILD(ch, 2)) == NAME) {
+                /* raise_stmt: 'raise' test 'from' test (PEP 3134) */
+                expr_ty expression, cause;
+
+                expression = ast_for_expr(c, CHILD(ch, 1));
+                if (!expression)
+                    return NULL;
+                cause = ast_for_expr(c, CHILD(ch, 3));
+                if (!cause)
+                    return NULL;
+
+                return Raise(expression, NULL, NULL, cause, LINENO(n),
                              n->n_col_offset, c->c_arena);
             }
             else if (NCH(ch) == 4) {
@@ -2761,8 +2775,8 @@ ast_for_flow_stmt(struct compiling *c, const node *n)
                 if (!expr2)
                     return NULL;
 
-                return Raise(expr1, expr2, NULL, LINENO(n), n->n_col_offset,
-                             c->c_arena);
+                return Raise(expr1, expr2, NULL, NULL, LINENO(n),
+                             n->n_col_offset, c->c_arena);
             }
             else if (NCH(ch) == 6) {
                 expr_ty expr1, expr2, expr3;
@@ -2777,8 +2791,8 @@ ast_for_flow_stmt(struct compiling *c, const node *n)
                 if (!expr3)
                     return NULL;
 
-                return Raise(expr1, expr2, expr3, LINENO(n), n->n_col_offset,
-                             c->c_arena);
+                return Raise(expr1, expr2, expr3, NULL, LINENO(n),
+                             n->n_col_offset, c->c_arena);
             }
         default:
             PyErr_Format(PyExc_SystemError,

@@ -1235,111 +1235,197 @@ PyErr_PrintEx(int set_sys_last_vars)
     Py_XDECREF(tb);
 }
 
+static void
+print_exception(PyObject *f, PyObject *exception, PyObject *value,
+                PyObject *tb)
+{
+    int err = 0;
+    Py_INCREF(value);
+    if (tb && tb != Py_None)
+        err = PyTraceBack_Print(tb, f);
+    if (err == 0 &&
+        PyObject_HasAttrString(value, "print_file_and_line"))
+    {
+        PyObject *message;
+        const char *filename, *text;
+        int lineno, offset;
+        if (!parse_syntax_error(value, &message, &filename,
+                                &lineno, &offset, &text))
+            PyErr_Clear();
+        else {
+            char buf[10];
+            PyFile_WriteString("  File \"", f);
+            if (filename == NULL)
+                PyFile_WriteString("<string>", f);
+            else
+                PyFile_WriteString(filename, f);
+            PyFile_WriteString("\", line ", f);
+            PyOS_snprintf(buf, sizeof(buf), "%d", lineno);
+            PyFile_WriteString(buf, f);
+            PyFile_WriteString("\n", f);
+            if (text != NULL)
+                print_error_text(f, offset, text);
+            Py_DECREF(value);
+            value = message;
+            /* Can't be bothered to check all those
+               PyFile_WriteString() calls */
+            if (PyErr_Occurred())
+                err = -1;
+        }
+    }
+    if (err) {
+        /* Don't do anything else */
+    }
+    else if (PyExceptionClass_Check(exception)) {
+        PyObject* moduleName;
+        char* className = PyExceptionClass_Name(exception);
+        if (className != NULL) {
+            char *dot = strrchr(className, '.');
+            if (dot != NULL)
+                className = dot+1;
+        }
+
+        moduleName = PyObject_GetAttrString(exception, "__module__");
+        if (moduleName == NULL)
+            err = PyFile_WriteString("<unknown>", f);
+        else {
+            char* modstr = PyString_AsString(moduleName);
+            if (modstr && strcmp(modstr, "exceptions"))
+            {
+                err = PyFile_WriteString(modstr, f);
+                err += PyFile_WriteString(".", f);
+            }
+            Py_DECREF(moduleName);
+        }
+        if (err == 0) {
+            if (className == NULL)
+                  err = PyFile_WriteString("<unknown>", f);
+            else
+                  err = PyFile_WriteString(className, f);
+        }
+    }
+    else
+        err = PyFile_WriteObject(exception, f, Py_PRINT_RAW);
+    if (err == 0 && (value != Py_None)) {
+        PyObject *s = PyObject_Str(value);
+        /* only print colon if the str() of the
+           object is not the empty string
+        */
+        if (s == NULL) {
+            PyErr_Clear();
+            err = -1;
+            PyFile_WriteString(": <exception str() failed>", f);
+        }
+        else if (!PyString_Check(s) ||
+                 PyString_GET_SIZE(s) != 0)
+            err = PyFile_WriteString(": ", f);
+        if (err == 0)
+          err = PyFile_WriteObject(s, f, Py_PRINT_RAW);
+        Py_XDECREF(s);
+    }
+    /* try to write a newline in any case */
+    if (err < 0) {
+        PyErr_Clear();
+    }
+    err += PyFile_WriteString("\n", f);
+    Py_DECREF(value);
+    /* If an error happened here, don't show it.
+       XXX This is wrong, but too many callers rely on this behavior. */
+    if (err != 0)
+        PyErr_Clear();
+}
+
+static const char cause_message[] =
+    "\nThe above exception was the direct cause "
+    "of the following exception:\n\n";
+
+/* An attribute of exception chaining, from the __dict__ of exc, where
+   raise ... from ... keeps them; borrowed reference or NULL. */
+static PyObject *
+chaining_attr(PyObject *exc, const char *name)
+{
+    PyObject **dictptr = _PyObject_GetDictPtr(exc);
+    if (dictptr == NULL || *dictptr == NULL || !PyDict_Check(*dictptr))
+        return NULL;
+    return PyDict_GetItemString(*dictptr, name);
+}
+
+/* Exception chaining (PEP 3134), explicit part: the cause of
+   raise ... from ... is printed before the exception.  A __cause__ that
+   code merely assigned, without __suppress_context__, is not, as in
+   Python 2.7. */
+static void
+print_exception_recursive(PyObject *f, PyObject *exception, PyObject *value,
+                          PyObject *tb, PyObject *seen)
+{
+    int err = 0, res;
+    PyObject *suppress, *cause, *cause_tb, *value_id, *cause_id;
+
+    if (seen != NULL &&
+        PyObject_TypeCheck(value, (PyTypeObject *)PyExc_BaseException)) {
+        value_id = PyLong_FromVoidPtr(value);
+        if (value_id == NULL || PySet_Add(seen, value_id) == -1)
+            PyErr_Clear();
+        else {
+            suppress = chaining_attr(value, "__suppress_context__");
+            cause = chaining_attr(value, "__cause__");
+            if (suppress != NULL && PyObject_IsTrue(suppress) > 0 &&
+                cause != NULL &&
+                PyObject_TypeCheck(cause,
+                                   (PyTypeObject *)PyExc_BaseException)) {
+                cause_id = PyLong_FromVoidPtr(cause);
+                if (cause_id == NULL) {
+                    res = -1;
+                }
+                else {
+                    res = PySet_Contains(seen, cause_id);
+                    Py_DECREF(cause_id);
+                }
+                if (res == -1)
+                    PyErr_Clear();
+                if (res == 0) {
+                    Py_INCREF(cause);
+                    cause_tb = chaining_attr(cause, "__traceback__");
+                    if (cause_tb != NULL && !PyTraceBack_Check(cause_tb))
+                        cause_tb = NULL;
+                    Py_XINCREF(cause_tb);
+                    print_exception_recursive(
+                        f, (PyObject *)Py_TYPE(cause), cause, cause_tb,
+                        seen);
+                    Py_XDECREF(cause_tb);
+                    Py_DECREF(cause);
+                    err |= PyFile_WriteString(cause_message, f);
+                }
+            }
+            PyErr_Clear();
+        }
+        Py_XDECREF(value_id);
+    }
+    print_exception(f, exception, value, tb);
+    if (err != 0)
+        PyErr_Clear();
+}
+
 void
 PyErr_Display(PyObject *exception, PyObject *value, PyObject *tb)
 {
-    int err = 0;
+    PyObject *seen;
     PyObject *f = PySys_GetObject("stderr");
-    Py_INCREF(value);
     if (f == NULL || f == Py_None)
         fprintf(stderr, "lost sys.stderr\n");
     else {
         if (Py_FlushLine())
             PyErr_Clear();
         fflush(stdout);
-        if (tb && tb != Py_None)
-            err = PyTraceBack_Print(tb, f);
-        if (err == 0 &&
-            PyObject_HasAttrString(value, "print_file_and_line"))
-        {
-            PyObject *message;
-            const char *filename, *text;
-            int lineno, offset;
-            if (!parse_syntax_error(value, &message, &filename,
-                                    &lineno, &offset, &text))
-                PyErr_Clear();
-            else {
-                char buf[10];
-                PyFile_WriteString("  File \"", f);
-                if (filename == NULL)
-                    PyFile_WriteString("<string>", f);
-                else
-                    PyFile_WriteString(filename, f);
-                PyFile_WriteString("\", line ", f);
-                PyOS_snprintf(buf, sizeof(buf), "%d", lineno);
-                PyFile_WriteString(buf, f);
-                PyFile_WriteString("\n", f);
-                if (text != NULL)
-                    print_error_text(f, offset, text);
-                Py_DECREF(value);
-                value = message;
-                /* Can't be bothered to check all those
-                   PyFile_WriteString() calls */
-                if (PyErr_Occurred())
-                    err = -1;
-            }
-        }
-        if (err) {
-            /* Don't do anything else */
-        }
-        else if (PyExceptionClass_Check(exception)) {
-            PyObject* moduleName;
-            char* className = PyExceptionClass_Name(exception);
-            if (className != NULL) {
-                char *dot = strrchr(className, '.');
-                if (dot != NULL)
-                    className = dot+1;
-            }
-
-            moduleName = PyObject_GetAttrString(exception, "__module__");
-            if (moduleName == NULL)
-                err = PyFile_WriteString("<unknown>", f);
-            else {
-                char* modstr = PyString_AsString(moduleName);
-                if (modstr && strcmp(modstr, "exceptions"))
-                {
-                    err = PyFile_WriteString(modstr, f);
-                    err += PyFile_WriteString(".", f);
-                }
-                Py_DECREF(moduleName);
-            }
-            if (err == 0) {
-                if (className == NULL)
-                      err = PyFile_WriteString("<unknown>", f);
-                else
-                      err = PyFile_WriteString(className, f);
-            }
-        }
-        else
-            err = PyFile_WriteObject(exception, f, Py_PRINT_RAW);
-        if (err == 0 && (value != Py_None)) {
-            PyObject *s = PyObject_Str(value);
-            /* only print colon if the str() of the
-               object is not the empty string
-            */
-            if (s == NULL) {
-                PyErr_Clear();
-                err = -1;
-                PyFile_WriteString(": <exception str() failed>", f);
-            }
-            else if (!PyString_Check(s) ||
-                     PyString_GET_SIZE(s) != 0)
-                err = PyFile_WriteString(": ", f);
-            if (err == 0)
-              err = PyFile_WriteObject(s, f, Py_PRINT_RAW);
-            Py_XDECREF(s);
-        }
-        /* try to write a newline in any case */
-        if (err < 0) {
+        /* We choose to ignore seen being possibly NULL, and report
+           at least the main exception (it could be a MemoryError).
+        */
+        seen = PySet_New(NULL);
+        if (seen == NULL)
             PyErr_Clear();
-        }
-        err += PyFile_WriteString("\n", f);
+        print_exception_recursive(f, exception, value, tb, seen);
+        Py_XDECREF(seen);
     }
-    Py_DECREF(value);
-    /* If an error happened here, don't show it.
-       XXX This is wrong, but too many callers rely on this behavior. */
-    if (err != 0)
-        PyErr_Clear();
 }
 
 PyObject *

@@ -449,7 +449,10 @@ class Transformer:
         return Yield(value, lineno=nodelist[0][2])
 
     def raise_stmt(self, nodelist):
-        # raise: [test [',' test [',' test]]]
+        # raise: [test ['from' test | ',' test [',' test]]]
+        if len(nodelist) == 4 and nodelist[2][0] == token.NAME:
+            raise SyntaxError, ("raise ... from ... is not supported by "
+                                "the compiler package")
         if len(nodelist) > 5:
             expr3 = self.com_node(nodelist[5])
         else:

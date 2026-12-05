@@ -181,8 +181,27 @@ BaseException_repr(PyBaseExceptionObject *self)
 static PyObject *
 BaseException_reduce(PyBaseExceptionObject *self)
 {
-    if (self->args && self->dict)
+    PyObject *state, *res;
+
+    if (self->args && self->dict) {
+        /* A traceback cannot be pickled.  raise ... from ... keeps one in
+           the cause (PEP 3134), as code for Python 2.7 does by hand;
+           leave it out of the state, as Python 3 does. */
+        if (PyDict_Check(self->dict) &&
+            PyDict_GetItemString(self->dict, "__traceback__") != NULL) {
+            state = PyDict_Copy(self->dict);
+            if (state == NULL)
+                return NULL;
+            if (PyDict_DelItemString(state, "__traceback__") < 0) {
+                Py_DECREF(state);
+                return NULL;
+            }
+            res = PyTuple_Pack(3, Py_TYPE(self), self->args, state);
+            Py_DECREF(state);
+            return res;
+        }
         return PyTuple_Pack(3, Py_TYPE(self), self->args, self->dict);
+    }
     else
         return PyTuple_Pack(2, Py_TYPE(self), self->args);
 }

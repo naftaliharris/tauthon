@@ -1238,6 +1238,8 @@ symtable_visit_stmt(struct symtable *st, stmt_ty s)
                 if (s->v.Raise.tback)
                     VISIT(st, expr, s->v.Raise.tback);
             }
+            if (s->v.Raise.cause)
+                VISIT(st, expr, s->v.Raise.cause);
         }
         break;
     case TryExcept_kind:

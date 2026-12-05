@@ -40,7 +40,7 @@ module Python version "$Revision$"
 	      | AsyncWith(withitem* items, stmt* body)
 
 	      -- 'type' is a bad name
-	      | Raise(expr? type, expr? inst, expr? tback)
+	      | Raise(expr? type, expr? inst, expr? tback, expr? cause)
 	      | TryExcept(stmt* body, excepthandler* handlers, stmt* orelse)
 	      | TryFinally(stmt* body, stmt* finalbody)
 	      | Assert(expr test, expr? msg)
