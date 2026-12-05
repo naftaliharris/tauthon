@@ -295,6 +295,12 @@ class TestNtpath(unittest.TestCase):
         else:
             tester('ntpath.abspath("C:\\")', "C:\\")
 
+    @unittest.skipUnless(sys.platform == 'win32', 'needs nt._getfullpathname')
+    def test_abspath_long_bytes(self):
+        # Longer than the fixed buffer _getfullpathname() used for str
+        path = 'C:\\' + '\\'.join(['x' * 50] * 12)
+        self.assertEqual(ntpath.abspath(path), ntpath.normpath(path))
+
     def test_relpath(self):
         tester('ntpath.relpath("a")', 'a')
         tester('ntpath.relpath(os.path.abspath("a"))', 'a')
