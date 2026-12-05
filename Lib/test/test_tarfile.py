@@ -3080,7 +3080,7 @@ class TestExtractionFilters(unittest.TestCase):
         tempdir = os.path.join(TEMPDIR, 'test127987')
         def chmod(path, mode):
             target_path = os.path.realpath(path)
-            if tarfile._commonpath([target_path, tempdir]) != tempdir:
+            if os.path.commonpath([target_path, tempdir]) != tempdir:
                 raise Exception("should not try to chmod anything outside the destination", target_path)
 
         outside_tree_dir = os.path.join(TEMPDIR, 'outside_tree_dir')
@@ -3389,43 +3389,6 @@ class TestExtractionFilters(unittest.TestCase):
 
         with self.check_context(arc.open(errorlevel='boo!'), filtererror_filter):
             self.expect_exception(TypeError)  # errorlevel is not int
-
-    def test_commonpath(self):
-        def check(paths, expected):
-            self.assertEqual(tarfile._commonpath(paths), expected)
-        def check_error(exc, paths):
-            self.assertRaises(exc, tarfile._commonpath, paths)
-
-        self.assertRaises(ValueError, tarfile._commonpath, [])
-        check_error(ValueError, ['/usr', 'usr'])
-        check_error(ValueError, ['usr', '/usr'])
-
-        check(['/usr/local'], '/usr/local')
-        check(['/usr/local', '/usr/local'], '/usr/local')
-        check(['/usr/local/', '/usr/local'], '/usr/local')
-        check(['/usr/local/', '/usr/local/'], '/usr/local')
-        check(['/usr//local', '//usr/local'], '/usr/local')
-        check(['/usr/./local', '/./usr/local'], '/usr/local')
-        check(['/', '/dev'], '/')
-        check(['/usr', '/dev'], '/')
-        check(['/usr/lib/', '/usr/lib/python3'], '/usr/lib')
-        check(['/usr/lib/', '/usr/lib64/'], '/usr')
-
-        check(['/usr/lib', '/usr/lib64'], '/usr')
-        check(['/usr/lib/', '/usr/lib64'], '/usr')
-
-        check(['spam'], 'spam')
-        check(['spam', 'spam'], 'spam')
-        check(['spam', 'alot'], '')
-        check(['and/jam', 'and/spam'], 'and')
-        check(['and//jam', 'and/spam//'], 'and')
-        check(['and/./jam', './and/spam'], 'and')
-        check(['and/jam', 'and/spam', 'alot'], '')
-        check(['and/jam', 'and/spam', 'and'], 'and')
-
-        check([''], '')
-        check(['', 'spam/alot'], '')
-        check_error(ValueError, ['', '/spam/alot'])
 
 class OffsetValidationTests(unittest.TestCase):
     tarname = tmpname

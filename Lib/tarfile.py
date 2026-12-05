@@ -327,43 +327,6 @@ def filemode(mode):
     return "".join(perm)
 
 
-# Return the longest common sub-path of the sequence of paths given as input.
-# The paths are not normalized before comparing them (this is the
-# responsibility of the caller). Any trailing separator is stripped from the
-# returned path.
-
-def _commonpath(paths):
-    """Given a sequence of path names, returns the longest common sub-path."""
-
-    if not paths:
-        raise ValueError('_commonpath() arg is an empty sequence')
-
-    paths = tuple(map(str, paths))
-    sep = '/'
-    curdir = '.'
-
-    raised_exception = False
-    try:
-        isabs, = set(p[:1] == sep for p in paths)
-    except ValueError:
-        raised_exception = True
-    if raised_exception:
-        raise ValueError("Can't mix absolute and relative paths")
-
-    split_paths = [path.split(sep) for path in paths]
-    split_paths = [[c for c in s if c and c != curdir] for s in split_paths]
-    s1 = min(split_paths)
-    s2 = max(split_paths)
-    common = s1
-    for i, c in enumerate(s1):
-        if c != s2[i]:
-            common = s1[:i]
-            break
-
-    prefix = sep if isabs else sep[:0]
-    return prefix + sep.join(common)
-
-
 class TarError(Exception):
     """Base exception."""
     pass
@@ -1029,7 +992,7 @@ def _get_filtered_attrs(member, dest_path, for_data=True):
     # Ensure we stay in the destination
     target_path = os.path.realpath(os.path.join(dest_path, name),
                                    strict=os.path.ALLOW_MISSING)
-    if _commonpath([target_path, dest_path]) != dest_path:
+    if os.path.commonpath([target_path, dest_path]) != dest_path:
         raise OutsideDestinationError(member, target_path)
     # Limit permissions (no high bits, and go-w)
     mode = member.mode
@@ -1078,7 +1041,7 @@ def _get_filtered_attrs(member, dest_path, for_data=True):
                                            member.linkname)
             target_path = os.path.realpath(target_path,
                                            strict=os.path.ALLOW_MISSING)
-            if _commonpath([target_path, dest_path]) != dest_path:
+            if os.path.commonpath([target_path, dest_path]) != dest_path:
                 raise LinkOutsideDestinationError(member, target_path)
     return new_attrs
 
