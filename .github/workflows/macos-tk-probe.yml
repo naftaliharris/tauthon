@@ -1,0 +1,34 @@
+name: macOS Tk probe
+on:
+  push:
+    branches:
+      - ci/macos-tk-probe
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '26.6'
+
+      - name: Build as the CI does
+        run: |
+          brew install xquartz --cask
+          ./configure CPPFLAGS="-I$(brew --prefix openssl@3)/include" LDFLAGS="-L$(brew --prefix openssl@3)/lib"
+          make -j"$(sysctl -n hw.ncpu)"
+          py=./tauthon; [ -x "$py" ] || py=./tauthon.exe
+          echo "py=$py" >> $GITHUB_ENV
+          info="$(sw_vers -productVersion) $(uname -m); pkg-config tk: $(pkg-config --modversion tk 2>&1);"
+          info="$info patchlevel: $($py -c 'import Tkinter; print(Tkinter.Tcl().call("info", "patchlevel"))' 2>&1);"
+          info="$info windowingsystem: $($py -c 'import Tkinter; r = Tkinter.Tk(); print(r.tk.call("tk", "windowingsystem")); r.destroy()' 2>&1);"
+          info="$info managername: $(launchctl managername 2>&1);"
+          info="$info _tkinter links: $(otool -L build/lib.*/_tkinter.so | tail -n +2 | awk '{print $1}' | tr '\n' ' ')"
+          echo "::notice title=environment::$info"
+
+      - name: Every ttk and Tkinter GUI test on its own
+        run: $py .github/probe/tkprobe.py test_ttk test_tkinter
