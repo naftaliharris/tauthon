@@ -68,6 +68,20 @@ Summary -- Release highlights
 
    *More info:*\ `PEP 492`_\ *,*\ `Tutorial`_
 
+-  .. rubric:: Asynchronous Comprehensions
+      :name: asynchronous-comprehensions
+
+   .. code:: python
+
+      result = [i async for i in aiter() if i % 2]
+      result = {await fun() for fun in funcs}
+
+   List, set and dictionary comprehensions in ``async def`` functions
+   may use ``async for`` and ``await``; generator expressions cannot, as
+   Tauthon has no asynchronous generators.
+
+   *More info:*\ `PEP 530`_
+
 -  .. rubric:: Argument-less “super”
       :name: argument-less-super
 
@@ -349,6 +363,7 @@ Summary -- Release highlights
 .. _PEP 3107: https://www.python.org/dev/peps/pep-3107/
 .. _PEP 3102: https://www.python.org/dev/peps/pep-3102/
 .. _PEP 492: https://www.python.org/dev/peps/pep-0492/
+.. _PEP 530: https://www.python.org/dev/peps/pep-0530/
 .. _Tutorial: http://www.snarky.ca/how-the-heck-does-async-await-work-in-python-3-5
 .. _PEP 3135: https://www.python.org/dev/peps/pep-3135/
 .. _API Docs super: https://docs.python.org/3/library/functions.html#super

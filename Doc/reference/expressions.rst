@@ -182,7 +182,7 @@ brackets:
 .. productionlist::
    list_display: "[" [`expression_list` | `list_comprehension`] "]"
    list_comprehension: `expression` `list_for`
-   list_for: "for" `target_list` "in" `old_expression_list` [`list_iter`]
+   list_for: ["async"] "for" `target_list` "in" `old_expression_list` [`list_iter`]
    old_expression_list: `old_expression` [("," `old_expression`)+ [","]]
    old_expression: `or_test` | `old_lambda_expr`
    list_iter: `list_for` | `list_if`
@@ -222,7 +222,7 @@ Common syntax elements for comprehensions are:
 
 .. productionlist::
    comprehension: `expression` `comp_for`
-   comp_for: "for" `target_list` "in" `or_test` [`comp_iter`]
+   comp_for: ["async"] "for" `target_list` "in" `or_test` [`comp_iter`]
    comp_iter: `comp_for` | `comp_if`
    comp_if: "if" `expression_nocond` [`comp_iter`]
 
@@ -235,6 +235,17 @@ each time the innermost block is reached.
 
 Note that the comprehension is executed in a separate scope, so names assigned
 to in the target list don't "leak" in the enclosing scope.
+
+In an ``async def`` function, a list, set or dictionary comprehension
+may use ``async for`` clauses to iterate over asynchronous iterators,
+and ``await`` expressions.  Such an asynchronous comprehension suspends
+the coroutine function in which it appears.  A comprehension that contains an
+asynchronous comprehension is asynchronous too.  Generator expressions cannot
+be asynchronous, as Tauthon has no asynchronous generators.  See also
+:pep:`530`.
+
+.. versionadded:: 2.8
+   Asynchronous comprehensions.
 
 
 .. _genexpr:

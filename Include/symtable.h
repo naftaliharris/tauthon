@@ -44,6 +44,9 @@ typedef struct _symtable_entry {
     unsigned ste_needs_class_closure : 1; /* for class scopes, true if a
                                              closure over __class__
                                              should be created */
+    unsigned ste_coroutine : 1;   /* true if namespace is a coroutine:
+                                     an async function, or a comprehension
+                                     with await or async for */
     int ste_lineno;          /* first line of block */
     int ste_opt_lineno;      /* lineno of last exec or import * */
     int ste_tmpname;         /* counter for listcomp temp vars */

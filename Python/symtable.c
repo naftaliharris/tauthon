@@ -76,6 +76,7 @@ ste_new(struct symtable *st, identifier name, _Py_block_ty block,
     ste->ste_generator = 0;
     ste->ste_returns_value = 0;
     ste->ste_needs_class_closure = 0;
+    ste->ste_coroutine = 0;
 
     if (PyDict_SetItem(st->st_symbols, ste->ste_id, (PyObject *)ste) < 0)
         goto fail;
@@ -1149,6 +1150,7 @@ symtable_visit_stmt(struct symtable *st, stmt_ty s)
         if (!symtable_enter_block(st, s->v.AsyncFunctionDef.name,
                                   FunctionBlock, (void *)s, s->lineno))
             return 0;
+        st->st_cur->ste_coroutine = 1;
         VISIT_IN_BLOCK(st, arguments, s->v.AsyncFunctionDef.args, s);
         VISIT_SEQ_IN_BLOCK(st, stmt, s->v.AsyncFunctionDef.body, s);
         if (!symtable_exit_block(st, s))
@@ -1430,6 +1432,7 @@ symtable_visit_expr(struct symtable *st, expr_ty e)
     case Await_kind:
          VISIT(st, expr, e->v.Await.value);
          st->st_cur->ste_generator = 1;
+         st->st_cur->ste_coroutine = 1;
          break;
     case Compare_kind:
         VISIT(st, expr, e->v.Compare.left);
@@ -1663,6 +1666,10 @@ symtable_visit_comprehension(struct symtable *st, comprehension_ty lc)
     VISIT(st, expr, lc->target);
     VISIT(st, expr, lc->iter);
     VISIT_SEQ(st, expr, lc->ifs);
+    if (lc->is_async) {
+        st->st_cur->ste_generator = 1;
+        st->st_cur->ste_coroutine = 1;
+    }
     return 1;
 }
 
@@ -1723,10 +1730,16 @@ symtable_handle_comprehension(struct symtable *st, expr_ty e,
 {
     int is_generator = (e->kind == GeneratorExp_kind);
     int needs_tmp = !is_generator;
+    int is_coroutine;
     comprehension_ty outermost = ((comprehension_ty)
                                     asdl_seq_GET(generators, 0));
     /* Outermost iterator is evaluated in current scope */
     VISIT(st, expr, outermost->iter);
+    if (outermost->is_async) {
+        /* awaits the asynchronous iterator */
+        st->st_cur->ste_generator = 1;
+        st->st_cur->ste_coroutine = 1;
+    }
     /* Create comprehension scope for the rest */
     if (!scope_name ||
         !symtable_enter_block(st, scope_name, FunctionBlock, (void *)e, 0)) {
@@ -1746,6 +1759,10 @@ symtable_handle_comprehension(struct symtable *st, expr_ty e,
         symtable_exit_block(st, (void *)e);
         return 0;
     }
+    if (outermost->is_async) {
+        st->st_cur->ste_generator = 1;
+        st->st_cur->ste_coroutine = 1;
+    }
     VISIT_IN_BLOCK(st, expr, outermost->target, (void*)e);
     VISIT_SEQ_IN_BLOCK(st, expr, outermost->ifs, (void*)e);
     VISIT_SEQ_TAIL_IN_BLOCK(st, comprehension,
@@ -1753,7 +1770,8 @@ symtable_handle_comprehension(struct symtable *st, expr_ty e,
     if (value)
         VISIT_IN_BLOCK(st, expr, value, (void*)e);
     VISIT_IN_BLOCK(st, expr, elt, (void*)e);
-    if (Py_Py3kWarningFlag && st->st_cur->ste_generator) {
+    if (Py_Py3kWarningFlag && st->st_cur->ste_generator &&
+        !st->st_cur->ste_coroutine) {
         const char *msg = (
             (e->kind == SetComp_kind) ? "'yield' inside set comprehension" :
             (e->kind == DictComp_kind) ? "'yield' inside dict comprehension" :
@@ -1764,7 +1782,15 @@ symtable_handle_comprehension(struct symtable *st, expr_ty e,
         }
     }
     st->st_cur->ste_generator |= is_generator;
-    return symtable_exit_block(st, (void *)e);
+    is_coroutine = st->st_cur->ste_coroutine;
+    if (!symtable_exit_block(st, (void *)e))
+        return 0;
+    if (is_coroutine && e->kind != GeneratorExp_kind) {
+        /* the current scope awaits the comprehension */
+        st->st_cur->ste_generator = 1;
+        st->st_cur->ste_coroutine = 1;
+    }
+    return 1;
 }
 
 static int
@@ -1790,9 +1816,14 @@ symtable_visit_listcomp(struct symtable *st, expr_ty e)
             VISIT(st, expr, lc->iter);
         }
         VISIT_SEQ(st, expr, lc->ifs);
+        if (lc->is_async) {
+            st->st_cur->ste_generator = 1;
+            st->st_cur->ste_coroutine = 1;
+        }
     }
 
-    if (Py_Py3kWarningFlag && st->st_cur->ste_generator) {
+    if (Py_Py3kWarningFlag && st->st_cur->ste_generator &&
+        !st->st_cur->ste_coroutine) {
         const char *msg = "'yield' inside list comprehension";
         if (!symtable_warn(st, PyExc_DeprecationWarning, msg, -1)) {
             return 0;

@@ -1507,46 +1507,48 @@ validate_comp_iter(node *tree)
     return res;
 }
 
-/*  list_for:  'for' exprlist 'in' testlist [list_iter]
+/*  list_for:  [ASYNC] 'for' exprlist 'in' testlist [list_iter]
  */
 static int
 validate_list_for(node *tree)
 {
     int nch = NCH(tree);
+    int is_async = nch > 0 && TYPE(CHILD(tree, 0)) == ASYNC;
     int res;
 
-    if (nch == 5)
-        res = validate_list_iter(CHILD(tree, 4));
+    if (nch == 5 + is_async)
+        res = validate_list_iter(CHILD(tree, 4 + is_async));
     else
-        res = validate_numnodes(tree, 4, "list_for");
+        res = validate_numnodes(tree, 4 + is_async, "list_for");
 
     if (res)
-        res = (validate_name(CHILD(tree, 0), "for")
-               && validate_exprlist(CHILD(tree, 1))
-               && validate_name(CHILD(tree, 2), "in")
-               && validate_testlist_safe(CHILD(tree, 3)));
+        res = (validate_name(CHILD(tree, is_async), "for")
+               && validate_exprlist(CHILD(tree, 1 + is_async))
+               && validate_name(CHILD(tree, 2 + is_async), "in")
+               && validate_testlist_safe(CHILD(tree, 3 + is_async)));
 
     return res;
 }
 
-/*  comp_for:  'for' exprlist 'in' test [comp_iter]
+/*  comp_for:  [ASYNC] 'for' exprlist 'in' test [comp_iter]
  */
 static int
 validate_comp_for(node *tree)
 {
     int nch = NCH(tree);
+    int is_async = nch > 0 && TYPE(CHILD(tree, 0)) == ASYNC;
     int res;
 
-    if (nch == 5)
-        res = validate_comp_iter(CHILD(tree, 4));
+    if (nch == 5 + is_async)
+        res = validate_comp_iter(CHILD(tree, 4 + is_async));
     else
-        res = validate_numnodes(tree, 4, "comp_for");
+        res = validate_numnodes(tree, 4 + is_async, "comp_for");
 
     if (res)
-        res = (validate_name(CHILD(tree, 0), "for")
-               && validate_exprlist(CHILD(tree, 1))
-               && validate_name(CHILD(tree, 2), "in")
-               && validate_or_test(CHILD(tree, 3)));
+        res = (validate_name(CHILD(tree, is_async), "for")
+               && validate_exprlist(CHILD(tree, 1 + is_async))
+               && validate_name(CHILD(tree, 2 + is_async), "in")
+               && validate_or_test(CHILD(tree, 3 + is_async)));
 
     return res;
 }

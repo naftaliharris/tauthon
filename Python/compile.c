@@ -42,6 +42,7 @@ int Py_OptimizeFlag = 0;
 #define COMP_GENEXP   0
 #define COMP_SETCOMP  1
 #define COMP_DICTCOMP 2
+#define COMP_LISTCOMP 3
 
 struct instr {
     unsigned i_jabs : 1;
@@ -3051,6 +3052,21 @@ compiler_call_helper(struct compiler *c,
     return 1;
 }
 
+static int compiler_async_comprehension_generator(struct compiler *,
+                                                  asdl_seq *, int, expr_ty,
+                                                  expr_ty, int);
+
+/* True where asynchronous comprehensions and await may be used: in an async
+   function, and in a comprehension that the symbol table found to be a
+   coroutine, whose enclosing scope compiler_comprehension() checks. */
+static int
+compiler_async_allowed(struct compiler *c)
+{
+    return c->u->u_scope_type == COMPILER_SCOPE_ASYNC_FUNCTION ||
+           (c->u->u_scope_type == COMPILER_SCOPE_COMPREHENSION &&
+            c->u->u_ste->ste_coroutine);
+}
+
 static int
 compiler_listcomp_generator(struct compiler *c, asdl_seq *generators,
                             int gen_index, expr_ty elt)
@@ -3060,7 +3076,14 @@ compiler_listcomp_generator(struct compiler *c, asdl_seq *generators,
 
     comprehension_ty l;
     basicblock *start, *anchor, *skip, *if_cleanup;
-    int i, n, scope_type;
+    int i, n;
+
+    l = (comprehension_ty)asdl_seq_GET(generators, gen_index);
+    if (l->is_async) {
+        return compiler_async_comprehension_generator(c, generators,
+                                                      gen_index, elt, NULL,
+                                                      COMP_LISTCOMP);
+    }
 
     start = compiler_new_block(c);
     skip = compiler_new_block(c);
@@ -3071,10 +3094,6 @@ compiler_listcomp_generator(struct compiler *c, asdl_seq *generators,
         anchor == NULL)
         return 0;
 
-    scope_type = c->u->u_scope_type;
-    c->u->u_scope_type = COMPILER_SCOPE_COMPREHENSION;
-
-    l = (comprehension_ty)asdl_seq_GET(generators, gen_index);
     VISIT(c, expr, l->iter);
     ADDOP(c, GET_ITER);
     compiler_use_next_block(c, start);
@@ -3105,8 +3124,6 @@ compiler_listcomp_generator(struct compiler *c, asdl_seq *generators,
     compiler_use_next_block(c, if_cleanup);
     ADDOP_JABS(c, JUMP_ABSOLUTE, start);
     compiler_use_next_block(c, anchor);
-
-    c->u->u_scope_type = scope_type;
 
     return 1;
 }
@@ -3147,6 +3164,13 @@ compiler_comprehension_generator(struct compiler *c,
     basicblock *start, *anchor, *skip, *if_cleanup;
     int i, n;
 
+    gen = (comprehension_ty)asdl_seq_GET(generators, gen_index);
+    if (gen->is_async) {
+        return compiler_async_comprehension_generator(c, generators,
+                                                      gen_index, elt, val,
+                                                      type);
+    }
+
     start = compiler_new_block(c);
     skip = compiler_new_block(c);
     if_cleanup = compiler_new_block(c);
@@ -3155,8 +3179,6 @@ compiler_comprehension_generator(struct compiler *c,
     if (start == NULL || skip == NULL || if_cleanup == NULL ||
         anchor == NULL)
         return 0;
-
-    gen = (comprehension_ty)asdl_seq_GET(generators, gen_index);
 
     if (gen_index == 0) {
         /* Receive outermost iter as an implicit argument */
@@ -3221,19 +3243,174 @@ compiler_comprehension_generator(struct compiler *c,
     return 1;
 }
 
+/* An 'async for' of a comprehension (PEP 530).  A list comprehension runs
+   inline in the current scope, as in Python 2, and gets each asynchronous
+   iterator here; the other comprehensions receive the outermost one as their
+   argument. */
+static int
+compiler_async_comprehension_generator(struct compiler *c,
+                                       asdl_seq *generators, int gen_index,
+                                       expr_ty elt, expr_ty val, int type)
+{
+    static PyObject *stopiter_error = NULL;
+    comprehension_ty gen;
+    basicblock *try, *after_try, *except, *try_cleanup, *anchor, *skip,
+               *if_cleanup;
+    int i, n;
+
+    if (!compiler_async_allowed(c))
+        return compiler_error(c, "asynchronous comprehension outside of "
+                                 "an asynchronous function");
+
+    if (stopiter_error == NULL) {
+        stopiter_error = PyString_InternFromString("StopAsyncIteration");
+        if (stopiter_error == NULL)
+            return 0;
+    }
+
+    try = compiler_new_block(c);
+    after_try = compiler_new_block(c);
+    except = compiler_new_block(c);
+    try_cleanup = compiler_new_block(c);
+    anchor = compiler_new_block(c);
+    skip = compiler_new_block(c);
+    if_cleanup = compiler_new_block(c);
+
+    if (try == NULL || after_try == NULL || except == NULL ||
+        try_cleanup == NULL || anchor == NULL || skip == NULL ||
+        if_cleanup == NULL)
+        return 0;
+
+    gen = (comprehension_ty)asdl_seq_GET(generators, gen_index);
+
+    if (gen_index == 0 && type != COMP_LISTCOMP) {
+        /* Receive outermost iter as an implicit argument */
+        c->u->u_argcount = 1;
+        ADDOP_I(c, LOAD_FAST, 0);
+    }
+    else {
+        /* Sub-iter - calculate on the fly */
+        VISIT(c, expr, gen->iter);
+        ADDOP(c, GET_AITER);
+        ADDOP_O(c, LOAD_CONST, Py_None, consts);
+        ADDOP(c, YIELD_FROM);
+    }
+
+    compiler_use_next_block(c, try);
+
+    ADDOP_JREL(c, SETUP_EXCEPT, except);
+    if (!compiler_push_fblock(c, EXCEPT, try))
+        return 0;
+
+    ADDOP(c, GET_ANEXT);
+    ADDOP_O(c, LOAD_CONST, Py_None, consts);
+    ADDOP(c, YIELD_FROM);
+    VISIT(c, expr, gen->target);
+    ADDOP(c, POP_BLOCK);
+    compiler_pop_fblock(c, EXCEPT, try);
+    ADDOP_JREL(c, JUMP_FORWARD, after_try);
+
+    compiler_use_next_block(c, except);
+    ADDOP(c, DUP_TOP);
+    ADDOP_O(c, LOAD_GLOBAL, stopiter_error, names);
+    ADDOP_I(c, COMPARE_OP, PyCmp_EXC_MATCH);
+    ADDOP_JABS(c, POP_JUMP_IF_FALSE, try_cleanup);
+
+    ADDOP(c, POP_TOP);
+    ADDOP(c, POP_TOP);
+    ADDOP(c, POP_TOP);
+    ADDOP_JABS(c, JUMP_ABSOLUTE, anchor);
+
+    compiler_use_next_block(c, try_cleanup);
+    ADDOP(c, END_FINALLY);
+
+    compiler_use_next_block(c, after_try);
+
+    n = asdl_seq_LEN(gen->ifs);
+    for (i = 0; i < n; i++) {
+        expr_ty e = (expr_ty)asdl_seq_GET(gen->ifs, i);
+        VISIT(c, expr, e);
+        ADDOP_JABS(c, POP_JUMP_IF_FALSE, if_cleanup);
+        NEXT_BLOCK(c);
+    }
+
+    if (++gen_index < asdl_seq_LEN(generators)) {
+        if (type == COMP_LISTCOMP) {
+            if (!compiler_listcomp_generator(c, generators, gen_index, elt))
+                return 0;
+        }
+        else if (!compiler_comprehension_generator(c, generators, gen_index,
+                                                   elt, val, type))
+            return 0;
+    }
+
+    /* only append after the last for generator */
+    if (gen_index >= asdl_seq_LEN(generators)) {
+        /* comprehension specific code */
+        switch (type) {
+        case COMP_LISTCOMP:
+            VISIT(c, expr, elt);
+            ADDOP_I(c, LIST_APPEND, gen_index + 1);
+            break;
+        case COMP_SETCOMP:
+            VISIT(c, expr, elt);
+            ADDOP_I(c, SET_ADD, gen_index + 1);
+            break;
+        case COMP_DICTCOMP:
+            /* With 'd[k] = v', v is evaluated before k, so we do
+               the same. */
+            VISIT(c, expr, val);
+            VISIT(c, expr, elt);
+            ADDOP_I(c, MAP_ADD, gen_index + 1);
+            break;
+        default:
+            /* asynchronous generator expressions are rejected earlier */
+            return 0;
+        }
+
+        compiler_use_next_block(c, skip);
+    }
+    compiler_use_next_block(c, if_cleanup);
+    ADDOP_JABS(c, JUMP_ABSOLUTE, try);
+    compiler_use_next_block(c, anchor);
+    ADDOP(c, POP_TOP);  /* the asynchronous iterator */
+
+    return 1;
+}
+
 static int
 compiler_comprehension(struct compiler *c, expr_ty e, int type, identifier name,
                        asdl_seq *generators, expr_ty elt, expr_ty val)
 {
     PyCodeObject *co = NULL;
-    expr_ty outermost_iter;
+    comprehension_ty outermost;
+    int is_async_function = compiler_async_allowed(c);
+    int is_async_generator;
 
-    outermost_iter = ((comprehension_ty)
-                      asdl_seq_GET(generators, 0))->iter;
+    outermost = (comprehension_ty)asdl_seq_GET(generators, 0);
 
     if (!compiler_enter_scope(c, name, COMPILER_SCOPE_COMPREHENSION,
                               (void *)e, e->lineno))
         goto error;
+
+    is_async_generator = c->u->u_ste->ste_coroutine;
+    if (is_async_generator) {
+        const char *msg = NULL;
+        if (type == COMP_GENEXP)
+            /* Tauthon has no asynchronous generators (PEP 525) */
+            msg = "asynchronous generator expressions are not supported";
+        else if (!is_async_function)
+            msg = "asynchronous comprehension outside of "
+                  "an asynchronous function";
+        if (msg != NULL) {
+            if (e->lineno > c->u->u_lineno) {
+                c->u->u_lineno = e->lineno;
+                c->u->u_lineno_set = false;
+            }
+            compiler_error(c, msg);
+            goto error_in_scope;
+        }
+    }
 
     if (type != COMP_GENEXP) {
         int op;
@@ -3265,14 +3442,29 @@ compiler_comprehension(struct compiler *c, expr_ty e, int type, identifier name,
     compiler_exit_scope(c);
     if (co == NULL)
         goto error;
+    if (is_async_generator)
+        co->co_flags |= CO_COROUTINE;
 
     if (!compiler_make_closure(c, co, 0))
         goto error;
     Py_DECREF(co);
 
-    VISIT(c, expr, outermost_iter);
-    ADDOP(c, GET_ITER);
+    VISIT(c, expr, outermost->iter);
+    if (outermost->is_async) {
+        ADDOP(c, GET_AITER);
+        ADDOP_O(c, LOAD_CONST, Py_None, consts);
+        ADDOP(c, YIELD_FROM);
+    }
+    else {
+        ADDOP(c, GET_ITER);
+    }
     ADDOP_I(c, CALL_FUNCTION, 1);
+
+    if (is_async_generator) {
+        ADDOP(c, GET_AWAITABLE);
+        ADDOP_O(c, LOAD_CONST, Py_None, consts);
+        ADDOP(c, YIELD_FROM);
+    }
     return 1;
 error_in_scope:
     compiler_exit_scope(c);
@@ -3613,11 +3805,7 @@ compiler_visit_expr(struct compiler *c, expr_ty e)
         if (c->u->u_ste->ste_type != FunctionBlock)
             return compiler_error(c, "'await' outside function");
 
-        if (c->u->u_scope_type == COMPILER_SCOPE_COMPREHENSION)
-            return compiler_error(
-                c, "'await' expressions in comprehensions are not supported");
-
-        if (c->u->u_scope_type != COMPILER_SCOPE_ASYNC_FUNCTION)
+        if (!compiler_async_allowed(c))
             return compiler_error(c, "'await' outside async function");
 
         VISIT(c, expr, e->v.Await.value);

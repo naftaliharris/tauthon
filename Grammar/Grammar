@@ -141,11 +141,11 @@ arglist: (argument ',')* (argument [',']
 argument: (test) [comp_for] | test '=' test
 
 list_iter: list_for | list_if
-list_for: 'for' exprlist 'in' testlist_safe [list_iter]
+list_for: [ASYNC] 'for' exprlist 'in' testlist_safe [list_iter]
 list_if: 'if' old_test [list_iter]
 
 comp_iter: comp_for | comp_if
-comp_for: 'for' exprlist 'in' or_test [comp_iter]
+comp_for: [ASYNC] 'for' exprlist 'in' or_test [comp_iter]
 comp_if: 'if' old_test [comp_iter]
 
 testlist1: test (',' test)*
