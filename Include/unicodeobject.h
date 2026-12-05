@@ -1137,9 +1137,12 @@ PyAPI_FUNC(int) PyUnicode_EncodeDecimal(
 /* --- File system encoding ---------------------------------------------- */
 
 /* ParseTuple converter: encode unicode objects to bytes; bytes objects are
-   output as-is. */
+   output as-is.  Only the core declares it: Python 2 extensions, such as
+   subprocess32, define a static function of this name themselves. */
 
+#ifdef Py_BUILD_CORE
 PyAPI_FUNC(int) PyUnicode_FSConverter(PyObject*, void*);
+#endif
 
 /* --- Methods & Slots ----------------------------------------------------
 

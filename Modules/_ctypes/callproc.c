@@ -1494,6 +1494,9 @@ copy_com_pointer(PyObject *self, PyObject *args)
 #else
 
 #ifdef HAVE_DYLD_SHARED_CACHE_CONTAINS_PATH
+/* not declared for extensions, see unicodeobject.h */
+PyAPI_FUNC(int) PyUnicode_FSConverter(PyObject *, void *);
+
 static PyObject *py_dyld_shared_cache_contains_path(PyObject *self, PyObject *args)
 {
      PyObject *name, *name2;
