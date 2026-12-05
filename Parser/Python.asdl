@@ -81,6 +81,10 @@ module Python version "$Revision$"
 	     -- need sequences for compare to distinguish between
 	     -- x < 4 < 3 and (x < 4) < 3
 	     | Compare(expr left, cmpop* ops, expr* comparators)
+	     -- a call that Python 2.7 can write has at most one *starargs and
+	     -- **kwargs; in the others (PEP 448), args has Starred items for
+	     -- *, keywords ones without arg for **, and starargs and kwargs
+	     -- are None
 	     | Call(expr func, expr* args, keyword* keywords,
 			 expr? starargs, expr? kwargs)
 	     | Repr(expr value)
@@ -133,8 +137,9 @@ module Python version "$Revision$"
         -- in the order of the source
         argannotation = (identifier arg, expr annotation)
 
-        -- keyword arguments supplied to call
-        keyword = (identifier arg, expr value)
+        -- keyword arguments supplied to call; arg is None for a keyword
+        -- argument unpacking (PEP 448)
+        keyword = (identifier? arg, expr value)
 
         -- import name with optional 'as' alias.
         alias = (identifier name, identifier? asname)

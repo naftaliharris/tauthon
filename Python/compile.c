@@ -904,7 +904,13 @@ opcode_stack_effect(int opcode, int oparg)
         case BUILD_TUPLE:
         case BUILD_LIST:
         case BUILD_SET:
+        case BUILD_LIST_UNPACK:
+        case BUILD_TUPLE_UNPACK:
+        case BUILD_SET_UNPACK:
+        case BUILD_MAP_UNPACK:
             return 1-oparg;
+        case BUILD_MAP_UNPACK_WITH_CALL:
+            return 1 - (oparg & 0xFF);
         case BUILD_MAP:
             return 1;
         case LOAD_ATTR:
@@ -2925,12 +2931,61 @@ assignment_helper(struct compiler *c, asdl_seq *elts)
     return 1;
 }
 
+/* Return whether elts has a Starred item (PEP 448). */
+static int
+has_starred(asdl_seq *elts)
+{
+    int i, n = asdl_seq_LEN(elts);
+    for (i = 0; i < n; i++) {
+        expr_ty elt = asdl_seq_GET(elts, i);
+        if (elt->kind == Starred_kind)
+            return 1;
+    }
+    return 0;
+}
+
+/* Build a list, tuple or set display with Starred items (PEP 448): the
+   items between them go into tuples, and outer_op joins all of them. */
+static int
+starunpack_helper(struct compiler *c, asdl_seq *elts,
+                  int inner_op, int outer_op)
+{
+    int n = asdl_seq_LEN(elts);
+    int i, nsubitems = 0, nseen = 0;
+    for (i = 0; i < n; i++) {
+        expr_ty elt = asdl_seq_GET(elts, i);
+        if (elt->kind == Starred_kind) {
+            if (nseen) {
+                ADDOP_I(c, inner_op, nseen);
+                nseen = 0;
+                nsubitems++;
+            }
+            VISIT(c, expr, elt->v.Starred.value);
+            nsubitems++;
+        }
+        else {
+            VISIT(c, expr, elt);
+            nseen++;
+        }
+    }
+    if (nseen) {
+        ADDOP_I(c, inner_op, nseen);
+        nsubitems++;
+    }
+    ADDOP_I(c, outer_op, nsubitems);
+    return 1;
+}
+
 static int
 compiler_list(struct compiler *c, expr_ty e)
 {
     int n = asdl_seq_LEN(e->v.List.elts);
     if (e->v.List.ctx == Store) {
         return assignment_helper(c, e->v.List.elts);
+    }
+    if (e->v.List.ctx == Load && has_starred(e->v.List.elts)) {
+        return starunpack_helper(c, e->v.List.elts,
+                                 BUILD_TUPLE, BUILD_LIST_UNPACK);
     }
     VISIT_SEQ(c, expr, e->v.List.elts);
     if (e->v.List.ctx == Load) {
@@ -2946,10 +3001,58 @@ compiler_tuple(struct compiler *c, expr_ty e)
     if (e->v.Tuple.ctx == Store) {
         return assignment_helper(c, e->v.Tuple.elts);
     }
+    if (e->v.Tuple.ctx == Load && has_starred(e->v.Tuple.elts)) {
+        return starunpack_helper(c, e->v.Tuple.elts,
+                                 BUILD_TUPLE, BUILD_TUPLE_UNPACK);
+    }
     VISIT_SEQ(c, expr, e->v.Tuple.elts);
     if (e->v.Tuple.ctx == Load) {
         ADDOP_I(c, BUILD_TUPLE, n);
     }
+    return 1;
+}
+
+/* Build a dict display with ** items (PEP 448), whose keys are NULL: the
+   items between them go into dicts, and BUILD_MAP_UNPACK joins all of
+   them into a new dict. */
+static int
+compiler_dict_unpack(struct compiler *c, expr_ty e)
+{
+    int i, j, n = asdl_seq_LEN(e->v.Dict.values);
+    int containers = 0, elements = 0;
+
+    for (i = 0; i <= n; i++) {
+        expr_ty key = i < n ? (expr_ty)asdl_seq_GET(e->v.Dict.keys, i) : NULL;
+        if (elements && (i == n || key == NULL)) {
+            /* the items since the last ** */
+            ADDOP_I(c, BUILD_MAP, elements);
+            for (j = i - elements; j < i; j++) {
+                VISIT(c, expr,
+                    (expr_ty)asdl_seq_GET(e->v.Dict.values, j));
+                VISIT(c, expr,
+                    (expr_ty)asdl_seq_GET(e->v.Dict.keys, j));
+                ADDOP(c, STORE_MAP);
+            }
+            containers++;
+            elements = 0;
+        }
+        if (i == n)
+            break;
+        if (key == NULL) {
+            VISIT(c, expr, (expr_ty)asdl_seq_GET(e->v.Dict.values, i));
+            containers++;
+        }
+        else {
+            elements++;
+        }
+    }
+    /* Merge them into a new dict; a single one is copied, as it may be
+       another mapping. */
+    do {
+        int oparg = containers < 255 ? containers : 255;
+        ADDOP_I(c, BUILD_MAP_UNPACK, oparg);
+        containers -= oparg - 1;
+    } while (containers > 1);
     return 1;
 }
 
@@ -3009,6 +3112,146 @@ compiler_call(struct compiler *c, expr_ty e)
                                 e->v.Call.kwargs);
 }
 
+/* Return whether keywords has a keyword argument unpacking (PEP 448). */
+static int
+has_keyword_unpacking(asdl_seq *keywords)
+{
+    int i, n = asdl_seq_LEN(keywords);
+    for (i = 0; i < n; i++) {
+        keyword_ty kw = asdl_seq_GET(keywords, i);
+        if (kw->arg == NULL)
+            return 1;
+    }
+    return 0;
+}
+
+/* A call with several * or ** (PEP 448).  The positional arguments
+   before the first * stay on the stack; the other positional arguments
+   become one sequence for CALL_FUNCTION_VAR(_KW), and all keyword
+   arguments one dict.  So the arguments are evaluated in the order of the
+   source, as in Python 3.5, while the stack layout of the call opcodes
+   stays that of Python 2.7. */
+static int
+compiler_call_unpack(struct compiler *c,
+                     Py_ssize_t n, /* Args already pushed */
+                     asdl_seq *args,
+                     asdl_seq *keywords,
+                     expr_ty starargs,
+                     expr_ty kwargs)
+{
+    int code = 0;
+    int dict_open = 0;
+    Py_ssize_t nelts, i, nseen;
+    /* the number of sequences and mappings on the stack */
+    Py_ssize_t nsubargs = 0, nsubkwargs = 0;
+
+    nseen = 0;  /* the number of positional arguments for a tuple */
+    nelts = asdl_seq_LEN(args);
+    for (i = 0; i < nelts; i++) {
+        expr_ty elt = asdl_seq_GET(args, i);
+        if (elt->kind == Starred_kind) {
+            /* A star-arg. If we've seen positional arguments,
+               pack the positional arguments into a tuple. */
+            if (nseen) {
+                ADDOP_I(c, BUILD_TUPLE, nseen);
+                nseen = 0;
+                nsubargs++;
+            }
+            VISIT(c, expr, elt->v.Starred.value);
+            nsubargs++;
+        }
+        else if (nsubargs) {
+            /* We've seen star-args already, so we
+               count towards items-to-pack-into-tuple. */
+            VISIT(c, expr, elt);
+            nseen++;
+        }
+        else {
+            /* Positional arguments before star-arguments
+               are left on the stack. */
+            VISIT(c, expr, elt);
+            n++;
+        }
+    }
+    if (nseen) {
+        /* Pack up any trailing positional arguments. */
+        ADDOP_I(c, BUILD_TUPLE, nseen);
+        nsubargs++;
+    }
+    if (starargs) {
+        /* only in AST that mixes both forms */
+        VISIT(c, expr, starargs);
+        nsubargs++;
+    }
+    if (nsubargs) {
+        code |= 1;
+        if (nsubargs > 1) {
+            /* If we ended up with more than one stararg, we need
+               to concatenate them into a single sequence. */
+            ADDOP_I(c, BUILD_LIST_UNPACK, nsubargs);
+        }
+    }
+
+    nelts = asdl_seq_LEN(keywords);
+    for (i = 0; i < nelts; i++) {
+        keyword_ty kw = asdl_seq_GET(keywords, i);
+        if (kw->arg == NULL) {
+            /* A keyword argument unpacking. */
+            VISIT(c, expr, kw->value);
+            nsubkwargs++;
+            dict_open = 0;
+        }
+        else {
+            /* A keyword argument, into the dict of those since the
+               last unpacking. */
+            if (!dict_open) {
+                ADDOP_I(c, BUILD_MAP, 0);
+                nsubkwargs++;
+                dict_open = 1;
+            }
+            VISIT(c, expr, kw->value);
+            ADDOP_O(c, LOAD_CONST, kw->arg, consts);
+            ADDOP(c, STORE_MAP);
+        }
+    }
+    if (kwargs) {
+        /* only in AST that mixes both forms */
+        VISIT(c, expr, kwargs);
+        nsubkwargs++;
+    }
+    if (nsubkwargs) {
+        code |= 2;
+        if (nsubkwargs > 1) {
+            /* Pack it all up; the function is named in errors when it is
+               right below the mappings. */
+            Py_ssize_t function_pos = n + (code & 1) + 1;
+            if (nsubkwargs > 255)
+                return compiler_error(c, "more than 255 arguments");
+            if (function_pos > 255)
+                function_pos = 0;
+            ADDOP_I(c, BUILD_MAP_UNPACK_WITH_CALL,
+                    (int)(nsubkwargs | (function_pos << 8)));
+        }
+    }
+    assert(n < 1<<8);
+
+    switch (code) {
+    case 0:
+        ADDOP_I(c, CALL_FUNCTION, n);
+        break;
+    case 1:
+        ADDOP_I(c, CALL_FUNCTION_VAR, n);
+        break;
+    case 2:
+        ADDOP_I(c, CALL_FUNCTION_KW, n);
+        break;
+    case 3:
+        ADDOP_I(c, CALL_FUNCTION_VAR_KW, n);
+        break;
+    }
+    return 1;
+}
+
 /* shared code between compiler_call and compiler_class */
 static int
 compiler_call_helper(struct compiler *c,
@@ -3019,6 +3262,9 @@ compiler_call_helper(struct compiler *c,
                      expr_ty kwargs)
 {
     int code = 0;
+
+    if (has_starred(args) || has_keyword_unpacking(keywords))
+        return compiler_call_unpack(c, n, args, keywords, starargs, kwargs);
 
     n += asdl_seq_LEN(args);
     VISIT_SEQ(c, expr, args);
@@ -3564,6 +3810,10 @@ compiler_visit_expr(struct compiler *c, expr_ty e)
         return compiler_ifexp(c, e);
     case Dict_kind:
         n = asdl_seq_LEN(e->v.Dict.values);
+        for (i = 0; i < n; i++) {
+            if (asdl_seq_GET(e->v.Dict.keys, i) == NULL)
+                return compiler_dict_unpack(c, e);
+        }
         ADDOP_I(c, BUILD_MAP, (n>0xFFFF ? 0xFFFF : n));
         for (i = 0; i < n; i++) {
             VISIT(c, expr,
@@ -3574,6 +3824,9 @@ compiler_visit_expr(struct compiler *c, expr_ty e)
         }
         break;
     case Set_kind:
+        if (has_starred(e->v.Set.elts))
+            return starunpack_helper(c, e->v.Set.elts,
+                                     BUILD_TUPLE, BUILD_SET_UNPACK);
         n = asdl_seq_LEN(e->v.Set.elts);
         VISIT_SEQ(c, expr, e->v.Set.elts);
         ADDOP_I(c, BUILD_SET, n);

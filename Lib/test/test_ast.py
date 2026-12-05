@@ -126,6 +126,11 @@ exec_tests = [
     # Starred
     "a, *b, (c, *d) = e",
     "for [*a, b] in c: pass",
+    # Additional unpacking generalizations (PEP 448)
+    "f(*a, *b, k=1, **c, **d)",
+    "f(a, *b, c, d=1)",
+    "[*a, b, *c]; (*a, b); {*a, b}",
+    "{**a, 'b': c, **d}",
     # Raise with a cause (PEP 3134)
     "raise a from b",
     "raise a from None",
@@ -335,6 +340,39 @@ class AST_Tests(unittest.TestCase):
             exec compile(mod, '<test>', 'exec') in ns
             self.assertEqual(ns['C'].x, 1)
             self.assertTrue(issubclass(ns['C'], object))
+
+    def test_call_of_python_27(self):
+        # Calls that Python 2.7 can write keep its nodes, with starargs and
+        # kwargs; the others (PEP 448) have Starred items in args and
+        # keywords without arg.
+        call = ast.parse('f(a, k=1, *b, **c)').body[0].value
+        self.assertEqual(ast.dump(call),
+            "Call(func=Name(id='f', ctx=Load()), "
+            "args=[Name(id='a', ctx=Load())], "
+            "keywords=[keyword(arg='k', value=Num(n=1))], "
+            "starargs=Name(id='b', ctx=Load()), "
+            "kwargs=Name(id='c', ctx=Load()))")
+        call = ast.parse('f(*a, b, **c, k=1)').body[0].value
+        self.assertEqual(ast.dump(call),
+            "Call(func=Name(id='f', ctx=Load()), "
+            "args=[Starred(value=Name(id='a', ctx=Load()), ctx=Load()), "
+            "Name(id='b', ctx=Load())], "
+            "keywords=[keyword(arg=None, value=Name(id='c', ctx=Load())), "
+            "keyword(arg='k', value=Num(n=1))], "
+            "starargs=None, kwargs=None)")
+        # AST that mixes both forms compiles too
+        call = ast.Call(ast.Name('f', ast.Load()),
+                        [ast.Starred(ast.Name('a', ast.Load()), ast.Load()),
+                         ast.Num(1)],
+                        [ast.keyword(None, ast.Name('d', ast.Load())),
+                         ast.keyword('k', ast.Num(2))],
+                        ast.Name('b', ast.Load()), ast.Name('c', ast.Load()))
+        expr = ast.Expression(call)
+        ast.fix_missing_locations(expr)
+        ns = {'f': lambda *a, **k: (a, sorted(k.items())), 'a': [0],
+              'b': (3,), 'c': {'z': 4}, 'd': {'y': 5}}
+        self.assertEqual(eval(compile(expr, '<test>', 'eval'), ns),
+                         ((0, 1, 3), [('k', 2), ('y', 5), ('z', 4)]))
 
     def test_with_of_python_27(self):
         # one With per item as in Python 2.7; async with has a list of
@@ -693,6 +731,10 @@ exec_results = [
 ('Module', [('With', (1, 5), ('Name', (1, 5), 'a', ('Load',)), ('Name', (1, 10), 'b', ('Store',)), [('With', (1, 13), ('Name', (1, 13), 'c', ('Load',)), ('Tuple', (1, 19), [('Name', (1, 19), 'd', ('Store',)), ('Name', (1, 22), 'e', ('Store',))], ('Store',)), [('Pass', (1, 26))])])]),
 ('Module', [('Assign', (1, 0), [('Tuple', (1, 0), [('Name', (1, 0), 'a', ('Store',)), ('Starred', (1, 3), ('Name', (1, 4), 'b', ('Store',)), ('Store',)), ('Tuple', (1, 8), [('Name', (1, 8), 'c', ('Store',)), ('Starred', (1, 11), ('Name', (1, 12), 'd', ('Store',)), ('Store',))], ('Store',))], ('Store',))], ('Name', (1, 17), 'e', ('Load',)))]),
 ('Module', [('For', (1, 0), ('List', (1, 4), [('Starred', (1, 5), ('Name', (1, 6), 'a', ('Store',)), ('Store',)), ('Name', (1, 9), 'b', ('Store',))], ('Store',)), ('Name', (1, 15), 'c', ('Load',)), [('Pass', (1, 18))], [])]),
+('Module', [('Expr', (1, 0), ('Call', (1, 0), ('Name', (1, 0), 'f', ('Load',)), [('Starred', (1, 2), ('Name', (1, 3), 'a', ('Load',)), ('Load',)), ('Starred', (1, 6), ('Name', (1, 7), 'b', ('Load',)), ('Load',))], [('keyword', 'k', ('Num', (1, 12), 1)), ('keyword', None, ('Name', (1, 17), 'c', ('Load',))), ('keyword', None, ('Name', (1, 22), 'd', ('Load',)))], None, None))]),
+('Module', [('Expr', (1, 0), ('Call', (1, 0), ('Name', (1, 0), 'f', ('Load',)), [('Name', (1, 2), 'a', ('Load',)), ('Starred', (1, 5), ('Name', (1, 6), 'b', ('Load',)), ('Load',)), ('Name', (1, 9), 'c', ('Load',))], [('keyword', 'd', ('Num', (1, 14), 1))], None, None))]),
+('Module', [('Expr', (1, 0), ('List', (1, 0), [('Starred', (1, 1), ('Name', (1, 2), 'a', ('Load',)), ('Load',)), ('Name', (1, 5), 'b', ('Load',)), ('Starred', (1, 8), ('Name', (1, 9), 'c', ('Load',)), ('Load',))], ('Load',))), ('Expr', (1, 13), ('Tuple', (1, 14), [('Starred', (1, 14), ('Name', (1, 15), 'a', ('Load',)), ('Load',)), ('Name', (1, 18), 'b', ('Load',))], ('Load',))), ('Expr', (1, 22), ('Set', (1, 22), [('Starred', (1, 23), ('Name', (1, 24), 'a', ('Load',)), ('Load',)), ('Name', (1, 27), 'b', ('Load',))]))]),
+('Module', [('Expr', (1, 0), ('Dict', (1, 0), [None, ('Str', (1, 6), 'b'), None], [('Name', (1, 3), 'a', ('Load',)), ('Name', (1, 11), 'c', ('Load',)), ('Name', (1, 16), 'd', ('Load',))]))]),
 ('Module', [('Raise', (1, 0), ('Name', (1, 6), 'a', ('Load',)), None, None, ('Name', (1, 13), 'b', ('Load',)))]),
 ('Module', [('Raise', (1, 0), ('Name', (1, 6), 'a', ('Load',)), None, None, ('Name', (1, 13), 'None', ('Load',)))]),
 ]

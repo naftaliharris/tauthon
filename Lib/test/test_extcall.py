@@ -38,6 +38,73 @@ Argument list examples
     >>> f(1, 2, 3, *UserList([4, 5]))
     (1, 2, 3, 4, 5) {}
 
+Several * and ** (PEP 448)
+
+    >>> f(*[1, 2, 3], 4, 5)
+    (1, 2, 3, 4, 5) {}
+    >>> f(1, 2, 3, *[4, 5], *[6, 7])
+    (1, 2, 3, 4, 5, 6, 7) {}
+    >>> f(1, *[2, 3], 4, *[5, 6], 7)
+    (1, 2, 3, 4, 5, 6, 7) {}
+    >>> f(*UserList([1, 2]), *UserList([3, 4]), 5, *UserList([6, 7]))
+    (1, 2, 3, 4, 5, 6, 7) {}
+    >>> f(1, 2, **{'a': -1, 'b': 5}, **{'a': 4, 'c': 6})
+    Traceback (most recent call last):
+        ...
+    TypeError: function got multiple values for keyword argument 'a'
+    >>> f(1, 2, **{'a': -1, 'b': 5}, a=4, c=6)
+    Traceback (most recent call last):
+        ...
+    TypeError: function got multiple values for keyword argument 'a'
+    >>> f(1, 2, a=3, **{'a': 4}, **{'a': 5})
+    Traceback (most recent call last):
+        ...
+    TypeError: function got multiple values for keyword argument 'a'
+    >>> f(**{'a': -1, 'b': 5}, a=4, c=6)
+    Traceback (most recent call last):
+        ...
+    TypeError: f() got multiple values for keyword argument 'a'
+    >>> f(1, 2, 3, *[4, 5], **{'c': 8}, **{'a':6, 'b':7})
+    (1, 2, 3, 4, 5) {'a': 6, 'b': 7, 'c': 8}
+    >>> f(1, 2, 3, *(4, 5), x=6, y=7, **{'a':8, 'b': 9})
+    (1, 2, 3, 4, 5) {'a': 8, 'b': 9, 'x': 6, 'y': 7}
+    >>> f(1, 2, 3, *(4, 5), x=6, y=7, **UserDict(a=8, b=9))
+    (1, 2, 3, 4, 5) {'a': 8, 'b': 9, 'x': 6, 'y': 7}
+    >>> f(**{'a': 1}, b=2)
+    () {'a': 1, 'b': 2}
+    >>> f(*[1], *[2], c=3, **{'d': 4}, e=5)
+    (1, 2) {'c': 3, 'd': 4, 'e': 5}
+
+A mapping only needs keys() and __getitem__.
+
+    >>> class Mapping(object):
+    ...     def keys(self):
+    ...         return ('a', 'b')
+    ...     def __getitem__(self, key):
+    ...         return key * 2
+    >>> f(**Mapping(), **{'c': 3})
+    () {'a': 'aa', 'b': 'bb', 'c': 3}
+    >>> f(**Mapping(), b=1)
+    Traceback (most recent call last):
+        ...
+    TypeError: f() got multiple values for keyword argument 'b'
+    >>> f(**Mapping(), **1)
+    Traceback (most recent call last):
+        ...
+    TypeError: f() argument after ** must be a mapping, not int
+
+The arguments are evaluated from left to right, as in Python 3.
+
+    >>> def arg(x):
+    ...     print 'evaluated', x
+    ...     return x
+    >>> f(*arg([1]), arg(2), k=arg(3), **arg({'d': 4}))
+    evaluated [1]
+    evaluated 2
+    evaluated 3
+    evaluated {'d': 4}
+    (1, 2) {'d': 4, 'k': 3}
+
 Here we add keyword arguments
 
     >>> f(1, 2, 3, **{'a':4, 'b':5})

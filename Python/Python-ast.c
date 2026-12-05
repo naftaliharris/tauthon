@@ -2367,11 +2367,6 @@ keyword_ty
 keyword(identifier arg, expr_ty value, PyArena *arena)
 {
         keyword_ty p;
-        if (!arg) {
-                PyErr_SetString(PyExc_ValueError,
-                                "field arg is required for keyword");
-                return NULL;
-        }
         if (!value) {
                 PyErr_SetString(PyExc_ValueError,
                                 "field value is required for keyword");
@@ -7842,8 +7837,7 @@ obj2ast_keyword(PyObject* obj, keyword_ty* out, PyArena* arena)
                 Py_XDECREF(tmp);
                 tmp = NULL;
         } else {
-                PyErr_SetString(PyExc_TypeError, "required field \"arg\" missing from keyword");
-                return 1;
+                arg = NULL;
         }
         if (PyObject_HasAttrString(obj, "value")) {
                 int res;

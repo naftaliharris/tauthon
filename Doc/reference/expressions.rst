@@ -204,6 +204,15 @@ produced by considering each of the :keyword:`for` or :keyword:`if` clauses a
 block, nesting from left to right, and evaluating the expression to produce a
 list element each time the innermost block is reached [#]_.
 
+.. index:: single: unpacking; in displays
+
+In a list, set or tuple display, an item ``*expression`` unpacks an iterable:
+its elements take the place of the item, as in ``[*range(3), 3]``.  It cannot
+be used in comprehensions.
+
+.. versionadded:: 2.8
+   Iterable unpacking in displays (:pep:`448`).
+
 
 .. _comprehensions:
 
@@ -281,7 +290,7 @@ curly braces:
 .. productionlist::
    dict_display: "{" [`key_datum_list` | `dict_comprehension`] "}"
    key_datum_list: `key_datum` ("," `key_datum`)* [","]
-   key_datum: `expression` ":" `expression`
+   key_datum: `expression` ":" `expression` | "**" `or_expr`
    dict_comprehension: `expression` ":" `expression` `comp_for`
 
 A dictionary display yields a new dictionary object.
@@ -291,6 +300,17 @@ from left to right to define the entries of the dictionary: each key object is
 used as a key into the dictionary to store the corresponding datum.  This means
 that you can specify the same key multiple times in the key/datum list, and the
 final dictionary's value for that key will be the last one given.
+
+.. index:: single: unpacking; dictionary
+           single: **; in dictionary displays
+
+A double asterisk ``**`` denotes :dfn:`dictionary unpacking`.
+Its operand must be a :term:`mapping`.  Each mapping item is added
+to the new dictionary.  Later values replace values already set by
+earlier key/datum pairs and earlier dictionary unpackings.
+
+.. versionadded:: 2.8
+   Unpacking into dictionary displays (:pep:`448`).
 
 A dict comprehension, in contrast to list and set comprehensions, needs two
 expressions separated with a colon followed by the usual "for" and "if" clauses.
@@ -683,15 +703,15 @@ series of :term:`arguments <argument>`:
 .. productionlist::
    call: `primary` "(" [`argument_list` [","]
        : | `expression` `genexpr_for`] ")"
-   argument_list: `positional_arguments` ["," `keyword_arguments`]
-                :   ["," "*" `expression`] ["," `keyword_arguments`]
-                :   ["," "**" `expression`]
-                : | `keyword_arguments` ["," "*" `expression`]
-                :   ["," "**" `expression`]
-                : | "*" `expression` ["," `keyword_arguments`] ["," "**" `expression`]
-                : | "**" `expression`
-   positional_arguments: `expression` ("," `expression`)*
-   keyword_arguments: `keyword_item` ("," `keyword_item`)*
+   argument_list: `positional_arguments` ["," `starred_and_keywords`]
+                :   ["," `keywords_arguments`]
+                : | `starred_and_keywords` ["," `keywords_arguments`]
+                : | `keywords_arguments`
+   positional_arguments: ["*"] `expression` ("," ["*"] `expression`)*
+   starred_and_keywords: ("*" `expression` | `keyword_item`)
+                : ("," "*" `expression` | "," `keyword_item`)*
+   keywords_arguments: (`keyword_item` | "**" `expression`)
+                : ("," `keyword_item` | "," "**" `expression`)*
    keyword_item: `identifier` "=" `expression`
 
 A trailing comma may be present after the positional and keyword arguments but
@@ -780,8 +800,19 @@ used in the same call, so in practice this confusion does not arise.
 
 If the syntax ``**expression`` appears in the function call, ``expression`` must
 evaluate to a mapping, the contents of which are treated as additional keyword
-arguments.  In the case of a keyword appearing in both ``expression`` and as an
-explicit keyword argument, a :exc:`TypeError` exception is raised.
+arguments.  If a keyword is already present (as an explicit keyword argument,
+or from another unpacking), a :exc:`TypeError` exception is raised.
+
+A call may have several ``*`` and ``**`` unpackings, positional arguments may
+follow ``*expression``, and keyword arguments may follow ``**expression``
+(:pep:`448`); the arguments of such a call are evaluated from left to right.  A
+call that Python 2.7 allows evaluates them as Python 2.7 does: an
+``*expression`` after keyword arguments comes after them.
+
+.. versionchanged:: 2.8
+   Function calls accept any number of ``*`` and ``**`` unpackings,
+   positional arguments may follow iterable unpackings (``*``),
+   and keyword arguments may follow dictionary unpackings (``**``).
 
 Formal parameters using the syntax ``*identifier`` or ``**identifier`` cannot be
 used as positional argument slots or as keyword argument names.  Formal
