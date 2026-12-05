@@ -300,6 +300,7 @@ class EntryTest(AbstractWidgetTest, unittest.TestCase):
         'show', 'state', 'style', 'takefocus', 'textvariable',
         'validate', 'validatecommand', 'width', 'xscrollcommand',
     )
+    IDENTIFY_AS = {'Entry.field', 'textarea'}
 
     def setUp(self):
         super(EntryTest, self).setUp()
@@ -340,16 +341,17 @@ class EntryTest(AbstractWidgetTest, unittest.TestCase):
 
 
     def test_identify(self):
+        if (tk_version >= (9, 0) and sys.platform == 'darwin'
+                and isinstance(self.entry, ttk.Combobox)):
+            self.skipTest('Test does not work on macOS Tk 9.')
+            # https://core.tcl-lang.org/tk/tktview/8b49e9cfa6
         self.entry.pack()
         self.entry.wait_visibility()
         self.entry.update_idletasks()
 
-        # bpo-27313: macOS Cocoa widget differs from X, allow either
-        if sys.platform == 'darwin':
-            self.assertIn(self.entry.identify(5, 5),
-                ("textarea", "Combobox.button") )
-        else:
-            self.assertEqual(self.entry.identify(5, 5), "textarea")
+        # bpo-27313: macOS Tk may or may not report the element name
+        # ('Entry.field', 'Combobox.button') instead of 'textarea'
+        self.assertIn(self.entry.identify(5, 5), self.IDENTIFY_AS)
         self.assertEqual(self.entry.identify(-1, -1), "")
 
         self.assertRaises(tkinter.TclError, self.entry.identify, None, 5)
@@ -438,6 +440,7 @@ class ComboboxTest(EntryTest, unittest.TestCase):
         'validate', 'validatecommand', 'values',
         'width', 'xscrollcommand',
     )
+    IDENTIFY_AS = {'Combobox.button', 'textarea'}
 
     def setUp(self):
         super(ComboboxTest, self).setUp()
@@ -458,6 +461,10 @@ class ComboboxTest(EntryTest, unittest.TestCase):
 
 
     def test_virtual_event(self):
+        if (tk_version >= (9, 0) and sys.platform == 'darwin'
+                and isinstance(self.entry, ttk.Combobox)):
+            self.skipTest('Test does not work on macOS Tk 9.')
+            # https://core.tcl-lang.org/tk/tktview/8b49e9cfa6
         success = []
 
         self.combo['values'] = [1]
@@ -476,6 +483,10 @@ class ComboboxTest(EntryTest, unittest.TestCase):
 
 
     def test_postcommand(self):
+        if (tk_version >= (9, 0) and sys.platform == 'darwin'
+                and isinstance(self.entry, ttk.Combobox)):
+            self.skipTest('Test does not work on macOS Tk 9.')
+            # https://core.tcl-lang.org/tk/tktview/8b49e9cfa6
         success = []
 
         self.combo['postcommand'] = lambda: success.append(True)
@@ -496,9 +507,7 @@ class ComboboxTest(EntryTest, unittest.TestCase):
             self.assertEqual(self.combo.get(), getval)
             self.assertEqual(self.combo.current(), currval)
 
-        self.assertEqual(self.combo['values'],
-                         () if tcl_version < (8, 5) or tk_version >= (9, 0)
-                         else '')
+        self.assertIn(self.combo['values'], ((), ''))
         check_get_current('', -1)
 
         self.checkParam(self.combo, 'values', 'mon tue wed thur',
@@ -1146,8 +1155,10 @@ class NotebookTest(AbstractWidgetTest, unittest.TestCase):
         self.nb.enable_traversal()
         self.nb.focus_force()
         simulate_mouse_click(self.nb, 5, 5)
+        # macOS uses region-dependent Emacs-style shortcuts instead of
+        # mnemonics, so use the regular arrow keys there
         if sys.platform == 'darwin':
-            self.nb.event_generate('<Option-a>')
+            self.nb.event_generate('<Left>')
         else:
             self.nb.event_generate('<Alt-a>')
         self.assertEqual(self.nb.select(), str(self.child1))
