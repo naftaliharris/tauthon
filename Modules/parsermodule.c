@@ -1628,7 +1628,9 @@ validate_vfpdef(node *tree)
 static int
 validate_vfplist(node *tree)
 {
-    return (validate_repeating_list(tree, vfplist,
+    /* A tfplist holds tfpdefs, which validate_vfpdef() takes as well. */
+    return (validate_repeating_list(tree,
+                                    TYPE(tree) == tfplist ? tfplist : vfplist,
                                     validate_vfpdef, "vfplist"));
 }
 

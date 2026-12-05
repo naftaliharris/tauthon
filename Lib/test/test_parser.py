@@ -243,6 +243,12 @@ class RoundtripLegalSyntaxTestCase(unittest.TestCase):
         self.check_suite("def f(*, a: int = 5): pass")
         self.check_suite("def f() -> int: pass")
 
+        # Python 2 tuple parameters
+        self.check_suite("def f((a, b), c=1, *args, **kwds): pass")
+        self.check_suite("def f(a, (b, (c, d))=(1, (2, 3))): pass")
+        self.check_suite("def f((a, b), *, c: int): pass")
+        self.check_suite("lambda (a, b), *, c: c")
+
     def test_class_defs(self):
         self.check_suite("class foo():pass")
         self.check_suite("@class_decorator\n"
