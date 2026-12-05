@@ -7,7 +7,7 @@ CFLAGS=$(BASECFLAGS) $(OPT)
 LDFLAGS=@LDFLAGS@
 srcdir=         @srcdir@
 VERSION=	@VERSION@
-LIBDEST=$(prefix)/lib/python$(VERSION)
+LIBDEST=$(prefix)/lib/tauthon$(VERSION)
 UNIVERSALSDK=@UNIVERSALSDK@
 builddir=	../..
 PYTHONFRAMEWORK=@PYTHONFRAMEWORK@
@@ -15,7 +15,7 @@ PYTHONFRAMEWORK=@PYTHONFRAMEWORK@
 
 RUNSHARED=      @RUNSHARED@
 BUILDEXE=       @BUILDEXEEXT@
-BUILDPYTHON=    $(builddir)/python$(BUILDEXE)
+BUILDPYTHON=    $(builddir)/tauthon$(BUILDEXE)
 
 # Deployment target selected during configure, to be checked
 # by distutils  
@@ -68,7 +68,7 @@ IDLE.app:  \
 		--iconfile=$(srcdir)/../Icons/IDLE.icns \
 		--resource=$(srcdir)/../Icons/PythonSource.icns \
 		--resource=$(srcdir)/../Icons/PythonCompiled.icns \
-		--python=$(prefix)/Resources/Python.app/Contents/MacOS/Python \
+		--python=$(prefix)/Resources/Python.app/Contents/MacOS/$(PYTHONFRAMEWORK) \
 		build
 
 Info.plist: $(srcdir)/Info.plist.in
