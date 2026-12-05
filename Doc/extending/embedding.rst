@@ -270,31 +270,31 @@ implemented as C dynamic extensions (:file:`.so` files) linked against
 it.
 
 To find out the required compiler and linker flags, you can execute the
-:file:`python{X.Y}-config` script which is generated as part of the
-installation process (a :file:`python-config` script may also be
-available).  This script has several options, of which the following will
+:file:`tauthon{X.Y}-config` script which is generated as part of the
+installation process (:file:`tauthon-config` and :file:`python{X.Y}-config`
+are the same script).  This script has several options, of which the following will
 be directly useful to you:
 
-* ``pythonX.Y-config --cflags`` will give you the recommended flags when
+* ``tauthonX.Y-config --cflags`` will give you the recommended flags when
   compiling:
 
   .. code-block:: shell-session
 
-     $ /opt/bin/python2.7-config --cflags
-     -I/opt/include/python2.7 -fno-strict-aliasing -DNDEBUG -g -fwrapv -O3 -Wall -Wstrict-prototypes
+     $ /opt/bin/tauthon2.8-config --cflags
+     -I/opt/include/tauthon2.8 -fno-strict-aliasing -fwrapv -DNDEBUG -g -O3 -Wall -Wstrict-prototypes
 
-* ``pythonX.Y-config --ldflags`` will give you the recommended flags when
+* ``tauthonX.Y-config --ldflags`` will give you the recommended flags when
   linking:
 
   .. code-block:: shell-session
 
-     $ /opt/bin/python2.7-config --ldflags
-     -L/opt/lib/python2.7/config -lpthread -ldl -lutil -lm -lpython2.7 -Xlinker -export-dynamic
+     $ /opt/bin/tauthon2.8-config --ldflags
+     -ltauthon2.8 -ldl -lm -Xlinker -export-dynamic
 
 .. note::
    To avoid confusion between several Python installations (and especially
    between the system Python and your own compiled Python), it is recommended
-   that you use the absolute path to :file:`python{X.Y}-config`, as in the above
+   that you use the absolute path to :file:`tauthon{X.Y}-config`, as in the above
    example.
 
 If this procedure doesn't work for you (it is not guaranteed to work for

@@ -76,12 +76,12 @@ installunixtools:
 	if [ ! -d "$(DESTDIR)$(FRAMEWORKUNIXTOOLSPREFIX)/bin" ]; then  \
 		$(INSTALL) -d -m $(DIRMODE) "$(DESTDIR)$(FRAMEWORKUNIXTOOLSPREFIX)/bin" ;\
 	fi
-	for fn in tauthon tauthonw idle pydoc python-config smtpd.py 2to3 \
+	for fn in tauthon tauthonw idle pydoc tauthon-config smtpd.py 2to3 \
 		  tauthon2 tauthonw2 idle2 \
-		  pydoc2 python2-config smtpd2.py \
+		  pydoc2 tauthon2-config smtpd2.py \
 		  2to3-2 \
 		  tauthon$(VERSION) tauthonw$(VERSION) idle$(VERSION) \
-		  pydoc$(VERSION) python$(VERSION)-config smtpd$(VERSION).py \
+		  pydoc$(VERSION) tauthon$(VERSION)-config python$(VERSION)-config smtpd$(VERSION).py \
 		  2to3-$(VERSION) ;\
 	do \
 		ln -fs "$(prefix)/bin/$${fn}" "$(DESTDIR)$(FRAMEWORKUNIXTOOLSPREFIX)/bin/$${fn}" ;\
@@ -116,7 +116,7 @@ altinstallunixtools:
 		$(INSTALL) -d -m $(DIRMODE) "$(DESTDIR)$(FRAMEWORKUNIXTOOLSPREFIX)/bin" ;\
 	fi
 	for fn in tauthon$(VERSION) tauthonw$(VERSION) idle$(VERSION) \
-		  pydoc$(VERSION) python$(VERSION)-config smtpd$(VERSION).py ;\
+		  pydoc$(VERSION) tauthon$(VERSION)-config python$(VERSION)-config smtpd$(VERSION).py ;\
 	do \
 		ln -fs "$(prefix)/bin/$${fn}" "$(DESTDIR)$(FRAMEWORKUNIXTOOLSPREFIX)/bin/$${fn}" ;\
 	done

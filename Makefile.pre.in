@@ -996,10 +996,10 @@ bininstall:	altbininstall
 	(cd $(DESTDIR)$(BINDIR); $(LN) -s tauthon2$(EXE) $(TAUTHON))
 	-rm -f $(DESTDIR)$(BINDIR)/tauthon2$(EXE)
 	(cd $(DESTDIR)$(BINDIR); $(LN) -s tauthon$(VERSION)$(EXE) tauthon2$(EXE))
-	-rm -f $(DESTDIR)$(BINDIR)/python2-config
-	(cd $(DESTDIR)$(BINDIR); $(LN) -s python$(VERSION)-config python2-config)
-	-rm -f $(DESTDIR)$(BINDIR)/python-config
-	(cd $(DESTDIR)$(BINDIR); $(LN) -s python2-config python-config)
+	-rm -f $(DESTDIR)$(BINDIR)/tauthon2-config
+	(cd $(DESTDIR)$(BINDIR); $(LN) -s tauthon$(VERSION)-config tauthon2-config)
+	-rm -f $(DESTDIR)$(BINDIR)/tauthon-config
+	(cd $(DESTDIR)$(BINDIR); $(LN) -s tauthon2-config tauthon-config)
 	-test -d $(DESTDIR)$(LIBPC) || $(INSTALL) -d -m $(DIRMODE) $(DESTDIR)$(LIBPC)
 	-rm -f $(DESTDIR)$(LIBPC)/tauthon2.pc
 	(cd $(DESTDIR)$(LIBPC); $(LN) -s tauthon-$(VERSION).pc tauthon2.pc)
@@ -1258,8 +1258,10 @@ libainstall:	python-config
 	$(INSTALL_DATA) Misc/python.pc $(DESTDIR)$(LIBPC)/tauthon-$(VERSION).pc
 	$(INSTALL_SCRIPT) $(srcdir)/Modules/makesetup $(DESTDIR)$(LIBPL)/makesetup
 	$(INSTALL_SCRIPT) $(srcdir)/install-sh $(DESTDIR)$(LIBPL)/install-sh
-	$(INSTALL_SCRIPT) python-config $(DESTDIR)$(BINDIR)/python$(VERSION)-config
+	$(INSTALL_SCRIPT) python-config $(DESTDIR)$(BINDIR)/tauthon$(VERSION)-config
 	rm python-config
+	-rm -f $(DESTDIR)$(BINDIR)/python$(VERSION)-config
+	(cd $(DESTDIR)$(BINDIR); $(LN) -s tauthon$(VERSION)-config python$(VERSION)-config)
 	@if [ -s Modules/python.exp -a \
 		"`echo $(MACHDEP) | sed 's/^\(...\).*/\1/'`" = "aix" ]; then \
 		echo; echo "Installing support files for building shared extension modules on AIX:"; \

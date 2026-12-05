@@ -1,0 +1,6 @@
+Install the config script as ``tauthon2.8-config``, with ``tauthon2-config``
+and ``tauthon-config`` next to the interpreter, as build systems that run
+``$PYTHON-config`` expect; ``python2.8-config`` stays. ``python2-config`` and
+``python-config`` are no longer installed, as they hid the scripts of a
+CPython 2 in the same prefix, just as Tauthon installs no ``python`` or
+``python2``.
