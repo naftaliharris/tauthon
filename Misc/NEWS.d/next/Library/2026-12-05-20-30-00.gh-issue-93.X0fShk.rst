@@ -1,0 +1,5 @@
+The ``digest()`` and ``hexdigest()`` methods of SHAKE objects from OpenSSL,
+such as ``hashlib.new('shake128')``, take the length of the digest. Where
+OpenSSL has no default length for SHAKE (as with OpenSSL 3.5), these methods
+read far past the end of their buffer when called without a length; they now
+raise TypeError.
