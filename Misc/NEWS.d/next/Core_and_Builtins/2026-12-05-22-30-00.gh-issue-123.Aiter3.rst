@@ -1,0 +1,3 @@
+``__aiter__`` may return an asynchronous iterator directly, as since Python
+3.5.2 (bpo-27243). Returning an awaitable, as in Python 3.5.0, still works
+but raises a PendingDeprecationWarning.
