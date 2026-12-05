@@ -2841,11 +2841,12 @@ class TestExtractionFilters(unittest.TestCase):
         with ArchiveMaker() as arc:
             arc.add('parent', hardlink_to=os.path.join(self.outerdir, 'foo'))
 
-        with self.check_context(arc.open(), 'fully_trusted'):
-            self.expect_exception(KeyError, ".*foo. not found")
-
-        with self.check_context(arc.open(), 'tar'):
-            self.expect_exception(KeyError, ".*foo. not found")
+        for filter in 'fully_trusted', 'tar':
+            with self.check_context(arc.open(), filter):
+                # Without os.link (Windows), the target is looked up in the
+                # archive only, and a missing one is a non-fatal ExtractError
+                if hasattr(os, 'link'):
+                    self.expect_exception(KeyError, ".*foo. not found")
 
         with self.check_context(arc.open(), 'data'):
             self.expect_exception(
