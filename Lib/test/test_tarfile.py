@@ -3326,6 +3326,8 @@ class TestExtractionFilters(unittest.TestCase):
             raise tarfile.FilterError('failed with FilterError')
         def oserror_filter(tarinfo, path):
             raise OSError('failed with OSError')
+        def ioerror_filter(tarinfo, path):
+            raise IOError('failed with IOError')
         def tarerror_filter(tarinfo, path):
             raise tarfile.TarError('failed with base TarError')
         def valueerror_filter(tarinfo, path):
@@ -3345,6 +3347,9 @@ class TestExtractionFilters(unittest.TestCase):
         with self.check_context(arc.open(errorlevel=0), oserror_filter):
             pass
 
+        with self.check_context(arc.open(errorlevel=0), ioerror_filter):
+            pass
+
         with self.check_context(arc.open(errorlevel=0), tarerror_filter):
             self.expect_exception(tarfile.TarError)
 
@@ -3361,6 +3366,9 @@ class TestExtractionFilters(unittest.TestCase):
 
         with self.check_context(arc.open(errorlevel=1), oserror_filter):
             self.expect_exception(OSError)
+
+        with self.check_context(arc.open(errorlevel=1), ioerror_filter):
+            self.expect_exception(IOError)
 
         with self.check_context(arc.open(errorlevel=1), tarerror_filter):
             self.expect_exception(tarfile.TarError)
@@ -3379,6 +3387,9 @@ class TestExtractionFilters(unittest.TestCase):
         with self.check_context(arc.open(errorlevel=2), oserror_filter):
             self.expect_exception(OSError)
 
+        with self.check_context(arc.open(errorlevel=2), ioerror_filter):
+            self.expect_exception(IOError)
+
         with self.check_context(arc.open(errorlevel=2), tarerror_filter):
             self.expect_exception(tarfile.TarError)
 
@@ -3389,6 +3400,19 @@ class TestExtractionFilters(unittest.TestCase):
 
         with self.check_context(arc.open(errorlevel='boo!'), filtererror_filter):
             self.expect_exception(TypeError)  # errorlevel is not int
+
+    def test_errorlevel_ioerror(self):
+        # Writing a file raises IOError in Python 2, not OSError;
+        # errorlevel 0 ignores it as before PEP 706.
+        with ArchiveMaker() as arc:
+            arc.add('file')
+        with support.temp_dir(self.outerdir):
+            os.makedirs(os.path.join(self.destdir, 'file'))
+            with arc.open(errorlevel=0) as tar:
+                tar.extractall(self.destdir, filter='fully_trusted')
+            with arc.open(errorlevel=1) as tar:
+                self.assertRaises(IOError, tar.extractall, self.destdir,
+                                  filter='fully_trusted')
 
 class OffsetValidationTests(unittest.TestCase):
     tarname = tmpname

@@ -535,9 +535,9 @@ be finalized; only the internally used file object will be closed. See the
    and :meth:`TarFile.extractall`.
    Nevertheless, they appear as error messages in the debug output when
    *debug* is greater than 0.
-   If ``1`` (the default), all *fatal* errors are raised as :exc:`OSError` or
-   :exc:`FilterError` exceptions. If ``2``, all *non-fatal* errors are raised
-   as :exc:`TarError` exceptions as well.
+   If ``1`` (the default), all *fatal* errors are raised as :exc:`OSError`,
+   :exc:`IOError` or :exc:`FilterError` exceptions. If ``2``, all *non-fatal*
+   errors are raised as :exc:`TarError` exceptions as well.
 
    Some exceptions, e.g. ones caused by wrong argument types or data
    corruption, are always raised.

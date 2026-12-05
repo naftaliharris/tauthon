@@ -975,7 +975,7 @@ class LinkFallbackError(FilterError):
 # Errors caused by filters -- both "fatal" and "non-fatal" -- that
 # we consider to be issues with the argument, rather than a bug in the
 # filter function
-_FILTER_ERRORS = (FilterError, OSError, ExtractError)
+_FILTER_ERRORS = (FilterError, EnvironmentError, ExtractError)
 
 def _get_filtered_attrs(member, dest_path, for_data=True):
     new_attrs = {}
@@ -2419,7 +2419,7 @@ class TarFile(object):
         filtered = None
         try:
             filtered = filter_function(unfiltered, path)
-        except (OSError, FilterError) as e:
+        except (EnvironmentError, FilterError) as e:
             self._handle_fatal_error(e)
         except ExtractError as e:
             self._handle_nonfatal_error(e)
@@ -2447,7 +2447,7 @@ class TarFile(object):
                                  set_attrs=set_attrs,
                                  filter_function=filter_function,
                                  extraction_root=path)
-        except OSError as e:
+        except EnvironmentError as e:
             self._handle_fatal_error(e)
         except ExtractError, e:
             self._handle_nonfatal_error(e)
@@ -2467,7 +2467,7 @@ class TarFile(object):
         if isinstance(self.errorlevel, int):
             if self.errorlevel > 0:
                 raise
-            elif type(e).__name__ in [EnvironmentError, OSError]:
+            elif isinstance(e, EnvironmentError):
                 if e.filename is None:
                     self._dbg(1, "tarfile: %s" % e.strerror)
                 else:
