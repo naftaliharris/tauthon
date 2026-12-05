@@ -1,0 +1,4 @@
+Implement PEP 530 -- asynchronous comprehensions: list, set and dictionary
+comprehensions in ``async def`` functions may use ``async for`` and
+``await``. Generator expressions cannot, as Tauthon has no asynchronous
+generators.

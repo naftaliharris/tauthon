@@ -114,7 +114,9 @@ module Python version "$Revision$"
 
 	cmpop = Eq | NotEq | Lt | LtE | Gt | GtE | Is | IsNot | In | NotIn
 
-	comprehension = (expr target, expr iter, expr* ifs)
+	-- is_async (PEP 530) is optional, as AST built by code written for
+	-- Python 2.7 lacks it
+	comprehension = (expr target, expr iter, expr* ifs, int? is_async)
 
 	-- not sure what to call the first argument for raise and except
 	excepthandler = ExceptHandler(expr? type, expr? name, stmt* body)

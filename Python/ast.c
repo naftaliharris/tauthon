@@ -1325,13 +1325,15 @@ static int
 count_list_fors(struct compiling *c, const node *n)
 {
     int n_fors = 0;
+    int is_async;
     node *ch = CHILD(n, 1);
 
  count_list_for:
     n_fors++;
     REQ(ch, list_for);
-    if (NCH(ch) == 5)
-        ch = CHILD(ch, 4);
+    is_async = TYPE(CHILD(ch, 0)) == ASYNC;
+    if (NCH(ch) == 5 + is_async)
+        ch = CHILD(ch, 4 + is_async);
     else
         return n_fors;
  count_list_iter:
@@ -1380,7 +1382,7 @@ static expr_ty
 ast_for_listcomp(struct compiling *c, const node *n)
 {
     /* listmaker: test ( list_for | (',' test)* [','] )
-       list_for: 'for' exprlist 'in' testlist_safe [list_iter]
+       list_for: [ASYNC] 'for' exprlist 'in' testlist_safe [list_iter]
        list_iter: list_for | list_if
        list_if: 'if' test [list_iter]
        testlist_safe: test [(',' test)+ [',']]
@@ -1411,14 +1413,16 @@ ast_for_listcomp(struct compiling *c, const node *n)
         asdl_seq *t;
         expr_ty expression;
         node *for_ch;
+        int is_async;
 
         REQ(ch, list_for);
+        is_async = TYPE(CHILD(ch, 0)) == ASYNC;
 
-        for_ch = CHILD(ch, 1);
+        for_ch = CHILD(ch, 1 + is_async);
         t = ast_for_exprlist(c, for_ch, Store);
         if (!t)
             return NULL;
-        expression = ast_for_testlist(c, CHILD(ch, 3));
+        expression = ast_for_testlist(c, CHILD(ch, 3 + is_async));
         if (!expression)
             return NULL;
 
@@ -1427,20 +1431,21 @@ ast_for_listcomp(struct compiling *c, const node *n)
         */
         first = (expr_ty)asdl_seq_GET(t, 0);
         if (NCH(for_ch) == 1)
-            lc = comprehension(first, expression, NULL, c->c_arena);
+            lc = comprehension(first, expression, NULL, is_async,
+                               c->c_arena);
         else
             lc = comprehension(Tuple(t, Store, first->lineno, first->col_offset,
                                      c->c_arena),
-                               expression, NULL, c->c_arena);
+                               expression, NULL, is_async, c->c_arena);
         if (!lc)
             return NULL;
 
-        if (NCH(ch) == 5) {
+        if (NCH(ch) == 5 + is_async) {
             int j, n_ifs;
             asdl_seq *ifs;
             expr_ty list_for_expr;
 
-            ch = CHILD(ch, 4);
+            ch = CHILD(ch, 4 + is_async);
             n_ifs = count_list_ifs(c, ch);
             if (n_ifs == -1)
                 return NULL;
@@ -1483,12 +1488,14 @@ static int
 count_comp_fors(struct compiling *c, const node *n)
 {
     int n_fors = 0;
+    int is_async;
 
   count_comp_for:
     n_fors++;
     REQ(n, comp_for);
-    if (NCH(n) == 5)
-        n = CHILD(n, 4);
+    is_async = TYPE(CHILD(n, 0)) == ASYNC;
+    if (NCH(n) == 5 + is_async)
+        n = CHILD(n, 4 + is_async);
     else
         return n_fors;
   count_comp_iter:
@@ -1553,14 +1560,16 @@ ast_for_comprehension(struct compiling *c, const node *n)
         asdl_seq *t;
         expr_ty expression, first;
         node *for_ch;
+        int is_async;
 
         REQ(n, comp_for);
+        is_async = TYPE(CHILD(n, 0)) == ASYNC;
 
-        for_ch = CHILD(n, 1);
+        for_ch = CHILD(n, 1 + is_async);
         t = ast_for_exprlist(c, for_ch, Store);
         if (!t)
             return NULL;
-        expression = ast_for_expr(c, CHILD(n, 3));
+        expression = ast_for_expr(c, CHILD(n, 3 + is_async));
         if (!expression)
             return NULL;
 
@@ -1568,19 +1577,20 @@ ast_for_comprehension(struct compiling *c, const node *n)
            (x for x, in ...) has 1 element in t, but still requires a Tuple. */
         first = (expr_ty)asdl_seq_GET(t, 0);
         if (NCH(for_ch) == 1)
-            comp = comprehension(first, expression, NULL, c->c_arena);
+            comp = comprehension(first, expression, NULL, is_async,
+                                 c->c_arena);
         else
             comp = comprehension(Tuple(t, Store, first->lineno, first->col_offset,
                                      c->c_arena),
-                               expression, NULL, c->c_arena);
+                               expression, NULL, is_async, c->c_arena);
         if (!comp)
             return NULL;
 
-        if (NCH(n) == 5) {
+        if (NCH(n) == 5 + is_async) {
             int j, n_ifs;
             asdl_seq *ifs;
 
-            n = CHILD(n, 4);
+            n = CHILD(n, 4 + is_async);
             n_ifs = count_comp_ifs(c, n);
             if (n_ifs == -1)
                 return NULL;

@@ -37,6 +37,27 @@ def run_async(coro):
     return buffer, result
 
 
+class AsyncIterator(object):
+    # Asynchronous iterator over items, suspending before each of them, as
+    # Tauthon has no asynchronous generators (PEP 525) to write it as one.
+    def __init__(self, items, error=None):
+        self.items = iter(items)
+        self.error = error
+
+    async def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        try:
+            item = next(self.items)
+        except StopIteration:
+            if self.error is not None:
+                raise self.error
+            raise StopAsyncIteration
+        await AsyncYield(item)
+        return item
+
+
 def run_async__await__(coro):
     assert coro.__class__ is types.CoroutineType
     aw = coro.__await__()
@@ -75,7 +96,9 @@ class AsyncBadSyntaxTest(unittest.TestCase):
             import test.badsyntax_async2
 
     def test_badsyntax_3(self):
-        with self.assertRaisesRegexp(SyntaxError, 'invalid syntax'):
+        with self.assertRaisesRegexp(
+            SyntaxError, 'asynchronous generator expressions are not supported'):
+
             import test.badsyntax_async3
 
     def test_badsyntax_4(self):
@@ -103,14 +126,107 @@ class AsyncBadSyntaxTest(unittest.TestCase):
             import test.badsyntax_async8
 
     def test_badsyntax_9(self):
+        # Tauthon has no asynchronous generators (PEP 525)
         ns = {}
         for comp in {'(await a for a in b)',
-                     '[await a for a in b]',
-                     '{await a for a in b}',
-                     '{await a: c for a in b}'}:
+                     '(a async for a in b)',
+                     '(a for a in b async for c in a)'}:
 
-            with self.assertRaisesRegexp(SyntaxError, 'await.*in comprehen'):
+            with self.assertRaisesRegexp(
+                    SyntaxError,
+                    'asynchronous generator expressions are not supported'):
                 exec('async def f():\n\t{}'.format(comp), ns, ns)
+
+    def test_badsyntax_async_comprehension(self):
+        # from Python 3.6 (PEP 530)
+        samples = [
+            """async def foo():
+                def bar():
+                 [i async for i in els]
+            """,
+
+            """async def foo():
+                def bar():
+                 [await i for i in els]
+            """,
+
+            """async def foo():
+                def bar():
+                 [i for i in els
+                    async for b in els]
+            """,
+
+            """async def foo():
+                def bar():
+                 [i for i in els
+                    for c in b
+                    async for b in els]
+            """,
+
+            """async def foo():
+                def bar():
+                 [i for i in els
+                    async for b in els
+                    for c in b]
+            """,
+
+            """async def foo():
+                def bar():
+                 [i for i in els
+                    for b in await els]
+            """,
+
+            """async def foo():
+                def bar():
+                 [i for i in els
+                    for b in els
+                        if await b]
+            """,
+
+            """async def foo():
+                def bar():
+                 [i for i in await els]
+            """,
+
+            """async def foo():
+                def bar():
+                 [i for i in els if await i]
+            """,
+
+            """async def foo():
+                def bar():
+                 {i async for i in els}
+            """,
+
+            """async def foo():
+                def bar():
+                 {i: await i for i in els}
+            """,
+
+            """async def foo():
+                bar = lambda: [i async for i in els]
+            """,
+
+            """def bar():
+                 [i async for i in els]
+            """,
+
+            """def bar():
+                 [await i for i in els]
+            """,
+
+            """def bar():
+                 [i for i in els if await i]
+            """,
+        ]
+
+        for code in samples:
+            try:
+                compile(code, '<test>', 'exec')
+            except SyntaxError:
+                pass
+            else:
+                self.fail('no SyntaxError for %r' % code)
 
     def test_badsyntax_10(self):
         # Tests for issue 24619
@@ -1317,6 +1433,204 @@ class CoroutineTest(unittest.TestCase):
         with self.assertRaises(ZeroDivisionError):
             run_async(foo())
         self.assertEqual(CNT, 0)
+
+    def test_comp_1(self):
+        async def f(i):
+            return i
+
+        async def run_list():
+            return [await c for c in [f(1), f(41)]]
+
+        async def run_set():
+            return {await c for c in [f(1), f(41)]}
+
+        async def run_dict1():
+            return {await c: 'a' for c in [f(1), f(41)]}
+
+        async def run_dict2():
+            return {i: await c for i, c in enumerate([f(1), f(41)])}
+
+        self.assertEqual(run_async(run_list()), ([], [1, 41]))
+        self.assertEqual(run_async(run_set()), ([], {1, 41}))
+        self.assertEqual(run_async(run_dict1()), ([], {1: 'a', 41: 'a'}))
+        self.assertEqual(run_async(run_dict2()), ([], {0: 1, 1: 41}))
+
+    def test_comp_2(self):
+        async def f(i):
+            return i
+
+        async def run_list():
+            return [s for c in [f(''), f('abc'), f(''), f(['de', 'fg'])]
+                    for s in await c]
+
+        self.assertEqual(
+            run_async(run_list()),
+            ([], ['a', 'b', 'c', 'de', 'fg']))
+
+        async def run_set():
+            return {d
+                    for c in [f([f([10, 30]),
+                                 f([20])])]
+                    for s in await c
+                    for d in await s}
+
+        self.assertEqual(
+            run_async(run_set()),
+            ([], {10, 20, 30}))
+
+        async def run_set2():
+            return {await s
+                    for c in [f([f(10), f(20)])]
+                    for s in await c}
+
+        self.assertEqual(
+            run_async(run_set2()),
+            ([], {10, 20}))
+
+    def test_comp_3(self):
+        async def run_list():
+            return [i + 1 async for i in AsyncIterator([10, 20])]
+        self.assertEqual(
+            run_async(run_list()),
+            ([10, 20], [11, 21]))
+
+        async def run_set():
+            return {i + 1 async for i in AsyncIterator([10, 20])}
+        self.assertEqual(
+            run_async(run_set()),
+            ([10, 20], {11, 21}))
+
+        async def run_dict():
+            return {i + 1: i + 2 async for i in AsyncIterator([10, 20])}
+        self.assertEqual(
+            run_async(run_dict()),
+            ([10, 20], {11: 12, 21: 22}))
+
+    def test_comp_4(self):
+        async def run_list():
+            return [i + 1 async for i in AsyncIterator([10, 20]) if i > 10]
+        self.assertEqual(
+            run_async(run_list()),
+            ([10, 20], [21]))
+
+        async def run_set():
+            return {i + 1 async for i in AsyncIterator([10, 20]) if i > 10}
+        self.assertEqual(
+            run_async(run_set()),
+            ([10, 20], {21}))
+
+        async def run_dict():
+            return {i + 1: i + 2
+                    async for i in AsyncIterator([10, 20]) if i > 10}
+        self.assertEqual(
+            run_async(run_dict()),
+            ([10, 20], {21: 22}))
+
+    def test_comp_5(self):
+        async def run_list():
+            return [i + 1 for pair in ([10, 20], [30, 40]) if pair[0] > 10
+                    async for i in AsyncIterator(pair) if i > 30]
+        self.assertEqual(
+            run_async(run_list()),
+            ([30, 40], [41]))
+
+        async def run_set():
+            return {i + 1 for pair in ([10, 20], [30, 40]) if pair[0] > 10
+                    async for i in AsyncIterator(pair) if i > 30}
+        self.assertEqual(
+            run_async(run_set()),
+            ([30, 40], {41}))
+
+    def test_comp_6(self):
+        async def run_list():
+            return [i + 1 async for seq in AsyncIterator([(10, 20), (30,)])
+                    for i in seq]
+        self.assertEqual(
+            run_async(run_list()),
+            ([(10, 20), (30,)], [11, 21, 31]))
+
+        async def run_dict():
+            return {i: j async for i in AsyncIterator([1, 2])
+                    async for j in AsyncIterator([i * 10])}
+        self.assertEqual(
+            run_async(run_dict()),
+            ([1, 10, 2, 20], {1: 10, 2: 20}))
+
+    def test_comp_7(self):
+        async def run_list():
+            return [i async for i in AsyncIterator([1, 2],
+                                                   Exception('aaa'))]
+
+        with self.assertRaisesRegexp(Exception, 'aaa'):
+            run_async(run_list())
+
+        async def run_set():
+            return {i async for i in AsyncIterator([1, 2],
+                                                   Exception('bbb'))}
+
+        with self.assertRaisesRegexp(Exception, 'bbb'):
+            run_async(run_set())
+
+    def test_comp_8(self):
+        async def f():
+            return [i for i in [1, 2, 3]]
+
+        self.assertEqual(
+            run_async(f()),
+            ([], [1, 2, 3]))
+
+    def test_comp_9(self):
+        async def f():
+            l = [i async for i in AsyncIterator([1, 2])]
+            return [i for i in l]
+
+        self.assertEqual(
+            run_async(f()),
+            ([1, 2], [1, 2]))
+
+    def test_comp_10(self):
+        async def f():
+            xx = {i for i in [1, 2, 3]}
+            return {x: x for x in xx}
+
+        self.assertEqual(
+            run_async(f()),
+            ([], {1: 1, 2: 2, 3: 3}))
+
+    def test_comp_list_scope(self):
+        # As in Python 2, the variables of a list comprehension belong to
+        # the enclosing function.
+        async def f():
+            l = [i async for i in AsyncIterator([1, 2])]
+            return l, i
+
+        self.assertEqual(
+            run_async(f()),
+            ([1, 2], ([1, 2], 2)))
+
+    def test_comp_nested(self):
+        # Comprehensions around an asynchronous one become asynchronous.
+        async def run_list():
+            return [{j async for j in AsyncIterator([i])} for i in [1, 2]]
+        self.assertEqual(
+            run_async(run_list()),
+            ([1, 2], [{1}, {2}]))
+
+        async def run_set():
+            return {frozenset({j async for j in AsyncIterator([i])})
+                    for i in [1, 2]}
+        self.assertEqual(
+            run_async(run_set()),
+            ([1, 2], {frozenset([1]), frozenset([2])}))
+
+    def test_comp_flags(self):
+        async def f():
+            return {i async for i in AsyncIterator([])}
+
+        setcomp = [c for c in f.__code__.co_consts
+                   if isinstance(c, types.CodeType)][0]
+        self.assertTrue(setcomp.co_flags & inspect.CO_COROUTINE)
+        self.assertTrue(setcomp.co_flags & inspect.CO_GENERATOR)
 
 
 class CoroAsyncIOCompatTest(unittest.TestCase):
