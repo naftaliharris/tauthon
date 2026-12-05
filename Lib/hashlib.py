@@ -13,7 +13,8 @@ new(name, string='') - returns a new hash object implementing the
 Named constructor functions are also available, these are much faster
 than using new():
 
-md5(), sha1(), sha224(), sha256(), sha384(), and sha512()
+md5(), sha1(), sha224(), sha256(), sha384(), sha512(), sha3_224(),
+sha3_256(), sha3_384(), sha3_512(), shake_128(), and shake_256()
 
 More algorithms may be available on your platform but the above are guaranteed
 to exist.  See the algorithms_guaranteed and algorithms_available attributes
@@ -31,7 +32,8 @@ Hash objects have these methods:
                 the arguments.
  - digest():    Return the digest of the strings passed to the update() method
                 so far. This may contain non-ASCII characters, including
-                NUL bytes.
+                NUL bytes. For the SHAKE algorithms the length of the digest
+                must be given as an argument.
  - hexdigest(): Like digest() except the digest is returned as a string of
                 double length, containing only hexadecimal digits.
  - copy():      Return a copy (clone) of the hash object. This can be used to
@@ -57,7 +59,9 @@ More condensed:
 
 # This tuple and __get_builtin_constructor() must be modified if a new
 # always available algorithm is added.
-__always_supported = ('md5', 'sha1', 'sha224', 'sha256', 'sha384', 'sha512')
+__always_supported = ('md5', 'sha1', 'sha224', 'sha256', 'sha384', 'sha512',
+                      'sha3_224', 'sha3_256', 'sha3_384', 'sha3_512',
+                      'shake_128', 'shake_256')
 
 algorithms_guaranteed = set(__always_supported)
 algorithms_available = set(__always_supported)
@@ -91,6 +95,10 @@ def __get_builtin_constructor(name):
                 return _sha512.sha512
             elif bs == '384':
                 return _sha512.sha384
+        elif name in ('sha3_224', 'sha3_256', 'sha3_384', 'sha3_512',
+                      'shake_128', 'shake_256'):
+            import _sha3
+            return getattr(_sha3, name)
     except ImportError:
         pass  # no extension module, this hash is unsupported.
 

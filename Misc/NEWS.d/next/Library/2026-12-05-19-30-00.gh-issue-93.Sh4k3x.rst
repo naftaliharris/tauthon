@@ -1,0 +1,4 @@
+Add SHA-3 (Keccak) and SHAKE support to :mod:`hashlib`: ``sha3_224()``,
+``sha3_256()``, ``sha3_384()``, ``sha3_512()``, ``shake_128()`` and
+``shake_256()``, backported from Python 3.6 with the later fixes including
+CVE-2022-37454. They are always available, independent of OpenSSL.

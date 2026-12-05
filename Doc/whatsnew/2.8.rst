@@ -358,6 +358,18 @@ Summary -- Release highlights
 Improved Modules
 ================
 
+hashlib
+-------
+
+* The SHA-3 hash functions :func:`~hashlib.sha3_224`,
+  :func:`~hashlib.sha3_256`, :func:`~hashlib.sha3_384`,
+  :func:`~hashlib.sha3_512`, and the SHAKE extendable-output functions
+  :func:`~hashlib.shake_128` and :func:`~hashlib.shake_256` were added,
+  independent of the OpenSSL version.
+  (Contributed by Christian Heimes in :issue:`16113`.  Keccak Code Package
+  by Guido Bertoni, Joan Daemen, Michaël Peeters, Gilles Van Assche, and
+  Ronny Van Keer.)
+
 xml
 ---
 
