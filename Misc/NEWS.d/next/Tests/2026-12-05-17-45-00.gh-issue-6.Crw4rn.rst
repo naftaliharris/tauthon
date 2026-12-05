@@ -1,0 +1,3 @@
+test_coroutines runs without warnings: test_set_wrapper_3 releases its
+coroutine that is never awaited while warnings are silenced, and ``-3`` no
+longer warns about classic division.

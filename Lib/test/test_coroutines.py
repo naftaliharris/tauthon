@@ -1,3 +1,4 @@
+from __future__ import division
 import contextlib
 import inspect
 import sys
@@ -1408,12 +1409,17 @@ class SysSetCoroWrapperTest(unittest.TestCase):
 
         sys.set_coroutine_wrapper(wrapper)
         try:
-            with silence_coro_gc(), self.assertRaisesRegexp(
-                RuntimeError,
-                "coroutine wrapper.*wrapper at 0x.*attempted to "
-                "recursively wrap .* wrap .*"):
+            with silence_coro_gc():
+                with self.assertRaisesRegexp(
+                    RuntimeError,
+                    "coroutine wrapper.*wrapper at 0x.*attempted to "
+                    "recursively wrap .* wrap .*"):
 
-                foo()
+                    foo()
+                # Python 2 keeps the handled exception, and with it the
+                # coroutine that was never awaited, until the function
+                # returns; let it go while the warning is silenced
+                sys.exc_clear()
         finally:
             sys.set_coroutine_wrapper(None)
 
