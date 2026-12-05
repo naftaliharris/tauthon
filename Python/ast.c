@@ -1396,6 +1396,11 @@ ast_for_listcomp(struct compiling *c, const node *n)
     elt = ast_for_expr(c, CHILD(n, 0));
     if (!elt)
         return NULL;
+    if (elt->kind == Starred_kind) {
+        ast_error(CHILD(n, 0),
+                  "iterable unpacking cannot be used in comprehension");
+        return NULL;
+    }
 
     n_fors = count_list_fors(c, n);
     if (n_fors == -1)
@@ -1622,6 +1627,11 @@ ast_for_itercomp(struct compiling *c, const node *n, int type)
     elt = ast_for_expr(c, CHILD(n, 0));
     if (!elt)
         return NULL;
+    if (elt->kind == Starred_kind) {
+        ast_error(CHILD(n, 0),
+                  "iterable unpacking cannot be used in comprehension");
+        return NULL;
+    }
 
     comps = ast_for_comprehension(c, CHILD(n, 1));
     if (!comps)
@@ -1672,6 +1682,97 @@ ast_for_setcomp(struct compiling *c, const node *n)
 {
     assert(TYPE(n) == (dictorsetmaker));
     return ast_for_itercomp(c, n, COMP_SETCOMP);
+}
+
+static int
+ast_for_dictelement(struct compiling *c, const node *n, int *i,
+                    expr_ty *key, expr_ty *value)
+{
+    expr_ty expression;
+    if (TYPE(CHILD(n, *i)) == DOUBLESTAR) {
+        assert(NCH(n) - *i >= 2);
+
+        expression = ast_for_expr(c, CHILD(n, *i + 1));
+        if (!expression)
+            return 0;
+        *key = NULL;
+        *value = expression;
+
+        *i += 2;
+    }
+    else {
+        assert(NCH(n) - *i >= 3);
+
+        expression = ast_for_expr(c, CHILD(n, *i));
+        if (!expression)
+            return 0;
+        *key = expression;
+
+        REQ(CHILD(n, *i + 1), COLON);
+
+        expression = ast_for_expr(c, CHILD(n, *i + 2));
+        if (!expression)
+            return 0;
+        *value = expression;
+
+        *i += 3;
+    }
+    return 1;
+}
+
+static expr_ty
+ast_for_dictdisplay(struct compiling *c, const node *n)
+{
+    int i;
+    int j;
+    int size;
+    asdl_seq *keys, *values;
+
+    size = (NCH(n) + 1) / 3; /* +1 in case no trailing comma */
+    keys = asdl_seq_new(size, c->c_arena);
+    if (!keys)
+        return NULL;
+
+    values = asdl_seq_new(size, c->c_arena);
+    if (!values)
+        return NULL;
+
+    j = 0;
+    for (i = 0; i < NCH(n); i++) {
+        expr_ty key, value;
+
+        if (!ast_for_dictelement(c, n, &i, &key, &value))
+            return NULL;
+        asdl_seq_SET(keys, j, key);
+        asdl_seq_SET(values, j, value);
+
+        j++;
+    }
+    keys->size = j;
+    values->size = j;
+    return Dict(keys, values, LINENO(n), n->n_col_offset, c->c_arena);
+}
+
+static expr_ty
+ast_for_setdisplay(struct compiling *c, const node *n)
+{
+    int i;
+    int size;
+    asdl_seq *elts;
+
+    assert(TYPE(n) == (dictorsetmaker));
+    size = (NCH(n) + 1) / 2; /* +1 in case no trailing comma */
+    elts = asdl_seq_new(size, c->c_arena);
+    if (!elts)
+        return NULL;
+    for (i = 0; i < NCH(n); i += 2) {
+        expr_ty expression;
+        expression = ast_for_expr(c, CHILD(n, i));
+        if (!expression)
+            return NULL;
+        asdl_seq_SET(elts, i / 2, expression);
+    }
+    return Set(elts, LINENO(n), n->n_col_offset, c->c_arena);
 }
 
 static expr_ty
@@ -1754,64 +1855,50 @@ ast_for_atom(struct compiling *c, const node *n)
         else
             return ast_for_listcomp(c, ch);
     case LBRACE: {
-        /* dictorsetmaker:
-         *    (test ':' test (comp_for | (',' test ':' test)* [','])) |
-         *    (test (comp_for | (',' test)* [',']))
-         */
-        int i, size;
-        asdl_seq *keys, *values;
-
+        /* dictorsetmaker: ( ((test ':' test | '**' expr)
+         *                    (comp_for | (',' (test ':' test | '**' expr))* [','])) |
+         *                   ((test | star_expr)
+         *                    (comp_for | (',' (test | star_expr))* [','])) ) */
+        expr_ty res;
         ch = CHILD(n, 1);
         if (TYPE(ch) == RBRACE) {
-            /* it's an empty dict */
+            /* It's an empty dict. */
             return Dict(NULL, NULL, LINENO(n), n->n_col_offset, c->c_arena);
-        } else if (NCH(ch) == 1 || TYPE(CHILD(ch, 1)) == COMMA) {
-            /* it's a simple set */
-            asdl_seq *elts;
-            size = (NCH(ch) + 1) / 2; /* +1 in case no trailing comma */
-            elts = asdl_seq_new(size, c->c_arena);
-            if (!elts)
-                return NULL;
-            for (i = 0; i < NCH(ch); i += 2) {
-                expr_ty expression;
-                expression = ast_for_expr(c, CHILD(ch, i));
-                if (!expression)
-                    return NULL;
-                asdl_seq_SET(elts, i / 2, expression);
+        }
+        else {
+            int is_dict = (TYPE(CHILD(ch, 0)) == DOUBLESTAR);
+            if (NCH(ch) == 1 ||
+                    (NCH(ch) > 1 &&
+                     TYPE(CHILD(ch, 1)) == COMMA)) {
+                /* It's a set display. */
+                res = ast_for_setdisplay(c, ch);
             }
-            return Set(elts, LINENO(n), n->n_col_offset, c->c_arena);
-        } else if (TYPE(CHILD(ch, 1)) == comp_for) {
-            /* it's a set comprehension */
-            return ast_for_setcomp(c, ch);
-        } else if (NCH(ch) > 3 && TYPE(CHILD(ch, 3)) == comp_for) {
-            return ast_for_dictcomp(c, ch);
-        } else {
-            /* it's a dict */
-            size = (NCH(ch) + 1) / 4; /* +1 in case no trailing comma */
-            keys = asdl_seq_new(size, c->c_arena);
-            if (!keys)
-                return NULL;
-
-            values = asdl_seq_new(size, c->c_arena);
-            if (!values)
-                return NULL;
-
-            for (i = 0; i < NCH(ch); i += 4) {
-                expr_ty expression;
-
-                expression = ast_for_expr(c, CHILD(ch, i));
-                if (!expression)
-                    return NULL;
-
-                asdl_seq_SET(keys, i / 4, expression);
-
-                expression = ast_for_expr(c, CHILD(ch, i + 2));
-                if (!expression)
-                    return NULL;
-
-                asdl_seq_SET(values, i / 4, expression);
+            else if (NCH(ch) > 1 &&
+                    TYPE(CHILD(ch, 1)) == comp_for) {
+                /* It's a set comprehension. */
+                res = ast_for_setcomp(c, ch);
             }
-            return Dict(keys, values, LINENO(n), n->n_col_offset, c->c_arena);
+            else if (NCH(ch) > 3 - is_dict &&
+                    TYPE(CHILD(ch, 3 - is_dict)) == comp_for) {
+                /* It's a dictionary comprehension. */
+                if (is_dict) {
+                    ast_error(n, "dict unpacking cannot be used in "
+                              "dict comprehension");
+                    return NULL;
+                }
+                res = ast_for_dictcomp(c, ch);
+            }
+            else {
+                /* It's a dictionary display. */
+                res = ast_for_dictdisplay(c, ch);
+            }
+            /* displays start at the brace, comprehensions after it, as in
+               Python 2.7 */
+            if (res && (res->kind == Set_kind || res->kind == Dict_kind)) {
+                res->lineno = LINENO(n);
+                res->col_offset = n->n_col_offset;
+            }
+            return res;
         }
     }
     case BACKQUOTE: { /* repr */
@@ -2362,12 +2449,12 @@ static expr_ty
 ast_for_call(struct compiling *c, const node *n, expr_ty func)
 {
     /*
-      arglist: (argument ',')* (argument [',']| '*' test [',' '**' test]
-               | '**' test)
-      argument: [test '='] (test) [comp_for]        # Really [keyword '='] test
+      arglist: argument (',' argument)*  [',']
+      argument: ( test [comp_for] | '*' test | test '=' test | '**' test )
     */
 
     int i, nargs, nkeywords, ngens;
+    int nstars, ndoublestars, py27;
     asdl_seq *args;
     asdl_seq *keywords;
     expr_ty vararg = NULL, kwarg = NULL;
@@ -2384,7 +2471,10 @@ ast_for_call(struct compiling *c, const node *n, expr_ty func)
                 nargs++;
             else if (TYPE(CHILD(ch, 1)) == comp_for)
                 ngens++;
+            else if (TYPE(CHILD(ch, 0)) == STAR)
+                nargs++;
             else
+                /* TYPE(CHILD(ch, 0)) == DOUBLESTAR or keyword argument */
                 nkeywords++;
         }
     }
@@ -2395,8 +2485,8 @@ ast_for_call(struct compiling *c, const node *n, expr_ty func)
     }
 
     if (nargs + nkeywords + ngens > 255) {
-      ast_error(n, "more than 255 arguments");
-      return NULL;
+        ast_error(n, "more than 255 arguments");
+        return NULL;
     }
 
     args = asdl_seq_new(nargs + ngens, c->c_arena);
@@ -2405,42 +2495,92 @@ ast_for_call(struct compiling *c, const node *n, expr_ty func)
     keywords = asdl_seq_new(nkeywords, c->c_arena);
     if (!keywords)
         return NULL;
-    nargs = 0;
-    nkeywords = 0;
+
+    /* Whether Python 2.7 can write the call: at most one *, no positional
+       argument after it, and at most one **, as the last argument. */
+    py27 = 1;
+    nargs = 0;  /* positional arguments + iterable argument unpackings */
+    nkeywords = 0;  /* keyword arguments + keyword argument unpackings */
+    nstars = 0;  /* just iterable argument unpackings */
+    ndoublestars = 0;  /* just keyword argument unpackings */
     for (i = 0; i < NCH(n); i++) {
         node *ch = CHILD(n, i);
         if (TYPE(ch) == argument) {
             expr_ty e;
+            node *chch = CHILD(ch, 0);
+            if (ndoublestars)
+                py27 = 0;
             if (NCH(ch) == 1) {
+                /* a positional argument */
                 if (nkeywords) {
-                    ast_error(CHILD(ch, 0),
-                              "non-keyword arg after keyword arg");
+                    if (ndoublestars) {
+                        ast_error(chch,
+                                  "positional argument follows "
+                                  "keyword argument unpacking");
+                    }
+                    else {
+                        /* the message of Python 2.7 */
+                        ast_error(chch,
+                                  "non-keyword arg after keyword arg");
+                    }
                     return NULL;
                 }
-                if (vararg) {
-                    ast_error(CHILD(ch, 0),
-                              "only named arguments may follow *expression");
-                    return NULL;
-                }
-                e = ast_for_expr(c, CHILD(ch, 0));
+                if (nstars)
+                    py27 = 0;
+                e = ast_for_expr(c, chch);
                 if (!e)
                     return NULL;
                 asdl_seq_SET(args, nargs++, e);
             }
+            else if (TYPE(chch) == STAR) {
+                /* an iterable argument unpacking */
+                expr_ty starred;
+                if (ndoublestars) {
+                    ast_error(chch,
+                              "iterable argument unpacking follows "
+                              "keyword argument unpacking");
+                    return NULL;
+                }
+                if (nstars)
+                    py27 = 0;
+                e = ast_for_expr(c, CHILD(ch, 1));
+                if (!e)
+                    return NULL;
+                starred = Starred(e, Load, LINENO(chch),
+                                  chch->n_col_offset,
+                                  c->c_arena);
+                if (!starred)
+                    return NULL;
+                asdl_seq_SET(args, nargs++, starred);
+                nstars++;
+            }
+            else if (TYPE(chch) == DOUBLESTAR) {
+                /* a keyword argument unpacking */
+                keyword_ty kw;
+                e = ast_for_expr(c, CHILD(ch, 1));
+                if (!e)
+                    return NULL;
+                kw = keyword(NULL, e, c->c_arena);
+                if (!kw)
+                    return NULL;
+                asdl_seq_SET(keywords, nkeywords++, kw);
+                ndoublestars++;
+            }
             else if (TYPE(CHILD(ch, 1)) == comp_for) {
+                /* the lone generator expression */
                 e = ast_for_genexp(c, ch);
                 if (!e)
                     return NULL;
                 asdl_seq_SET(args, nargs++, e);
             }
             else {
+                /* a keyword argument */
                 keyword_ty kw;
-                identifier key;
+                identifier key, tmp;
                 int k;
-                char *tmp;
 
-                /* CHILD(ch, 0) is test, but must be an identifier? */
-                e = ast_for_expr(c, CHILD(ch, 0));
+                /* chch is test, but must be an identifier? */
+                e = ast_for_expr(c, chch);
                 if (!e)
                     return NULL;
                 /* f(lambda x: x[0] = 3) ends up getting parsed with
@@ -2449,21 +2589,20 @@ ast_for_call(struct compiling *c, const node *n, expr_ty func)
                  * then is very confusing.
                  */
                 if (e->kind == Lambda_kind) {
-                    ast_error(CHILD(ch, 0),
-                              "lambda cannot contain assignment");
+                    ast_error(chch, "lambda cannot contain assignment");
                     return NULL;
                 } else if (e->kind != Name_kind) {
-                    ast_error(CHILD(ch, 0), "keyword can't be an expression");
+                    ast_error(chch, "keyword can't be an expression");
                     return NULL;
                 }
                 key = e->v.Name.id;
-                if (!forbidden_check(c, CHILD(ch, 0), PyBytes_AS_STRING(key)))
+                if (!forbidden_check(c, chch, PyBytes_AS_STRING(key)))
                     return NULL;
                 for (k = 0; k < nkeywords; k++) {
-                    tmp = PyString_AS_STRING(
-                        ((keyword_ty)asdl_seq_GET(keywords, k))->arg);
-                    if (!strcmp(tmp, PyString_AS_STRING(key))) {
-                        ast_error(CHILD(ch, 0), "keyword argument repeated");
+                    tmp = ((keyword_ty)asdl_seq_GET(keywords, k))->arg;
+                    if (tmp && !strcmp(PyString_AS_STRING(tmp),
+                                       PyString_AS_STRING(key))) {
+                        ast_error(chch, "keyword argument repeated");
                         return NULL;
                     }
                 }
@@ -2476,17 +2615,25 @@ ast_for_call(struct compiling *c, const node *n, expr_ty func)
                 asdl_seq_SET(keywords, nkeywords++, kw);
             }
         }
-        else if (TYPE(ch) == STAR) {
-            vararg = ast_for_expr(c, CHILD(n, i+1));
-            if (!vararg)
-                return NULL;
-            i++;
+    }
+
+    if (py27 && (nstars || ndoublestars)) {
+        /* Use the nodes of Python 2.7: starargs and kwargs. */
+        int j;
+        if (nstars) {
+            vararg = ((expr_ty)asdl_seq_GET(args, nargs - 1))->v.Starred.value;
+            args->size = nargs - 1;
         }
-        else if (TYPE(ch) == DOUBLESTAR) {
-            kwarg = ast_for_expr(c, CHILD(n, i+1));
-            if (!kwarg)
-                return NULL;
-            i++;
+        if (ndoublestars) {
+            for (j = 0; j < nkeywords; j++) {
+                keyword_ty kw = (keyword_ty)asdl_seq_GET(keywords, j);
+                if (kw->arg == NULL) {
+                    kwarg = kw->value;
+                    break;
+                }
+            }
+            assert(j == nkeywords - 1);
+            keywords->size = nkeywords - 1;
         }
     }
 

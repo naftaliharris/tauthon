@@ -3084,9 +3084,6 @@ validate_arglist(node *tree)
     }
     ok = 1;
     if (nch-i > 0) {
-        /*
-         * argument | '*' test [',' '**' test] | '**' test
-         */
         int sym = TYPE(CHILD(tree, i));
 
         if (sym == argument) {
@@ -3097,30 +3094,7 @@ validate_arglist(node *tree)
                 ok = 0;
             }
         }
-        else if (sym == STAR) {
-            ok = validate_star(CHILD(tree, i));
-            if (ok && (nch-i == 2))
-                ok = validate_test(CHILD(tree, i+1));
-            else if (ok && (nch-i == 5))
-                ok = (validate_test(CHILD(tree, i+1))
-                      && validate_comma(CHILD(tree, i+2))
-                      && validate_doublestar(CHILD(tree, i+3))
-                      && validate_test(CHILD(tree, i+4)));
-            else {
-                err_string("illegal use of '*' in arglist");
-                ok = 0;
-            }
-        }
-        else if (sym == DOUBLESTAR) {
-            if (nch-i == 2)
-                ok = (validate_doublestar(CHILD(tree, i))
-                      && validate_test(CHILD(tree, i+1)));
-            else {
-                err_string("illegal use of '**' in arglist");
-                ok = 0;
-            }
-        }
-        else {
+       else {
             err_string("illegal arglist specification");
             ok = 0;
         }
@@ -3141,14 +3115,26 @@ validate_argument(node *tree)
     int res = (validate_ntype(tree, argument)
                && ((nch == 1) || (nch == 2) || (nch == 3)));
 
-    if (res)
-        res = validate_test(CHILD(tree, 0));
-    if (res && (nch == 2))
-        res = validate_comp_for(CHILD(tree, 1));
-    else if (res && (nch == 3))
-        res = (validate_equal(CHILD(tree, 1))
-               && validate_test(CHILD(tree, 2)));
-
+    if (res) {
+        if (TYPE(CHILD(tree, 0)) == DOUBLESTAR) {
+            res = validate_test(CHILD(tree, 1));
+        }
+        else if (TYPE(CHILD(tree, 0)) == STAR) {
+            res = validate_test(CHILD(tree, 1));
+        }
+        else if (nch == 1) {
+            res = validate_test(CHILD(tree, 0));
+        }
+        else if (nch == 2) {
+            res = (validate_test(CHILD(tree, 0))
+                    && validate_comp_for(CHILD(tree, 1)));
+        }
+        else if (res && (nch == 3)) {
+            res = (validate_test(CHILD(tree, 0))
+                    && validate_equal(CHILD(tree, 1))
+                    && validate_test(CHILD(tree, 2)));
+        }
+    }
     return (res);
 }
 
@@ -3309,77 +3295,115 @@ validate_exprlist(node *tree)
  * (test (comp_for | (',' test)* [',']))
  */
 static int
+validate_repeating_list_variable(node *tree,
+                                 int list_node_type,
+                                 int (*validate_child_func_inc)(node *, int *),
+                                 int *pos,
+                                 const char *const list_node_type_name)
+{
+    int nch = NCH(tree);
+    int res = (nch && validate_ntype(tree, list_node_type));
+
+    if (!res && !PyErr_Occurred()) {
+        /* Unconditionally raise. */
+        (void) validate_numnodes(tree, 1, list_node_type_name);
+    }
+    else {
+        for ( ; res && *pos < nch; ) {
+            res = validate_child_func_inc(tree, pos);
+            if (!res || *pos >= nch)
+                break;
+            res = validate_comma(CHILD(tree, (*pos)++));
+        }
+    }
+    return res;
+}
+
+static int
+validate_test_colon_test_inc(node *tree, int *i)
+{
+    return (validate_test(CHILD(tree, (*i)++))
+            && validate_colon(CHILD(tree, (*i)++))
+            && validate_test(CHILD(tree, (*i)++)));
+}
+
+static int
+validate_dict_element_inc(node *tree, int *i)
+{
+    int nch = NCH(tree);
+    int res = 0;
+    if (nch - *i >= 2) {
+        if (TYPE(CHILD(tree, *i+1)) == COLON) {
+            /* test ':' test */
+            res = validate_test_colon_test_inc(tree, i);
+        } else {
+            /* '**' expr */
+            res = (validate_doublestar(CHILD(tree, (*i)++))
+                    && validate_expr(CHILD(tree, (*i)++)));
+        }
+    }
+    return res;
+}
+
+static int
 validate_dictorsetmaker(node *tree)
 {
     int nch = NCH(tree);
-    int ok = validate_ntype(tree, dictorsetmaker);
+    int res;
     int i = 0;
-    int check_trailing_comma = 0;
 
-    assert(nch > 0);
+    res = validate_ntype(tree, dictorsetmaker);
+    if (!res)
+        return 0;
 
-    if (ok && (nch == 1 || TYPE(CHILD(tree, 1)) == COMMA)) {
-        /* We got a set:
-         *     test (',' test)* [',']
-         */
-        ok = validate_test(CHILD(tree, i++));
-        while (ok && nch - i >= 2) {
-            ok = (validate_comma(CHILD(tree, i))
-                   && validate_test(CHILD(tree, i+1)));
-            i += 2;
-        }
-        check_trailing_comma = 1;
+    if (nch - i < 1) {
+        /* Unconditionally raise. */
+        (void) validate_numnodes(tree, 1, "dictorsetmaker");
+        return 0;
     }
-    else if (ok && TYPE(CHILD(tree, 1)) == comp_for) {
-        /* We got a set comprehension:
-         *     test comp_for
-         */
-        ok = (validate_test(CHILD(tree, 0))
-              && validate_comp_for(CHILD(tree, 1)));
-    }
-    else if (ok && NCH(tree) > 3 && TYPE(CHILD(tree, 3)) == comp_for) {
-        /* We got a dict comprehension:
-         *     test ':' test comp_for
-         */
-        ok = (validate_test(CHILD(tree, 0))
-              && validate_colon(CHILD(tree, 1))
-              && validate_test(CHILD(tree, 2))
-              && validate_comp_for(CHILD(tree, 3)));
-    }
-    else if (ok) {
-        /* We got a dict:
-         *     test ':' test (',' test ':' test)* [',']
-         */
-        if (nch >= 3) {
-            ok = (validate_test(CHILD(tree, i))
-                  && validate_colon(CHILD(tree, i+1))
-                  && validate_test(CHILD(tree, i+2)));
-            i += 3;
-        }
-        else {
-            ok = 0;
-            err_string("illegal number of nodes for dictorsetmaker");
-        }
 
-        while (ok && nch - i >= 4) {
-            ok = (validate_comma(CHILD(tree, i))
-                  && validate_test(CHILD(tree, i+1))
-                  && validate_colon(CHILD(tree, i+2))
-                  && validate_test(CHILD(tree, i+3)));
-            i += 4;
+    if (nch - i >= 2
+        && ((TYPE(CHILD(tree, i+1)) == COLON) ||
+            (TYPE(CHILD(tree, i)) == DOUBLESTAR))) {
+        /* Dictionary display or dictionary comprehension. */
+        if (nch - i >= 4 && TYPE(CHILD(tree, i+3)) == comp_for) {
+            /* Dictionary comprehension. */
+            res = (validate_test_colon_test_inc(tree, &i)
+                    && validate_comp_for(CHILD(tree, i++)));
+            if (!res)
+                return 0;
+        } else {
+            /* Dictionary display. */
+            return validate_repeating_list_variable(
+                    tree,
+                    dictorsetmaker,
+                    validate_dict_element_inc,
+                    &i,
+                    "dictorsetmaker");
         }
-        check_trailing_comma = 1;
-    }
-    if (ok && check_trailing_comma) {
-        if (i == nch-1)
-            ok = validate_comma(CHILD(tree, i));
-        else if (i != nch) {
-            ok = 0;
-            err_string("illegal trailing nodes for dictorsetmaker");
+    } else {
+        /* Set display or set comprehension. */
+        if (nch - i >= 2 && TYPE(CHILD(tree, i + 1)) == comp_for) {
+            /* Set comprehension. */
+            res = (validate_test(CHILD(tree, i++))
+                   && validate_comp_for(CHILD(tree, i++)));
+            if (!res)
+                return 0;
+        } else {
+            /* Set display. */
+           return validate_repeating_list(tree,
+                                          dictorsetmaker,
+                                          validate_test_or_star_expr,
+                                          "dictorsetmaker");
         }
     }
 
-    return ok;
+    if (nch - i > 0) {
+        err_string("Illegal trailing nodes for dictorsetmaker.");
+        return 0;
+    }
+
+    return 1;
 }
 
 

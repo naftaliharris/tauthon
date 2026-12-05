@@ -90,6 +90,21 @@ class RoundtripLegalSyntaxTestCase(unittest.TestCase):
                          "    def g():\n"
                          "        nonlocal x, y\n")
 
+    def test_list_displays(self):
+        # PEP 448
+        self.check_expr('[]')
+        self.check_expr('[*{2}, 3, *[4]]')
+
+        self.check_expr('{*{2}, 3, *[4]}')
+        self.check_expr('{**{}}')
+        self.check_expr('{**{}, 3:4, **{5:6, 7:8}}')
+
+    def test_argument_unpacking(self):
+        # PEP 448
+        self.check_expr('f(a, *b, *c, *d)')
+        self.check_expr('f(**a, **b)')
+        self.check_expr('f(2, *a, *b, **b, **c, **d)')
+
     def test_expressions(self):
         self.check_expr("foo(1)")
         self.check_expr("{1:1}")
