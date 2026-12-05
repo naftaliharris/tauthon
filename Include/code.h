@@ -48,6 +48,7 @@ typedef struct {
    ``async def`` keywords) */
 #define CO_COROUTINE            0x0080
 #define CO_ITERABLE_COROUTINE   0x0100
+#define CO_ASYNC_GENERATOR      0x0200
 
 #if 0
 /* This is no longer used.  Stopped defining in 2.5, do not re-use. */

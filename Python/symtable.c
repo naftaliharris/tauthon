@@ -77,6 +77,7 @@ ste_new(struct symtable *st, identifier name, _Py_block_ty block,
     ste->ste_returns_value = 0;
     ste->ste_needs_class_closure = 0;
     ste->ste_coroutine = 0;
+    ste->ste_yields = 0;
 
     if (PyDict_SetItem(st->st_symbols, ste->ste_id, (PyObject *)ste) < 0)
         goto fail;
@@ -1424,10 +1425,12 @@ symtable_visit_expr(struct symtable *st, expr_ty e)
         if (e->v.Yield.value)
             VISIT(st, expr, e->v.Yield.value);
         st->st_cur->ste_generator = 1;
+        st->st_cur->ste_yields = 1;
         break;
     case YieldFrom_kind:
         VISIT(st, expr, e->v.YieldFrom.value);
         st->st_cur->ste_generator = 1;
+        st->st_cur->ste_yields = 1;
         break;
     case Await_kind:
          VISIT(st, expr, e->v.Await.value);
@@ -1763,6 +1766,8 @@ symtable_handle_comprehension(struct symtable *st, expr_ty e,
         st->st_cur->ste_generator = 1;
         st->st_cur->ste_coroutine = 1;
     }
+    if (e->kind == GeneratorExp_kind)
+        st->st_cur->ste_yields = 1;
     VISIT_IN_BLOCK(st, expr, outermost->target, (void*)e);
     VISIT_SEQ_IN_BLOCK(st, expr, outermost->ifs, (void*)e);
     VISIT_SEQ_TAIL_IN_BLOCK(st, comprehension,

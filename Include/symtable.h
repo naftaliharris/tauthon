@@ -47,6 +47,10 @@ typedef struct _symtable_entry {
     unsigned ste_coroutine : 1;   /* true if namespace is a coroutine:
                                      an async function, or a comprehension
                                      with await or async for */
+    unsigned ste_yields : 1;      /* true if namespace contains yield, or
+                                     is a generator expression; with
+                                     ste_coroutine, an asynchronous
+                                     generator */
     int ste_lineno;          /* first line of block */
     int ste_opt_lineno;      /* lineno of last exec or import * */
     int ste_tmpname;         /* counter for listcomp temp vars */

@@ -1,0 +1,6 @@
+Implement PEP 525 -- asynchronous generators: ``yield`` in ``async def``
+functions, asynchronous generator expressions, ``sys.set_asyncgen_hooks()``
+and ``sys.get_asyncgen_hooks()``, ``types.AsyncGeneratorType``,
+``inspect.isasyncgen()``, ``inspect.isasyncgenfunction()`` and
+``collections.AsyncGenerator``. They include the fixes of later Python
+versions up to 3.13.

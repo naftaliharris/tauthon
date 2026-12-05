@@ -38,8 +38,7 @@ def run_async(coro):
 
 
 class AsyncIterator(object):
-    # Asynchronous iterator over items, suspending before each of them, as
-    # Tauthon has no asynchronous generators (PEP 525) to write it as one.
+    # Asynchronous iterator over items, suspending before each of them
     def __init__(self, items, error=None):
         self.items = iter(items)
         self.error = error
@@ -97,7 +96,7 @@ class AsyncBadSyntaxTest(unittest.TestCase):
 
     def test_badsyntax_3(self):
         with self.assertRaisesRegexp(
-            SyntaxError, 'asynchronous generator expressions are not supported'):
+            SyntaxError, "'yield' inside asynchronous comprehension"):
 
             import test.badsyntax_async3
 
@@ -111,7 +110,7 @@ class AsyncBadSyntaxTest(unittest.TestCase):
 
     def test_badsyntax_6(self):
         with self.assertRaisesRegexp(
-            SyntaxError, "'yield' inside async function"):
+            SyntaxError, "'return' with value in async generator"):
 
             import test.badsyntax_async6
 
@@ -124,18 +123,6 @@ class AsyncBadSyntaxTest(unittest.TestCase):
     def test_badsyntax_8(self):
         with self.assertRaisesRegexp(SyntaxError, 'invalid syntax'):
             import test.badsyntax_async8
-
-    def test_badsyntax_9(self):
-        # Tauthon has no asynchronous generators (PEP 525)
-        ns = {}
-        for comp in {'(await a for a in b)',
-                     '(a async for a in b)',
-                     '(a for a in b async for c in a)'}:
-
-            with self.assertRaisesRegexp(
-                    SyntaxError,
-                    'asynchronous generator expressions are not supported'):
-                exec('async def f():\n\t{}'.format(comp), ns, ns)
 
     def test_badsyntax_async_comprehension(self):
         # from Python 3.6 (PEP 530)
@@ -1654,6 +1641,29 @@ class CoroutineTest(unittest.TestCase):
         self.assertEqual(
             run_async(f()),
             ([], {1: 1, 2: 2, 3: 3}))
+
+    def test_comp_genexp(self):
+        # asynchronous generator expressions (PEP 525)
+        async def f(i):
+            return i
+
+        async def run_await():
+            gen = (await c for c in [f(1), f(41)])
+            self.assertIsInstance(gen, types.AsyncGeneratorType)
+            return [i async for i in gen]
+        self.assertEqual(run_async(run_await()), ([], [1, 41]))
+
+        async def run_async_for():
+            gen = (i + 1 async for i in AsyncIterator([10, 20]) if i > 10)
+            self.assertIsInstance(gen, types.AsyncGeneratorType)
+            return [i async for i in gen]
+        self.assertEqual(run_async(run_async_for()), ([10, 20], [21]))
+
+        async def run_inner():
+            gen = (i for pair in [(1, 2), (3,)]
+                   async for i in AsyncIterator(pair))
+            return [i async for i in gen]
+        self.assertEqual(run_async(run_inner()), ([1, 2, 3], [1, 2, 3]))
 
     def test_comp_list_scope(self):
         # As in Python 2, the variables of a list comprehension belong to

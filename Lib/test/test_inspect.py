@@ -60,7 +60,8 @@ class IsTestBase(unittest.TestCase):
                       inspect.isframe, inspect.isfunction, inspect.ismethod,
                       inspect.ismodule, inspect.istraceback,
                       inspect.isgenerator, inspect.isgeneratorfunction,
-                      inspect.iscoroutine, inspect.iscoroutinefunction])
+                      inspect.iscoroutine, inspect.iscoroutinefunction,
+                      inspect.isasyncgen, inspect.isasyncgenfunction])
 
 
     def istest(self, predicate, exp):
@@ -69,6 +70,7 @@ class IsTestBase(unittest.TestCase):
 
         for other in self.predicates - set([predicate]):
             if (predicate == inspect.isgeneratorfunction or \
+               predicate == inspect.isasyncgenfunction or \
                predicate == inspect.iscoroutinefunction) and \
                other == inspect.isfunction:
                 continue
@@ -80,6 +82,10 @@ def generator_function_example(self):
 
 async def coroutine_function_example(self):
     return 'spam'
+
+async def async_generator_function_example(self):
+    for i in xrange(2):
+        yield i
 
 @types.coroutine
 def gen_coroutine_function_example(self):
@@ -106,6 +112,10 @@ class TestPredicates(IsTestBase):
         self.istest(inspect.isdatadescriptor, '__builtin__.file.softspace')
         self.istest(inspect.isgenerator, '(x for x in xrange(2))')
         self.istest(inspect.isgeneratorfunction, 'generator_function_example')
+        self.istest(inspect.isasyncgen,
+                    'async_generator_function_example(1)')
+        self.istest(inspect.isasyncgenfunction,
+                    'async_generator_function_example')
 
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
