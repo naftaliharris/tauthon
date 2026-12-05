@@ -26,6 +26,8 @@
 #include <err.h>
 #include <dlfcn.h>
 #include <stdlib.h>
+#include <limits.h>
+#include <mach-o/dyld.h>
 
 
 extern char** environ;
@@ -82,6 +84,32 @@ static char* get_python_path(void)
     strcpy(end, "Resources/Python.app/Contents/MacOS/" PYTHONFRAMEWORK);
 
     return g_path;
+}
+
+/*
+ * Return 1 if the executable is in a virtual environment: a pyvenv.cfg is
+ * next to it or one directory up, where getpath.c and site.py look for it.
+ */
+static int
+in_virtual_environment(const char *exe)
+{
+    char dir[PATH_MAX * 2];
+    char cfg[PATH_MAX * 2 + sizeof("/pyvenv.cfg")];
+    char *slash;
+    int up;
+
+    if (strlcpy(dir, exe, sizeof(dir)) >= sizeof(dir))
+        return 0;
+    for (up = 0; up < 2; up++) {
+        slash = strrchr(dir, '/');
+        if (slash == NULL)
+            return 0;
+        *slash = '\0';
+        snprintf(cfg, sizeof(cfg), "%s/pyvenv.cfg", dir);
+        if (access(cfg, F_OK) == 0)
+            return 1;
+    }
+    return 0;
 }
 
 #ifdef HAVE_SPAWN_H
@@ -151,6 +179,56 @@ setup_spawnattr(posix_spawnattr_t* spawnattr)
 int
 main(int argc, char **argv) {
     char* exec_path = get_python_path();
+    static char path[PATH_MAX * 2];
+    static char real_path[PATH_MAX * 2];
+    int status;
+    uint32_t size = PATH_MAX * 2;
+
+    /* Set the original executable path in the environment. */
+    status = _NSGetExecutablePath(path, &size);
+    if (status == 0) {
+        /*
+         * Note: don't call 'realpath', that will
+         * erase symlink information, and that
+         * breaks "pyvenv --symlink"
+         *
+         * It is nice to have the directory name
+         * as a cleaned up absolute path though,
+         * therefore call realpath on dirname(path)
+         */
+        char* slash = strrchr(path, '/');
+        if (slash) {
+            char  replaced;
+            replaced = slash[1];
+            slash[1] = 0;
+            if (realpath(path, real_path) == NULL) {
+                err(1, "realpath: %s", path);
+            }
+            slash[1] = replaced;
+            if (strlcat(real_path, slash, sizeof(real_path)) > sizeof(real_path)) {
+                errno = EINVAL;
+                err(1, "realpath: %s", path);
+            }
+
+        } else {
+            if (realpath(".", real_path) == NULL) {
+                err(1, "realpath: %s", path);
+            }
+            if (strlcat(real_path, "/", sizeof(real_path)) > sizeof(real_path)) {
+                errno = EINVAL;
+                err(1, "realpath: %s", path);
+            }
+            if (strlcat(real_path, path, sizeof(real_path)) > sizeof(real_path)) {
+                errno = EINVAL;
+                err(1, "realpath: %s", path);
+            }
+        }
+
+        /* Elsewhere sys.executable stays the interpreter in Python.app, as
+           in Python 2.7 */
+        if (in_virtual_environment(real_path))
+            setenv("__PYVENV_LAUNCHER__", real_path, 1);
+    }
 
     /*
      * Let argv[0] refer to the new interpreter. This is needed to

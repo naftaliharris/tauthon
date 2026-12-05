@@ -1,0 +1,2 @@
+:mod:`distutils` ignores install-directory specific options in its
+configuration files when a virtual environment is active.
