@@ -1,0 +1,2 @@
+The installed ``pydoc``, ``idle`` and ``2to3`` start again: their first line
+now names ``tauthon2.8`` instead of ``python2.8``.

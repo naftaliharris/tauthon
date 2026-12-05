@@ -105,6 +105,26 @@ class BuildScriptsTestCase(support.TempdirManager,
         for name in expected:
             self.assertIn(name, built)
 
+    @unittest.skipUnless(sysconfig.is_python_build(),
+                         "only the scripts of the Tauthon build itself name "
+                         "the interpreter make install installs")
+    def test_python_build_interpreter(self):
+        source = self.mkdtemp()
+        target = self.mkdtemp()
+        expected = self.write_sample_scripts(source)
+        cmd = self.get_build_scripts_cmd(target,
+                                         [os.path.join(source, fn)
+                                          for fn in expected])
+        cmd.finalize_options()
+        cmd.run()
+        with open(os.path.join(target, "script1.py")) as f:
+            first_line = f.readline()
+        interpreter = os.path.join(sysconfig.get_config_var("BINDIR"),
+                                   "tauthon%s%s" % (
+                                       sysconfig.get_config_var("VERSION"),
+                                       sysconfig.get_config_var("EXE")))
+        self.assertEqual(first_line, "#!%s\n" % interpreter)
+
 def test_suite():
     return unittest.makeSuite(BuildScriptsTestCase)
 
