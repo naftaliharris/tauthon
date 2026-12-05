@@ -28,6 +28,7 @@ jobs:
           info="$info windowingsystem: $($py -c 'import Tkinter; r = Tkinter.Tk(); print(r.tk.call("tk", "windowingsystem")); r.destroy()' 2>&1);"
           info="$info managername: $(launchctl managername 2>&1);"
           info="$info _tkinter links: $(otool -L build/lib.*/_tkinter.so | tail -n +2 | awk '{print $1}' | tr '\n' ' ')"
+          info="$info; _ctypes: $($py -c "import _ctypes; print(_ctypes._dyld_shared_cache_contains_path(u'/usr/lib/libSystem.B.dylib'))" 2>&1)"
           echo "::notice title=environment::$info"
 
       - name: Every ttk and Tkinter GUI test on its own
