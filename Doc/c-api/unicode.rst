@@ -391,6 +391,14 @@ argument parsing, the ``"O&"`` converter should be used, passing
 
    .. versionadded:: 3.1
 
+   .. note::
+
+      The headers of Tauthon do not declare this function, as Python 2
+      extensions, such as subprocess32, define a static function of the same
+      name.  Extensions that use it declare it themselves::
+
+         PyAPI_FUNC(int) PyUnicode_FSConverter(PyObject *, void *);
+
 
 wchar_t Support
 """""""""""""""
