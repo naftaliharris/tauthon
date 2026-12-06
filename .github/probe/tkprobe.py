@@ -5,7 +5,7 @@ import os, subprocess, sys, unittest
 
 here = os.path.dirname(os.path.abspath(__file__))
 top = os.path.abspath(os.path.join(here, os.pardir, os.pardir))
-sys.path.insert(0, os.path.join(top, 'Lib', 'lib-tk', 'test'))
+sys.path.insert(0, os.environ.get('TKTESTS') or os.path.join(top, 'Lib', 'lib-tk', 'test'))
 from test import test_support
 test_support.use_resources = ['gui']
 
@@ -47,7 +47,8 @@ def note(kind, title, items):
     msg = msg[:60000].replace('%', '%25').replace('\r', '').replace('\n', '%0A')
     print('::%s title=%s::%s' % (kind, title, msg))
 
-note('error', 'hung (60 s)', hung)
-note('warning', 'failed', failed)
-print('::notice title=summary::%d tests, %d hung, %d failed'
-      % (len(names), len(hung), len(failed)))
+tag = os.environ.get('TAG', '')
+note('error', 'hung (60 s) %s' % tag, hung)
+note('warning', 'failed %s' % tag, failed)
+print('::notice title=summary %s::%d tests, %d hung, %d failed'
+      % (tag, len(names), len(hung), len(failed)))

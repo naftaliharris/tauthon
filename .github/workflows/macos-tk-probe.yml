@@ -11,6 +11,8 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
 
       - uses: maxim-lobanov/setup-xcode@v1
         with:
@@ -43,5 +45,10 @@ jobs:
           perl -e 'alarm shift; exec @ARGV' 900 $py -m test -uall,-cpu test_ttk_guionly test_tk test_ttk_textonly test_tcl > suites.log 2>&1; rc=$?
           echo "::notice title=Tk suites::rc=$rc $(tail -12 suites.log | tr '\n' ' ')"
 
-      - name: Every ttk and Tkinter GUI test on its own
-        run: $py .github/probe/tkprobe.py test_ttk test_tkinter
+      - name: The ttk tests of master (with wait_visibility) on their own
+        run: |
+          mkdir -p /tmp/master-tests && git archive 9073281a9b Lib/lib-tk/test | tar -x -C /tmp/master-tests
+          TKTESTS=/tmp/master-tests/Lib/lib-tk/test TAG=master $py .github/probe/tkprobe.py test_ttk
+
+      - name: Every ttk and Tkinter GUI test on its own (with the backport)
+        run: TAG=backport $py .github/probe/tkprobe.py test_ttk test_tkinter
