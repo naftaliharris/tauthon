@@ -624,7 +624,12 @@ then
 (it is also a good idea to do 'make clean' before compiling)])
 fi
 
-if test "$MACHDEP" = "irix6" && test "$CC" != "gcc"; then
+# AC_PROG_CC sets CFLAGS to -g, and -O2 for gcc, if CFLAGS is unset
+preset_cflags="$CFLAGS"
+AC_PROG_CC
+
+# MIPSpro only: AC_PROG_CC sets GCC to yes for gcc, whatever CC is called
+if test "$MACHDEP" = "irix6" && test "$GCC" != yes; then
     # Normally, MIPSpro CC treats #error directives as warnings, which means
     # a successful exit code is returned (0).  This is a problem because IRIX
     # has a bunch of system headers with this guard at the top:
@@ -648,22 +653,14 @@ if test "$MACHDEP" = "irix6" && test "$CC" != "gcc"; then
     #
     # Therefore, we use `-diag_error 1035` to have the compiler treat the
     # warning as an error, which causes cc to return a non-zero result,
-    # which autoconf can interpret correctly.
-    CFLAGS="$CFLAGS -diag_error 1035"
+    # which autoconf can interpret correctly.  MIPSpro gets the CFLAGS of the
+    # user, without the -g of AC_PROG_CC, as before.
+    CFLAGS="$preset_cflags -diag_error 1035"
     # Whilst we're here, we might as well make sure CXX defaults to something
     # sensible if we're not using gcc.
     if test -z "$CXX"; then
         CXX="CC"
     fi
-fi
-
-# If the user set CFLAGS, use this instead of the automatically
-# determined setting
-preset_cflags="$CFLAGS"
-AC_PROG_CC
-if test ! -z "$preset_cflags"
-then
-	CFLAGS=$preset_cflags
 fi
 
 AC_SUBST(CXX)

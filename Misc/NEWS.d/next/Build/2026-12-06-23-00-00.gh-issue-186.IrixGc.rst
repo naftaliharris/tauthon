@@ -1,0 +1,4 @@
+On IRIX, configure adds MIPSpro's ``-diag_error 1035`` only when the
+compiler is not gcc.  It decided this before it had found the compiler, so
+gcc got the option too and configure failed when CC was unset or named gcc
+differently.

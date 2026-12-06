@@ -4024,41 +4024,7 @@ then
 (it is also a good idea to do 'make clean' before compiling)" "$LINENO" 5
 fi
 
-if test "$MACHDEP" = "irix6" && test "$CC" != "gcc"; then
-    # Normally, MIPSpro CC treats #error directives as warnings, which means
-    # a successful exit code is returned (0).  This is a problem because IRIX
-    # has a bunch of system headers with this guard at the top:
-    #
-    #  #ifndef __c99
-    #  #error This header file is to be used only for c99 mode compilations
-    #  #else
-    #
-    # When autoconf tests for such a header, like stdint.h, this happens:
-    #
-    #  configure:4619: cc -c   conftest.c >&5
-    #  cc-1035 cc: WARNING File = /usr/include/stdint.h, Line = 5
-    #    #error directive:  This header file is to be used only for c99 mode
-    #            compilations
-    #
-    #    #error This header file is to be used only for c99 mode compilations
-    #     ^
-    #
-    #  configure:4619: $? = 0
-    #  configure:4619: result: yes
-    #
-    # Therefore, we use `-diag_error 1035` to have the compiler treat the
-    # warning as an error, which causes cc to return a non-zero result,
-    # which autoconf can interpret correctly.
-    CFLAGS="$CFLAGS -diag_error 1035"
-    # Whilst we're here, we might as well make sure CXX defaults to something
-    # sensible if we're not using gcc.
-    if test -z "$CXX"; then
-        CXX="CC"
-    fi
-fi
-
-# If the user set CFLAGS, use this instead of the automatically
-# determined setting
+# AC_PROG_CC sets CFLAGS to -g, and -O2 for gcc, if CFLAGS is unset
 preset_cflags="$CFLAGS"
 
 
@@ -5085,9 +5051,40 @@ ac_compile='$CC -c $CFLAGS $CPPFLAGS conftest.$ac_ext >&5'
 ac_link='$CC -o conftest$ac_exeext $CFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ext $LIBS >&5'
 ac_compiler_gnu=$ac_cv_c_compiler_gnu
 
-if test ! -z "$preset_cflags"
-then
-	CFLAGS=$preset_cflags
+
+# MIPSpro only: AC_PROG_CC sets GCC to yes for gcc, whatever CC is called
+if test "$MACHDEP" = "irix6" && test "$GCC" != yes; then
+    # Normally, MIPSpro CC treats #error directives as warnings, which means
+    # a successful exit code is returned (0).  This is a problem because IRIX
+    # has a bunch of system headers with this guard at the top:
+    #
+    #  #ifndef __c99
+    #  #error This header file is to be used only for c99 mode compilations
+    #  #else
+    #
+    # When autoconf tests for such a header, like stdint.h, this happens:
+    #
+    #  configure:4619: cc -c   conftest.c >&5
+    #  cc-1035 cc: WARNING File = /usr/include/stdint.h, Line = 5
+    #    #error directive:  This header file is to be used only for c99 mode
+    #            compilations
+    #
+    #    #error This header file is to be used only for c99 mode compilations
+    #     ^
+    #
+    #  configure:4619: $? = 0
+    #  configure:4619: result: yes
+    #
+    # Therefore, we use `-diag_error 1035` to have the compiler treat the
+    # warning as an error, which causes cc to return a non-zero result,
+    # which autoconf can interpret correctly.  MIPSpro gets the CFLAGS of the
+    # user, without the -g of AC_PROG_CC, as before.
+    CFLAGS="$preset_cflags -diag_error 1035"
+    # Whilst we're here, we might as well make sure CXX defaults to something
+    # sensible if we're not using gcc.
+    if test -z "$CXX"; then
+        CXX="CC"
+    fi
 fi
 
 
