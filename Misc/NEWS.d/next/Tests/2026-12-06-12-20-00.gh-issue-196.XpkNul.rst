@@ -1,0 +1,2 @@
+test_xpickle no longer prints the shell's error for each older Python it
+does not find.

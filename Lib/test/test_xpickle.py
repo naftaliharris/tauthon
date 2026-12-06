@@ -69,7 +69,8 @@ def have_python_version(name, cache={}):
         True if the name is valid, False otherwise.
     """
     if name not in cache:
-        cache[name] = os.system(name + ' -c "import test.test_support"') == 0
+        cache[name] = os.system('%s -c "import test.test_support" >%s 2>&1'
+                                % (name, os.devnull)) == 0
     return cache[name]
 
 

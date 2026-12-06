@@ -2035,6 +2035,16 @@ else:
                         # normally, we'd just stop here, but for the test
                         # harness, we want to stop the server
                         self.server.stop()
+                    except socket.error as e:
+                        if e.errno != errno.ECONNRESET:
+                            raise
+                        # OpenSSL 1.1.1 sometimes resets the connection
+                        # when it is not shut down gracefully.
+                        if self.server.chatty and support.verbose:
+                            sys.stdout.write(" Connection reset by peer: {}\n"
+                                             .format(self.addr))
+                        self.close()
+                        self.running = False
 
         def __init__(self, certificate=None, ssl_version=None,
                      certreqs=None, cacerts=None,
