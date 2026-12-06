@@ -1,0 +1,3 @@
+:c:func:`PyUnicode_FSConverter` is declared only for the core again, so that
+Python 2 extensions that define their own, such as subprocess32, build. It
+is still exported.

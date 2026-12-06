@@ -1,0 +1,4 @@
+setup.py builds _tkinter against the Tcl/Tk that the tcl and tk pkg-config
+modules describe also when it is outside the standard directories, as
+Homebrew's in /opt/homebrew, and also for versions it does not list, such
+as Tk 9.1.

@@ -1,0 +1,70 @@
+name: macOS Tk probe
+on:
+  push:
+    branches:
+      - ci/macos-tk-probe
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '26.6'
+
+      - name: Build as the CI does
+        run: |
+          brew install xquartz --cask
+          brew install tcl-tk
+          ./configure CPPFLAGS="-I$(brew --prefix openssl@3)/include" LDFLAGS="-L$(brew --prefix openssl@3)/lib"
+          for q in --modversion --cflags-only-I --libs-only-L "--libs-only-L --static"; do
+            echo "::notice title=pkg-config $q::$(pkg-config $q tcl tk 2>&1 | tr '\n' ' ')"
+          done
+          set +e
+          make -j"$(sysctl -n hw.ncpu)" > make.log 2>&1; rc=$?
+          set -e
+          echo "::notice title=_tkinter build::$(grep -n -iE '_tkinter|tkappinit|tommath|tcl\.h|tk\.h' make.log | grep -iE 'error|not found|undefined|warning: renam|fatal' | head -20 | tr '\n' ' ')"
+          echo "::notice title=_tkinter command::$(grep -E '(gcc|clang).*_tkinter' make.log | head -2 | tr '\n' ' ')"
+          test $rc -eq 0
+          py=./tauthon; [ -x "$py" ] || py=./tauthon.exe
+          echo "py=$py" >> $GITHUB_ENV
+          set +e
+          info="$(sw_vers -productVersion) $(uname -m); pkg-config tk: $(pkg-config --modversion tk 2>&1);"
+          info="$info patchlevel: $($py -c 'import Tkinter; print(Tkinter.Tcl().call("info", "patchlevel"))' 2>&1);"
+          info="$info managername: $(launchctl managername 2>&1);"
+          info="$info _tkinter links: $(otool -L build/lib.*/_tkinter.so | tail -n +2 | awk '{print $1}' | tr '\n' ' ')"
+          info="$info; _ctypes: $($py -c "import _ctypes; print(_ctypes._dyld_shared_cache_contains_path(u'/usr/lib/libSystem.B.dylib'))" 2>&1)"
+          echo "::notice title=environment::$info"
+
+      - name: Where does Tk stop on the runner?
+        run: |
+          set +e
+          cat > /tmp/steps.py <<'EOF'
+          import time, Tkinter, ttk
+          t = time.time()
+          def step(msg):
+              print('%.1fs %s' % (time.time() - t, msg))
+          step('import')
+          r = Tkinter.Tk(); step('Tk() %s %s' % (r.tk.call('info', 'patchlevel'), r.tk.call('tk', 'windowingsystem')))
+          b = ttk.Button(r, text='x'); b.pack(); r.update(); step('update, mapped=%s' % b.winfo_ismapped())
+          b2 = ttk.Button(r, text='y'); b2.pack(); b2.wait_visibility(); step('wait_visibility returned')
+          r.withdraw(); r.deiconify(); b3 = ttk.Button(r, text='z'); b3.pack(); b3.wait_visibility(); step('after deiconify too')
+          EOF
+          out=$(perl -e 'alarm shift; exec @ARGV' 60 $py -u /tmp/steps.py 2>&1); rc=$?
+          echo "$out"
+          echo "::notice title=Tk steps::rc=$rc $(echo "$out" | tr '\n' ';')"
+
+      - name: The Tk suites as the CI runs them (with pr/tk-tests)
+        run: |
+          set +e
+          perl -e 'alarm shift; exec @ARGV' 900 $py -m test -j3 -uall,-cpu test_ttk_guionly test_tk test_ttk_textonly test_tcl test_idle > suites.log 2>&1; rc=$?
+          echo "::notice title=Tk suites::rc=$rc $(tail -12 suites.log | tr '\n' ' ')"
+
+      - name: Every ttk and Tkinter GUI test on its own (with the backport)
+        run: TAG=backport $py .github/probe/tkprobe.py test_ttk test_tkinter
