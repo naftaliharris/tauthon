@@ -214,7 +214,8 @@ TCLTK_LIBS=	@TCLTK_LIBS@
 # We exclude unittests (using "-x") that take a ridiculous amount of time to
 # run in the instrumented training build, do not provide much value or fail
 # randomly when run in parallel.
-PROFILE_TASK=-m test.regrtest --pgo -w $(EXTRATESTOPTS) -x test_concurrent_futures -x test_gdb -x test_subprocess
+PARALLEL_JOBS:=$(filter -j%,$(MAKEFLAGS))
+PROFILE_TASK=-m test.regrtest --pgo -w $(PARALLEL_JOBS) $(EXTRATESTOPTS) -x test_concurrent_futures -x test_gdb -x test_subprocess
 
 # report files for gcov / lcov coverage report
 COVERAGE_INFO=	$(abs_builddir)/coverage.info
@@ -856,7 +857,7 @@ $(LIBRARY_OBJS) $(MODOBJS) Modules/python.o: $(PYTHON_HEADERS)
 
 .PHONY: test testall testuniversal buildbottest pythoninfo
 
-TESTOPTS=	-l $(EXTRATESTOPTS)
+TESTOPTS=	$(PARALLEL_JOBS) $(EXTRATESTOPTS)
 TESTPROG=	$(srcdir)/Lib/test/regrtest.py
 TESTPYTHON=	$(RUNSHARED) ./$(BUILDTAUTHON) -Wd -E -tt $(TESTPYTHONOPTS)
 
