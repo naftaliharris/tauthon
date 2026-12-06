@@ -570,6 +570,50 @@ class HashLibTestCase(unittest.TestCase):
         self.assertEqual(expected_hash, hasher.hexdigest())
 
 
+    def test_openssl_shake(self):
+        # SHAKE from OpenSSL: digest() and hexdigest() take the length.
+        _hashlib = self._conditional_import_module('_hashlib')
+        if _hashlib is None:
+            self.skipTest('requires _hashlib')
+        for name, expected, length, checksum in (
+            ('shake128',
+             "5881092dd818bf5cf8a3ddb793fbcba74097d5c526a6d35f97b83351940f2cc8",
+             512,
+             "b048361827dd6bc095ce325c31b403a98df3e799d82f431e0c5f07d2db35dd03"),
+            ('shake256',
+             "483366601360a8771c6863080cc4114d8db44530f8f1e1ee4f94ea37e78b5739",
+             1000,
+             "065c275670d62eb58a224c748459c904ab102a3872a1240fe8e4fb238b863eb6")):
+            try:
+                h = _hashlib.new(name, 'abc')
+            except ValueError:
+                continue  # OpenSSL before 1.1.1, or LibreSSL
+            self.assertEqual(h.hexdigest(32), expected)
+            self.assertEqual(h.digest(32), unhexlify(expected))
+            self.assertEqual(h.digest(0), '')
+            digest = h.digest(length)
+            self.assertEqual(hashlib.sha256(digest).hexdigest(), checksum)
+            self.assertEqual(h.hexdigest(length), hexstr(digest))
+            self.assertEqual(h.copy().hexdigest(32), expected)
+            self.assertEqual(hashlib.new(name, 'abc').hexdigest(32), expected)
+            # Newer OpenSSL versions have no default length.
+            if h.digest_size:
+                self.assertEqual(h.digest(), digest[:h.digest_size])
+                self.assertEqual(h.hexdigest(), hexstr(h.digest()))
+            else:
+                self.assertRaises(TypeError, h.digest)
+                self.assertRaises(TypeError, h.hexdigest)
+            for method in h.digest, h.hexdigest:
+                self.assertRaises(TypeError, method, 1.0)
+                self.assertRaises(TypeError, method, 16, 16)
+                self.assertRaises(ValueError, method, -1)
+                self.assertRaises(ValueError, method, 2**29)
+                self.assertRaises((ValueError, OverflowError), method, 2**64)
+        # Other hashes take no length.
+        h = _hashlib.new('sha256')
+        self.assertRaises(TypeError, h.digest, 16)
+        self.assertRaises(TypeError, h.hexdigest, 16)
+
 class KDFTests(unittest.TestCase):
     pbkdf2_test_vectors = [
         (b'password', b'salt', 1, None),
