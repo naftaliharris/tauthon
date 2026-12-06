@@ -306,6 +306,27 @@ What's new in Tauthon
     *More info: [PEP 515](https://www.python.org/dev/peps/pep-0515/)*
 
 
+* ### Formatted String Literals
+
+    ```python
+    >>> name = 'Tauthon'
+    >>> f'Hello {name}!'
+    'Hello Tauthon!'
+    >>> value = 3.14159
+    >>> f'{value:8.3f}|{name!r:>10}'
+    "   3.142| 'Tauthon'"
+    >>> f'{name=}, {len(name) * 2 = }'
+    "name='Tauthon', len(name) * 2 = 14"
+    >>> type(f'{name}'), type(f'{u"text"}')
+    (<type 'str'>, <type 'unicode'>)
+    ```
+
+    An f-string is a `str`, or a `unicode` string when one of its parts is
+    one, as with `unicode_literals`. The `=` form is that of Python 3.8.
+
+    *More info: [PEP 498](https://www.python.org/dev/peps/pep-0498/)*
+
+
 * ### "concurrent.futures" Module
 
     ```python

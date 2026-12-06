@@ -2949,6 +2949,100 @@ PyEval_EvalFrameEx(PyFrameObject *f, int throwflag)
             DISPATCH();
         }
 
+        TARGET(BUILD_STRING)
+        {
+            /* PEP 498: join oparg strings as ''.join() does, so that a
+               unicode string makes the result unicode */
+            int i;
+            PyObject *pieces = PyTuple_New(oparg);
+            if (pieces == NULL) {
+                why = WHY_EXCEPTION;
+                break;
+            }
+            for (i = oparg; i > 0; i--) {
+                w = POP();
+                PyTuple_SET_ITEM(pieces, i - 1, w);
+            }
+            x = PyString_FromStringAndSize(NULL, 0);
+            if (x != NULL) {
+                v = _PyString_Join(x, pieces);
+                Py_DECREF(x);
+                x = v;
+            }
+            Py_DECREF(pieces);
+            if (x == NULL) {
+                why = WHY_EXCEPTION;
+                break;
+            }
+            PUSH(x);
+            DISPATCH();
+        }
+
+        TARGET(FORMAT_VALUE)
+        {
+            /* Handles f-string value formatting (PEP 498). */
+            PyObject *result;
+            PyObject *fmt_spec;
+            PyObject *value;
+            int which_conversion = oparg & FVC_MASK;
+            int have_fmt_spec = (oparg & FVS_MASK) == FVS_HAVE_SPEC;
+
+            fmt_spec = have_fmt_spec ? POP() : NULL;
+            value = POP();
+
+            /* See if any conversion is specified.  As with '%s', !s keeps
+               a unicode object unicode; !a is repr(), as ascii() in
+               future_builtins. */
+            result = NULL;
+            switch (which_conversion) {
+            case FVC_STR:
+                if (!PyUnicode_Check(value))
+                    result = PyObject_Str(value);
+                else {
+                    result = value;
+                    Py_INCREF(result);
+                }
+                break;
+            case FVC_REPR:
+            case FVC_ASCII:
+                result = PyObject_Repr(value);
+                break;
+            default:
+                result = value;
+                Py_INCREF(result);
+                break;
+            }
+            Py_DECREF(value);
+            if (result == NULL) {
+                Py_XDECREF(fmt_spec);
+                why = WHY_EXCEPTION;
+                break;
+            }
+            value = result;
+
+            /* If value is a string, and there's no fmt_spec, then we know
+               the result of format(value) is value itself. In that case,
+               skip calling format(). I plan to move this optimization in
+               to PyObject_Format() itself. */
+            if ((PyString_CheckExact(value) || PyUnicode_CheckExact(value)) &&
+                fmt_spec == NULL) {
+                /* Do nothing, just transfer ownership to result. */
+                result = value;
+            } else {
+                /* Actually call format(). */
+                result = PyObject_Format(value, fmt_spec);
+                Py_DECREF(value);
+                Py_XDECREF(fmt_spec);
+                if (result == NULL) {
+                    why = WHY_EXCEPTION;
+                    break;
+                }
+            }
+
+            PUSH(result);
+            DISPATCH();
+        }
+
         TARGET_WITH_IMPL(BUILD_MAP_UNPACK_WITH_CALL, _build_map_unpack)
         TARGET(BUILD_MAP_UNPACK)
         _build_map_unpack:

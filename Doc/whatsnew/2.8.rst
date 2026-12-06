@@ -205,6 +205,27 @@ Summary -- Release highlights
 
    *More info:*\ `PEP 448`_
 
+-  .. rubric:: Formatted String Literals
+      :name: formatted-string-literals
+
+   .. code:: python
+
+      >>> name = "Fred"
+      >>> f"He said his name is {name!r}."
+      "He said his name is 'Fred'."
+      >>> width, precision = 10, 4
+      >>> f"result: {3.14159:{width}.{precision}}"
+      'result:      3.142'
+
+   Strings prefixed with ``f`` contain replacement fields, expressions that
+   are evaluated at run time and formatted with :func:`format`. The result
+   is a ``str``, or a ``unicode`` string when a part of it is one, for
+   example with ``from __future__ import unicode_literals``. As in Python
+   3.8, ``f"{expr=}"`` shows the text of the expression and its value, and
+   ``await`` may be used in them inside an ``async def``.
+
+   *More info:*\ `PEP 498`_
+
 -  .. rubric:: “typing” Module
       :name: typing-module
 
@@ -397,6 +418,7 @@ Summary -- Release highlights
 .. _PEP 483: https://www.python.org/dev/peps/pep-0483/
 .. _PEP 484: https://www.python.org/dev/peps/pep-0484/
 .. _PEP 448: https://www.python.org/dev/peps/pep-0448/
+.. _PEP 498: https://www.python.org/dev/peps/pep-0498/
 .. _PEP 362: https://www.python.org/dev/peps/pep-0362/
 .. _PEP 465: https://www.python.org/dev/peps/pep-0465/
 .. _PEP 3107: https://www.python.org/dev/peps/pep-3107/

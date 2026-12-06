@@ -1,0 +1,5 @@
+Implement PEP 498 -- formatted string literals (f-strings), with the
+``f"{expr=}"`` form of Python 3.8 and ``await`` inside an ``async def`` as
+in Python 3.7. Their literal parts follow the rules of Python 2 string
+literals, so an f-string is a ``str``, or a ``unicode`` string when one of
+its parts is.

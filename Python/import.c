@@ -83,9 +83,10 @@ typedef unsigned short mode_t;
        Python 2.8a0  62251 (PEP 3132 extended iterable unpacking)
        Python 2.8a0  62261 (PEP 3134 raise ... from ...)
        Python 2.8a0  62271 (PEP 448 additional unpacking generalizations)
+       Python 2.8a0  62281 (PEP 498 f-strings)
 .
 */
-#define MAGIC (62271 | ((long)'\r'<<16) | ((long)'\n'<<24))
+#define MAGIC (62281 | ((long)'\r'<<16) | ((long)'\n'<<24))
 
 /* Magic word as global; note that _PyImport_Init() can change the
    value of this global to accommodate for alterations of how the
