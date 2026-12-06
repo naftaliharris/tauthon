@@ -1,8 +1,9 @@
 # Tests for raise ... from ... (PEP 3134, explicit part, and PEP 415),
-# after TestCause of CPython 3.4's test_raise.
+# after TestCause of CPython 3.4's test_raise, and for with_traceback().
 
 import pickle
 import sys
+import traceback
 import unittest
 from test import test_support
 
@@ -132,8 +133,83 @@ class TestCause(unittest.TestCase):
         self.assertTrue(hasattr(exc.__cause__, '__traceback__'))
 
 
+def get_tb():
+    try:
+        raise OSError()
+    except:
+        return sys.exc_info()[2]
+
+
+class TestTraceback(unittest.TestCase):
+
+    def test_accepts_traceback(self):
+        # the traceback is that of sys.exc_info(): exceptions do not get
+        # __traceback__ themselves
+        tb = get_tb()
+        try:
+            raise IndexError().with_traceback(tb)
+        except IndexError as e:
+            exc_tb = sys.exc_info()[2]
+            self.assertIs(e.__traceback__, tb)
+        else:
+            self.fail("No exception raised")
+        self.assertIs(exc_tb, tb)
+
+    def test_as_three_argument_raise(self):
+        # code that takes with_traceback() when it is there, as Twisted
+        # does, gets the traceback of "raise E, V, tb": the raising frame
+        # is not added
+        def reraise_with(e, tb):
+            raise e.with_traceback(tb)
+        def reraise_three(e, tb):
+            raise type(e), e, tb
+        tbs = []
+        for reraise in reraise_with, reraise_three:
+            tb = get_tb()
+            try:
+                reraise(IndexError(), tb)
+            except IndexError:
+                tbs.append(sys.exc_info()[2])
+            self.assertIs(tbs[-1].tb_next, tb)
+        self.assertEqual(traceback.extract_tb(tbs[0])[1:],
+                         traceback.extract_tb(tbs[1])[1:])
+
+    def test_raise_from_accepts_traceback(self):
+        tb = get_tb()
+        try:
+            raise IndexError().with_traceback(tb) from None
+        except IndexError:
+            exc_tb = sys.exc_info()[2]
+        # new syntax, so as in Python 3: the raising frame goes on top
+        self.assertIs(exc_tb.tb_next, tb)
+
+    def test_no_traceback_attribute(self):
+        # Python 2 code keeps exceptions without __traceback__
+        try:
+            raise IndexError()
+        except IndexError as e:
+            self.assertFalse(hasattr(e, '__traceback__'))
+
+    def test_other_traceback_attribute(self):
+        # code for Python 2 and 3 sets __traceback__ to None to drop it
+        e = IndexError()
+        e.__traceback__ = None
+        try:
+            raise e
+        except IndexError:
+            self.assertIsNone(sys.exc_info()[2].tb_next)
+
+    def test_explicit_traceback_wins(self):
+        tb = get_tb()
+        e = IndexError().with_traceback(get_tb())
+        try:
+            raise IndexError, e, tb
+        except IndexError:
+            self.assertIs(sys.exc_info()[2], tb)
+
+
 def test_main():
-    test_support.run_unittest(TestCause)
+    test_support.run_unittest(TestCause, TestTraceback)
 
 if __name__ == "__main__":
     test_main()

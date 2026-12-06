@@ -231,9 +231,41 @@ BaseException_setstate(PyObject *self, PyObject *state)
 }
 
 
+/* As in Python 3.  The traceback goes in __dict__, where raise ... from
+   ... (PEP 3134) and code for both Python 2 and 3 keep it too; raising
+   the exception goes on from it.  Exceptions do not get __traceback__
+   otherwise, so that Python 2 code keeps no frames alive longer. */
+static PyObject *
+BaseException_with_traceback(PyObject *self, PyObject *tb)
+{
+    PyObject *key;
+    int res;
+
+    if (tb != Py_None && !PyTraceBack_Check(tb)) {
+        PyErr_SetString(PyExc_TypeError,
+                        "__traceback__ must be a traceback or None");
+        return NULL;
+    }
+    key = PyString_InternFromString("__traceback__");
+    if (key == NULL)
+        return NULL;
+    res = PyObject_GenericSetAttr(self, key, tb);
+    Py_DECREF(key);
+    if (res < 0)
+        return NULL;
+    Py_INCREF(self);
+    return self;
+}
+
+PyDoc_STRVAR(with_traceback_doc,
+"Exception.with_traceback(tb) --\n\
+    set self.__traceback__ to tb and return self.");
+
 static PyMethodDef BaseException_methods[] = {
    {"__reduce__", (PyCFunction)BaseException_reduce, METH_NOARGS },
    {"__setstate__", (PyCFunction)BaseException_setstate, METH_O },
+   {"with_traceback", (PyCFunction)BaseException_with_traceback, METH_O,
+    with_traceback_doc},
 #ifdef Py_USING_UNICODE
    {"__unicode__", (PyCFunction)BaseException_unicode, METH_NOARGS },
 #endif

@@ -4690,6 +4690,35 @@ reset_exc_info(PyThreadState *tstate)
     Py_XDECREF(tmp_tb);
 }
 
+/* The traceback that an exception instance carries in __traceback__, as
+   with_traceback() and raise ... from ... give it, or NULL.  Raising the
+   instance goes on from there: "raise e" as "raise type(e), e, tb" does,
+   "raise e from c" with the current frame on top, as in Python 3. */
+static PyObject *
+carried_traceback(PyObject *value)
+{
+    static PyObject *key = NULL;
+    PyObject **dictptr, *tb;
+
+    if (!PyObject_TypeCheck(value, (PyTypeObject *)PyExc_BaseException))
+        return NULL;
+    dictptr = _PyObject_GetDictPtr(value);
+    if (dictptr == NULL || *dictptr == NULL)
+        return NULL;
+    if (key == NULL) {
+        key = PyString_InternFromString("__traceback__");
+        if (key == NULL) {
+            PyErr_Clear();
+            return NULL;
+        }
+    }
+    tb = PyDict_GetItem(*dictptr, key);
+    if (tb == NULL || !PyTraceBack_Check(tb))
+        return NULL;
+    Py_INCREF(tb);
+    return tb;
+}
+
 /* Logic for the raise statement (too complicated for inlining).
    This *consumes* a reference count to each of its arguments. */
 static enum why_code
@@ -4795,6 +4824,8 @@ do_raise(PyObject *type, PyObject *value, PyObject *tb)
             goto raise_error;
     }
 
+    if (tb == NULL)
+        tb = carried_traceback(value);
     PyErr_Restore(type, value, tb);
     if (tb == NULL)
         return WHY_EXCEPTION;
@@ -4913,7 +4944,8 @@ do_raise_from(PyObject *exc, PyObject *cause)
 
     Py_XDECREF(fixed_cause);
     Py_DECREF(cause);
-    PyErr_Restore(type, value, NULL);
+    /* New syntax, so as in Python 3: the current frame goes on top */
+    PyErr_Restore(type, value, carried_traceback(value));
     return WHY_EXCEPTION;
 
  raise_error:

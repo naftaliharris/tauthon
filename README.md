@@ -262,6 +262,21 @@ What's new in Tauthon
     exceptions raised this way get these attributes, so that code for Python
     2.7 that sets them itself keeps working as before.
 
+    `with_traceback()` of Python 3 gives an exception the traceback to go on
+    from when it is raised:
+
+    ```python
+    >>> import sys
+    >>> try:
+    ...     {}['config']
+    ... except KeyError:
+    ...     tb = sys.exc_info()[2]
+    ...
+    >>> e = RuntimeError('no configuration').with_traceback(tb)
+    >>> e.__traceback__ is tb
+    True
+    ```
+
     *More info: [PEP 3134](https://www.python.org/dev/peps/pep-3134/),
                 [PEP 415](https://www.python.org/dev/peps/pep-0415/)*
 
