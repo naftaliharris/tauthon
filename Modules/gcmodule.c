@@ -843,6 +843,7 @@ clear_freelists(void)
 #endif
     (void)PyInt_ClearFreeList();
     (void)PyFloat_ClearFreeList();
+    (void)PyAsyncGen_ClearFreeLists();
 }
 
 static double

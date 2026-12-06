@@ -39,13 +39,12 @@ def run_async(coro):
 
 
 class AsyncIterator(object):
-    # Asynchronous iterator over items, suspending before each of them, as
-    # Tauthon has no asynchronous generators (PEP 525) to write it as one.
+    # Asynchronous iterator over items, suspending before each of them
     def __init__(self, items, error=None):
         self.items = iter(items)
         self.error = error
 
-    async def __aiter__(self):
+    def __aiter__(self):
         return self
 
     async def __anext__(self):
@@ -98,7 +97,7 @@ class AsyncBadSyntaxTest(unittest.TestCase):
 
     def test_badsyntax_3(self):
         with self.assertRaisesRegexp(
-            SyntaxError, 'asynchronous generator expressions are not supported'):
+            SyntaxError, "'yield' inside asynchronous comprehension"):
 
             import test.badsyntax_async3
 
@@ -112,7 +111,7 @@ class AsyncBadSyntaxTest(unittest.TestCase):
 
     def test_badsyntax_6(self):
         with self.assertRaisesRegexp(
-            SyntaxError, "'yield' inside async function"):
+            SyntaxError, "'return' with value in async generator"):
 
             import test.badsyntax_async6
 
@@ -125,18 +124,6 @@ class AsyncBadSyntaxTest(unittest.TestCase):
     def test_badsyntax_8(self):
         with self.assertRaisesRegexp(SyntaxError, 'invalid syntax'):
             import test.badsyntax_async8
-
-    def test_badsyntax_9(self):
-        # Tauthon has no asynchronous generators (PEP 525)
-        ns = {}
-        for comp in {'(await a for a in b)',
-                     '(a async for a in b)',
-                     '(a for a in b async for c in a)'}:
-
-            with self.assertRaisesRegexp(
-                    SyntaxError,
-                    'asynchronous generator expressions are not supported'):
-                exec('async def f():\n\t{}'.format(comp), ns, ns)
 
     def test_badsyntax_async_comprehension(self):
         # from Python 3.6 (PEP 530)
@@ -1227,7 +1214,8 @@ class CoroutineTest(unittest.TestCase):
             async for i1, i2 in AsyncIter():
                 buffer.append(i1 + i2)
 
-        yielded, _ = run_async(test1())
+        with support.check_warnings(('.*legacy __aiter__', PendingDeprecationWarning)):
+            yielded, _ = run_async(test1())
         # Make sure that __aiter__ was called only once
         self.assertEqual(aiter_calls, 1)
         self.assertEqual(yielded, [i * 100 for i in range(1, 11)])
@@ -1245,7 +1233,8 @@ class CoroutineTest(unittest.TestCase):
                 buffer.append('what?')
             buffer.append('end')
 
-        yielded, _ = run_async(test2())
+        with support.check_warnings(('.*legacy __aiter__', PendingDeprecationWarning)):
+            yielded, _ = run_async(test2())
         # Make sure that __aiter__ was called only once
         self.assertEqual(aiter_calls, 2)
         self.assertEqual(yielded, [100, 200])
@@ -1263,7 +1252,8 @@ class CoroutineTest(unittest.TestCase):
                 buffer.append('what?')
             buffer.append('end')
 
-        yielded, _ = run_async(test3())
+        with support.check_warnings(('.*legacy __aiter__', PendingDeprecationWarning)):
+            yielded, _ = run_async(test3())
         # Make sure that __aiter__ was called only once
         self.assertEqual(aiter_calls, 3)
         self.assertEqual(yielded, [i * 100 for i in range(1, 11)])
@@ -1307,7 +1297,7 @@ class CoroutineTest(unittest.TestCase):
 
     def test_for_4(self):
         class I:
-            async def __aiter__(self):
+            def __aiter__(self):
                 return self
 
             def __anext__(self):
@@ -1344,7 +1334,8 @@ class CoroutineTest(unittest.TestCase):
                 TypeError,
                 "async for' received an invalid object.*__anext.*int"):
 
-            run_async(foo())
+            with support.check_warnings(('.*legacy __aiter__', PendingDeprecationWarning)):
+                run_async(foo())
 
     def test_for_6(self):
         I = 0
@@ -1362,7 +1353,7 @@ class CoroutineTest(unittest.TestCase):
             def __init__(self):
                 self.i = 0
 
-            async def __aiter__(self):
+            def __aiter__(self):
                 return self
 
             async def __anext__(self):
@@ -1386,7 +1377,11 @@ class CoroutineTest(unittest.TestCase):
                     I += 1
             I += 1000
 
-        run_async(main())
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            # Test that __aiter__ that returns an asyncronous iterator
+            # directly does not throw any warnings.
+            run_async(main())
         self.assertEqual(I, 111011)
 
         self.assertEqual(sys.getrefcount(manager), mrefs_before)
@@ -1445,8 +1440,58 @@ class CoroutineTest(unittest.TestCase):
                 CNT += 1
             CNT += 10
         with self.assertRaises(ZeroDivisionError):
-            run_async(foo())
+            with support.check_warnings(('.*legacy __aiter__', PendingDeprecationWarning)):
+                run_async(foo())
         self.assertEqual(CNT, 0)
+
+    def test_for_8(self):
+        CNT = 0
+        class AI:
+            def __aiter__(self):
+                1/0
+        async def foo():
+            nonlocal CNT
+            async for i in AI():
+                CNT += 1
+            CNT += 10
+        with self.assertRaises(ZeroDivisionError):
+            with warnings.catch_warnings():
+                warnings.simplefilter("error")
+                # Test that if __aiter__ raises an exception it propagates
+                # without any kind of warning.
+                run_async(foo())
+        self.assertEqual(CNT, 0)
+
+    def test_for_9(self):
+        # Test that PendingDeprecationWarning can safely be converted into
+        # an exception (__aiter__ should not have a chance to raise
+        # a ZeroDivisionError.)
+        class AI:
+            async def __aiter__(self):
+                1/0
+        async def foo():
+            async for i in AI():
+                pass
+
+        with self.assertRaises(PendingDeprecationWarning):
+            with warnings.catch_warnings():
+                warnings.simplefilter("error")
+                run_async(foo())
+
+    def test_for_10(self):
+        # Test that PendingDeprecationWarning can safely be converted into
+        # an exception.
+        class AI:
+            async def __aiter__(self):
+                pass
+        async def foo():
+            async for i in AI():
+                pass
+
+        with self.assertRaises(PendingDeprecationWarning):
+            with warnings.catch_warnings():
+                warnings.simplefilter("error")
+                run_async(foo())
 
     def test_comp_1(self):
         async def f(i):
@@ -1610,6 +1655,29 @@ class CoroutineTest(unittest.TestCase):
         self.assertEqual(
             run_async(f()),
             ([], {1: 1, 2: 2, 3: 3}))
+
+    def test_comp_genexp(self):
+        # asynchronous generator expressions (PEP 525)
+        async def f(i):
+            return i
+
+        async def run_await():
+            gen = (await c for c in [f(1), f(41)])
+            self.assertIsInstance(gen, types.AsyncGeneratorType)
+            return [i async for i in gen]
+        self.assertEqual(run_async(run_await()), ([], [1, 41]))
+
+        async def run_async_for():
+            gen = (i + 1 async for i in AsyncIterator([10, 20]) if i > 10)
+            self.assertIsInstance(gen, types.AsyncGeneratorType)
+            return [i async for i in gen]
+        self.assertEqual(run_async(run_async_for()), ([10, 20], [21]))
+
+        async def run_inner():
+            gen = (i for pair in [(1, 2), (3,)]
+                   async for i in AsyncIterator(pair))
+            return [i async for i in gen]
+        self.assertEqual(run_async(run_inner()), ([1, 2, 3], [1, 2, 3]))
 
     def test_comp_list_scope(self):
         # As in Python 2, the variables of a list comprehension belong to

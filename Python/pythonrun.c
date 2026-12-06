@@ -531,6 +531,7 @@ Py_Finalize(void)
     /* Sundry finalizers */
     PyMethod_Fini();
     PyFrame_Fini();
+    PyAsyncGen_Fini();
     PyCFunction_Fini();
     PyTuple_Fini();
     PyList_Fini();

@@ -249,9 +249,10 @@ In an ``async def`` function, a list, set or dictionary comprehension
 may use ``async for`` clauses to iterate over asynchronous iterators,
 and ``await`` expressions.  Such an asynchronous comprehension suspends
 the coroutine function in which it appears.  A comprehension that contains an
-asynchronous comprehension is asynchronous too.  Generator expressions cannot
-be asynchronous, as Tauthon has no asynchronous generators.  See also
-:pep:`530`.
+asynchronous comprehension is asynchronous too.  A generator expression with
+``async for`` clauses or ``await`` expressions is an asynchronous generator
+expression; it returns an asynchronous generator.  See also :pep:`530` and
+:pep:`525`.
 
 .. versionadded:: 2.8
    Asynchronous comprehensions.

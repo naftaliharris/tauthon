@@ -76,11 +76,29 @@ Summary -- Release highlights
       result = [i async for i in aiter() if i % 2]
       result = {await fun() for fun in funcs}
 
-   List, set and dictionary comprehensions in ``async def`` functions
-   may use ``async for`` and ``await``; generator expressions cannot, as
-   Tauthon has no asynchronous generators.
+   Comprehensions and generator expressions in ``async def`` functions
+   may use ``async for`` and ``await``.
 
    *More info:*\ `PEP 530`_
+
+-  .. rubric:: Asynchronous Generators
+      :name: asynchronous-generators
+
+   .. code:: python
+
+      async def ticker(delay, to):
+          """Yield numbers from 0 to *to* every *delay* seconds."""
+          for i in range(to):
+              yield i
+              await sleep(delay)
+
+   ``yield`` may be used in ``async def`` functions, which makes them
+   asynchronous generators for ``async for``.  ``sys.set_asyncgen_hooks()``
+   lets an event loop finalize them.  ``__aiter__`` may return an
+   asynchronous iterator directly, as since Python 3.5.2; returning an
+   awaitable raises a PendingDeprecationWarning.
+
+   *More info:*\ `PEP 525`_
 
 -  .. rubric:: Argument-less “super”
       :name: argument-less-super
@@ -385,6 +403,7 @@ Summary -- Release highlights
 .. _PEP 3102: https://www.python.org/dev/peps/pep-3102/
 .. _PEP 492: https://www.python.org/dev/peps/pep-0492/
 .. _PEP 530: https://www.python.org/dev/peps/pep-0530/
+.. _PEP 525: https://www.python.org/dev/peps/pep-0525/
 .. _Tutorial: http://www.snarky.ca/how-the-heck-does-async-await-work-in-python-3-5
 .. _PEP 3135: https://www.python.org/dev/peps/pep-3135/
 .. _API Docs super: https://docs.python.org/3/library/functions.html#super

@@ -1,2 +1,2 @@
 async def foo():
-    (i async for i in els)
+    {(yield i) async for i in els}

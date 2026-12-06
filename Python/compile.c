@@ -1668,7 +1668,7 @@ compiler_function(struct compiler *c, stmt_ty s, int is_async)
     if (co == NULL)
         return 0;
 
-    if (is_async)
+    if (is_async && !(co->co_flags & CO_ASYNC_GENERATOR))
         co->co_flags |= CO_COROUTINE;
     arglength = asdl_seq_LEN(args->defaults);
     arglength |= kw_default_count << 8;
@@ -2515,6 +2515,9 @@ compiler_visit_stmt(struct compiler *c, stmt_ty s)
         if (c->u->u_ste->ste_type != FunctionBlock)
             return compiler_error(c, "'return' outside function");
         if (s->v.Return.value) {
+            if (c->u->u_ste->ste_coroutine && c->u->u_ste->ste_yields)
+                return compiler_error(
+                    c, "'return' with value in async generator");
             VISIT(c, expr, s->v.Return.value);
         }
         else
@@ -3594,6 +3597,11 @@ compiler_async_comprehension_generator(struct compiler *c,
     if (gen_index >= asdl_seq_LEN(generators)) {
         /* comprehension specific code */
         switch (type) {
+        case COMP_GENEXP:
+            VISIT(c, expr, elt);
+            ADDOP(c, YIELD_VALUE);
+            ADDOP(c, POP_TOP);
+            break;
         case COMP_LISTCOMP:
             VISIT(c, expr, elt);
             ADDOP_I(c, LIST_APPEND, gen_index + 1);
@@ -3610,7 +3618,6 @@ compiler_async_comprehension_generator(struct compiler *c,
             ADDOP_I(c, MAP_ADD, gen_index + 1);
             break;
         default:
-            /* asynchronous generator expressions are rejected earlier */
             return 0;
         }
 
@@ -3642,12 +3649,12 @@ compiler_comprehension(struct compiler *c, expr_ty e, int type, identifier name,
     is_async_generator = c->u->u_ste->ste_coroutine;
     if (is_async_generator) {
         const char *msg = NULL;
-        if (type == COMP_GENEXP)
-            /* Tauthon has no asynchronous generators (PEP 525) */
-            msg = "asynchronous generator expressions are not supported";
-        else if (!is_async_function)
+        if (!is_async_function)
             msg = "asynchronous comprehension outside of "
                   "an asynchronous function";
+        else if (type != COMP_GENEXP && c->u->u_ste->ste_yields)
+            /* it would be an asynchronous generator, not a coroutine */
+            msg = "'yield' inside asynchronous comprehension";
         if (msg != NULL) {
             if (e->lineno > c->u->u_lineno) {
                 c->u->u_lineno = e->lineno;
@@ -3688,7 +3695,8 @@ compiler_comprehension(struct compiler *c, expr_ty e, int type, identifier name,
     compiler_exit_scope(c);
     if (co == NULL)
         goto error;
-    if (is_async_generator)
+    /* an asynchronous generator expression gets CO_ASYNC_GENERATOR */
+    if (is_async_generator && type != COMP_GENEXP)
         co->co_flags |= CO_COROUTINE;
 
     if (!compiler_make_closure(c, co, 0))
@@ -3706,7 +3714,7 @@ compiler_comprehension(struct compiler *c, expr_ty e, int type, identifier name,
     }
     ADDOP_I(c, CALL_FUNCTION, 1);
 
-    if (is_async_generator) {
+    if (is_async_generator && type != COMP_GENEXP) {
         ADDOP(c, GET_AWAITABLE);
         ADDOP_O(c, LOAD_CONST, Py_None, consts);
         ADDOP(c, YIELD_FROM);
@@ -4034,8 +4042,6 @@ compiler_visit_expr(struct compiler *c, expr_ty e)
     case Yield_kind:
         if (c->u->u_ste->ste_type != FunctionBlock)
             return compiler_error(c, "'yield' outside function");
-        if (c->u->u_scope_type == COMPILER_SCOPE_ASYNC_FUNCTION)
-            return compiler_error(c, "'yield' inside async function");
         if (e->v.Yield.value) {
             VISIT(c, expr, e->v.Yield.value);
         }
@@ -4835,7 +4841,9 @@ compute_code_flags(struct compiler *c)
             flags |= CO_OPTIMIZED;
         if (ste->ste_nested)
             flags |= CO_NESTED;
-        if (ste->ste_generator)
+        if (ste->ste_coroutine && ste->ste_yields)
+            flags |= CO_ASYNC_GENERATOR;
+        else if (ste->ste_generator)
             flags |= CO_GENERATOR;
         if (ste->ste_varargs)
             flags |= CO_VARARGS;

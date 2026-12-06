@@ -54,6 +54,11 @@ _c = _c()
 CoroutineType = type(_c)
 _c.close()  # Prevent ResourceWarning
 
+async def _ag():
+    yield
+_ag = _ag()
+AsyncGeneratorType = type(_ag)
+
 class _C:
     def _m(self): pass
 ClassType = type(_C)
@@ -87,7 +92,7 @@ NotImplementedType = type(NotImplemented)
 GetSetDescriptorType = type(FunctionType.func_code)
 MemberDescriptorType = type(FunctionType.func_globals)
 
-del sys, _f, _g, _C, _x, _c,                      # Not for export
+del sys, _f, _g, _C, _x, _c, _ag,                     # Not for export
 
 
 import _abcoll as _collections_abc
