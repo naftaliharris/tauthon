@@ -178,6 +178,10 @@ extern "C" {
 #define BUILD_MAP_UNPACK_WITH_CALL 151
 #define BUILD_TUPLE_UNPACK      152
 #define BUILD_SET_UNPACK        153
+
+/* PEP 498, with the numbers of Python 3.6 */
+#define FORMAT_VALUE            155
+#define BUILD_STRING            157
 #define SETUP_ASYNC_WITH 154
 
 

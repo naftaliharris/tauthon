@@ -139,6 +139,9 @@ parsetok(struct tok_state *tok, grammar *g, int start, perrdetail *err_ret,
         PyTokenizer_Free(tok);
         return NULL;
     }
+    if (*flags & PyPARSE_ASYNC_DEF) {
+        tok->async_def = 1;
+    }
 #ifdef PY_PARSER_REQUIRES_FUTURE_KEYWORD
     if (*flags & PyPARSE_PRINT_IS_FUNCTION) {
         ps->p_flags |= CO_FUTURE_PRINT_FUNCTION;

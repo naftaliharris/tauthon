@@ -1453,7 +1453,7 @@ tok_get(register struct tok_state *tok, char **p_start, char **p_end)
 
     /* Identifier (most frequent token!) */
     if (Py_ISALPHA(c) || c == '_') {
-        /* Process r"", u"" and ur"" */
+        /* Process r"", u"", ur"", and f"", rf"" and fr"" (PEP 498) */
         switch (c) {
         case 'b':
         case 'B':
@@ -1466,6 +1466,16 @@ tok_get(register struct tok_state *tok, char **p_start, char **p_end)
         case 'r':
         case 'R':
             c = tok_nextc(tok);
+            if (c == 'f' || c == 'F')
+                c = tok_nextc(tok);
+            if (c == '"' || c == '\'')
+                goto letter_quote;
+            break;
+        case 'f':
+        case 'F':
+            c = tok_nextc(tok);
+            if (c == 'r' || c == 'R')
+                c = tok_nextc(tok);
             if (c == '"' || c == '\'')
                 goto letter_quote;
             break;

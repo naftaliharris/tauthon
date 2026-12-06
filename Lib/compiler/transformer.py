@@ -36,6 +36,13 @@ class WalkerError(StandardError):
 from compiler.consts import CO_VARARGS, CO_VARKEYWORDS
 from compiler.consts import OP_ASSIGN, OP_DELETE, OP_APPLY
 
+def _is_fstring(literal):
+    # whether a string literal has an f prefix (PEP 498)
+    prefix = literal[:3]
+    for quote in "'\"":
+        prefix = prefix.split(quote)[0]
+    return 'f' in prefix.lower()
+
 def parseFile(path):
     f = open(path, "U")
     # XXX The parser API tolerates files without a trailing newline,
@@ -822,6 +829,9 @@ class Transformer:
     def atom_string(self, nodelist):
         k = ''
         for node in nodelist:
+            if _is_fstring(node[1]):
+                raise SyntaxError, ("f-strings are not supported by the "
+                                    "compiler package")
             k += self.decode_literal(node[1])
         return Const(k, lineno=nodelist[0][2])
 
@@ -1521,6 +1531,9 @@ class Transformer:
             if node[0][0] == token.STRING:
                 s = ''
                 for t in node:
+                    if _is_fstring(t[1]):
+                        # not a docstring
+                        return None
                     s = s + eval(t[1])
                 return s
             return None

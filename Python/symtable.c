@@ -1458,6 +1458,14 @@ symtable_visit_expr(struct symtable *st, expr_ty e)
         if (e->v.Call.kwargs)
             VISIT(st, expr, e->v.Call.kwargs);
         break;
+    case FormattedValue_kind:
+        VISIT(st, expr, e->v.FormattedValue.value);
+        if (e->v.FormattedValue.format_spec)
+            VISIT(st, expr, e->v.FormattedValue.format_spec);
+        break;
+    case JoinedStr_kind:
+        VISIT_SEQ(st, expr, e->v.JoinedStr.values);
+        break;
     case Repr_kind:
         VISIT(st, expr, e->v.Repr.value);
         break;
