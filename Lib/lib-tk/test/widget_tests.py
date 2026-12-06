@@ -234,8 +234,6 @@ class AbstractWidgetTest(AbstractTkTest):
             keep_orig = kwargs.pop('keep_orig')
         else:
             keep_orig = True
-        # Tk 9.1 rejects negative distances.
-        allow_neg = tk_version < (9, 1)
         for value in values:
             expected = _sentinel
             conv1 = conv
@@ -243,7 +241,8 @@ class AbstractWidgetTest(AbstractTkTest):
                 if conv1 and conv1 is not str:
                     expected = pixels_conv(value) * self.scaling
                     conv1 = int_round
-            elif not allow_neg and value < 0:
+            elif tk_version >= (9, 1) and value < 0:
+                # Tk 9.1 rejects negative distances.
                 self.checkInvalidParam(widget, name, value)
                 continue
             self.checkParam(widget, name, value, expected=expected,
