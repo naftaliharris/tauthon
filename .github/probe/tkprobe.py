@@ -31,7 +31,7 @@ print('%d tests' % len(names))
 hung, failed = [], []
 for name in names:
     p = subprocess.Popen(['perl', '-e', 'alarm shift; exec @ARGV', '60',
-                          sys.executable, __file__, '--one', name],
+                          sys.executable, '-u', __file__, '--one', name],
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     out = p.communicate()[0]
     if p.returncode == 0:
@@ -39,6 +39,9 @@ for name in names:
     tail = out.strip().splitlines()[-25:]
     print('%s rc=%s\n  %s' % (name, p.returncode, '\n  '.join(tail)))
     (hung if p.returncode in (-14, 142) else failed).append((name, tail))
+    if len(hung) >= 5 and all(n in dict(hung) for n in names[names.index(name) - 4:names.index(name) + 1]):
+        print('five hangs in a row, stopping')
+        break
 
 def note(kind, title, items):
     if not items:

@@ -33,11 +33,23 @@ jobs:
           info="$info; _ctypes: $($py -c "import _ctypes; print(_ctypes._dyld_shared_cache_contains_path(u'/usr/lib/libSystem.B.dylib'))" 2>&1)"
           echo "::notice title=environment::$info"
 
-      - name: Does wait_visibility() return on the runner?
+      - name: Where does Tk stop on the runner?
         run: |
           set +e
-          out=$(perl -e 'alarm shift; exec @ARGV' 30 $py -c "import Tkinter, ttk; r = Tkinter.Tk(); b = ttk.Button(r, text='x'); b.pack(); b.wait_visibility(); print('returned')" 2>&1); rc=$?
-          echo "::notice title=wait_visibility::rc=$rc ${out:-no output (killed after 30 s)}"
+          cat > /tmp/steps.py <<'EOF'
+          import time, Tkinter, ttk
+          t = time.time()
+          def step(msg):
+              print('%.1fs %s' % (time.time() - t, msg))
+          step('import')
+          r = Tkinter.Tk(); step('Tk() %s %s' % (r.tk.call('info', 'patchlevel'), r.tk.call('tk', 'windowingsystem')))
+          b = ttk.Button(r, text='x'); b.pack(); r.update(); step('update, mapped=%s' % b.winfo_ismapped())
+          b2 = ttk.Button(r, text='y'); b2.pack(); b2.wait_visibility(); step('wait_visibility returned')
+          r.withdraw(); r.deiconify(); b3 = ttk.Button(r, text='z'); b3.pack(); b3.wait_visibility(); step('after deiconify too')
+          EOF
+          out=$(perl -e 'alarm shift; exec @ARGV' 60 $py -u /tmp/steps.py 2>&1); rc=$?
+          echo "$out"
+          echo "::notice title=Tk steps::rc=$rc $(echo "$out" | tr '\n' ';')"
 
       - name: The Tk suites as the CI runs them (with pr/tk-tests)
         run: |
