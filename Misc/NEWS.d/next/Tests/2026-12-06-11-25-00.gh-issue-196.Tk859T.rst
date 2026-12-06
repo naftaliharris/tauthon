@@ -1,0 +1,3 @@
+The ttk tests pass with Apple's Tk 8.5.9: they compare the pixel values it
+returns as numbers as strings, as for its other values, and skip the
+validation tests of ttk.Combobox, which has no ``validate`` command there.

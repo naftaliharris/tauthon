@@ -101,6 +101,10 @@ def tcl_obj_eq(actual, expected):
     if isinstance(actual, _tkinter.Tcl_Obj):
         if isinstance(expected, str):
             return str(actual) == expected
+    if isinstance(expected, str) and get_tk_patchlevel() < (8, 5, 11):
+        # Older Tk returns some options as numbers, which the tests
+        # compare as strings
+        return str(actual) == expected
     if isinstance(actual, tuple):
         if isinstance(expected, tuple):
             return (len(actual) == len(expected) and

@@ -368,7 +368,16 @@ class EntryTest(AbstractWidgetTest, unittest.TestCase):
         self.assertRaises(tkinter.TclError, self.entry.identify, 5, '')
 
 
+    def skip_without_validate(self):
+        try:
+            self.entry.validate()
+        except tkinter.TclError:
+            # ttk::combobox of Tk 8.5.9 has no validate command
+            self.skipTest('%s has no validate command'
+                          % self.entry.winfo_class())
+
     def test_validation_options(self):
+        self.skip_without_validate()
         success = []
         test_invalid = lambda: success.append(True)
 
@@ -415,6 +424,7 @@ class EntryTest(AbstractWidgetTest, unittest.TestCase):
 
 
     def test_revalidation(self):
+        self.skip_without_validate()
         def validate(content):
             for letter in content:
                 if not 'a' <= letter.lower() <= 'z':
