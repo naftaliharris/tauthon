@@ -1,0 +1,2 @@
+The echo server of test_ssl ends a connection that the client resets, as in
+Python 3, instead of printing a traceback from its thread.
