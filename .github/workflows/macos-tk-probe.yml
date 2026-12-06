@@ -21,6 +21,7 @@ jobs:
       - name: Build as the CI does
         run: |
           brew install xquartz --cask
+          brew install tcl-tk
           ./configure CPPFLAGS="-I$(brew --prefix openssl@3)/include" LDFLAGS="-L$(brew --prefix openssl@3)/lib"
           make -j"$(sysctl -n hw.ncpu)"
           py=./tauthon; [ -x "$py" ] || py=./tauthon.exe
@@ -54,13 +55,8 @@ jobs:
       - name: The Tk suites as the CI runs them (with pr/tk-tests)
         run: |
           set +e
-          perl -e 'alarm shift; exec @ARGV' 900 $py -m test -uall,-cpu test_ttk_guionly test_tk test_ttk_textonly test_tcl > suites.log 2>&1; rc=$?
+          perl -e 'alarm shift; exec @ARGV' 900 $py -m test -j3 -uall,-cpu test_ttk_guionly test_tk test_ttk_textonly test_tcl test_idle > suites.log 2>&1; rc=$?
           echo "::notice title=Tk suites::rc=$rc $(tail -12 suites.log | tr '\n' ' ')"
-
-      - name: The ttk tests of master (with wait_visibility) on their own
-        run: |
-          mkdir -p /tmp/master-tests && git archive 9073281a9b Lib/lib-tk/test | tar -x -C /tmp/master-tests
-          TKTESTS=/tmp/master-tests/Lib/lib-tk/test TAG=master $py .github/probe/tkprobe.py test_ttk
 
       - name: Every ttk and Tkinter GUI test on its own (with the backport)
         run: TAG=backport $py .github/probe/tkprobe.py test_ttk test_tkinter
