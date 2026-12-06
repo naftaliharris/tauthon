@@ -23,7 +23,15 @@ jobs:
           brew install xquartz --cask
           brew install tcl-tk
           ./configure CPPFLAGS="-I$(brew --prefix openssl@3)/include" LDFLAGS="-L$(brew --prefix openssl@3)/lib"
-          make -j"$(sysctl -n hw.ncpu)"
+          for q in --modversion --cflags-only-I --libs-only-L "--libs-only-L --static"; do
+            echo "::notice title=pkg-config $q::$(pkg-config $q tcl tk 2>&1 | tr '\n' ' ')"
+          done
+          set +e
+          make -j"$(sysctl -n hw.ncpu)" > make.log 2>&1; rc=$?
+          set -e
+          echo "::notice title=_tkinter build::$(grep -n -iE '_tkinter|tkappinit|tommath|tcl\.h|tk\.h' make.log | grep -iE 'error|not found|undefined|warning: renam|fatal' | head -20 | tr '\n' ' ')"
+          echo "::notice title=_tkinter command::$(grep -E '(gcc|clang).*_tkinter' make.log | head -2 | tr '\n' ' ')"
+          test $rc -eq 0
           py=./tauthon; [ -x "$py" ] || py=./tauthon.exe
           echo "py=$py" >> $GITHUB_ENV
           set +e
