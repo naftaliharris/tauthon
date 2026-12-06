@@ -837,14 +837,17 @@ ast_for_arguments(struct compiling *c, const node *n)
        and varargslist (lambda definition).
 
        parameters: '(' [typedargslist] ')'
-       typedargslist: ((tfpdef ['=' test] ',')*
-           ('*' [tname] (',' tname ['=' test])* [',' '**' tname]
-           | '**' tname)
-           | tfpdef ['=' test] (',' tfpdef ['=' test])* [','])
-       varargslist: ((vfpdef ['=' test] ',')*
-           ('*' [vname] (',' vname ['=' test])*  [',' '**' vname]
-           | '**' vname)
-           | vfpdef ['=' test] (',' vfpdef ['=' test])* [','])
+       typedargslist: (tfpdef ['=' test] (',' tfpdef ['=' test])* [',' [
+               '*' [tname] (',' tname ['=' test])* [',' ['**' tname [',']]]
+             | '**' tname [',']]]
+         | '*' [tname] (',' tname ['=' test])* [',' ['**' tname [',']]]
+         | '**' tname [','])
+       varargslist: (vfpdef ['=' test] (',' vfpdef ['=' test])* [',' [
+               '*' [vname] (',' vname ['=' test])* [',' ['**' vname [',']]]
+             | '**' vname [',']]]
+         | '*' [vname] (',' vname ['=' test])* [',' ['**' vname [',']]]
+         | '**' vname [',']
+       )
     */
     int i, j, k, nposargs = 0, nkwonlyargs = 0, nannotations = 0;
     int nposdefaults = 0, found_default = 0;
@@ -866,8 +869,8 @@ ast_for_arguments(struct compiling *c, const node *n)
     for (i = 0; i < NCH(n); i++) {
         ch = CHILD(n, i);
         if (TYPE(ch) == STAR) {
-            if (TYPE(CHILD(n, i+1)) == tname
-                || TYPE(CHILD(n, i+1)) == vname) {
+            if (i + 1 < NCH(n) && (TYPE(CHILD(n, i+1)) == tname
+                                   || TYPE(CHILD(n, i+1)) == vname)) {
             /* skip NAME of vararg */
             /* so that following can count only keyword only args */
                 i += 2;
@@ -1000,6 +1003,11 @@ ast_for_arguments(struct compiling *c, const node *n)
                 if (i+1 >= NCH(n)) {
                     ast_error(CHILD(n, i), "no name for vararg");
 		    return NULL;
+                }
+                if (i+2 == NCH(n) && TYPE(CHILD(n, i+1)) == COMMA) {
+                    ast_error(CHILD(n, i),
+                              "named arguments must follow bare *");
+                    return NULL;
                 }
                 ch = CHILD(n, i+1);  /* tname or COMMA */
                 if (TYPE(ch) == COMMA) {

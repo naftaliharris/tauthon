@@ -1290,7 +1290,8 @@ validate_vname(node *tree)
     return 0;
 }
 
-/* '*' [vname] (',' vname ['=' test])* [',' '**' vname] | '**' vname
+/* '*' [vname] (',' vname ['=' test])* [',' ['**' vname [',']]]
+ * | '**' vname [',']
  * ..or tname in place of vname. vname: NAME; tname: NAME [':' test]
  */
 static int
@@ -1347,6 +1348,11 @@ validate_varargslist_trailer(node *tree, int start)
         res = 0;
         err_string("expected * or ** in varargslist trailer");
     }
+    /*
+     * [',']
+     */
+    if (res && start + 1 == nch && TYPE(CHILD(tree, start)) == COMMA)
+        res = validate_comma(CHILD(tree, start++));
 
     if (res && start != nch) {
         res = 0;
@@ -1360,17 +1366,19 @@ validate_varargslist_trailer(node *tree, int start)
  *
  * Validate typedargslist or varargslist.
  *
- * typedargslist: ((tfpdef ['=' test] ',')*
- *                 ('*' [tname] (',' tname ['=' test])* [',' '**' tname] |
- *                  '**' tname)
- *                 | tfpdef ['=' test] (',' tfpdef ['=' test])* [','])
+ * typedargslist: (tfpdef ['=' test] (',' tfpdef ['=' test])* [',' [
+ *         '*' [tname] (',' tname ['=' test])* [',' ['**' tname [',']]]
+ *       | '**' tname [',']]]
+ *   | '*' [tname] (',' tname ['=' test])* [',' ['**' tname [',']]]
+ *   | '**' tname [','])
  * tname: NAME [':' test]
  * tfpdef: tname | '(' tfplist ')'
  * tfplist: tfpdef (',' tfpdef)* [',']
- * varargslist: ((vfpdef ['=' test] ',')*
- *               ('*' [vname] (',' vname ['=' test])*  [',' '**' vname] |
- *                '**' vname)
- *               | vfpdef ['=' test] (',' vfpdef ['=' test])* [','])
+ * varargslist: (vfpdef ['=' test] (',' vfpdef ['=' test])* [',' [
+ *         '*' [vname] (',' vname ['=' test])* [',' ['**' vname [',']]]
+ *       | '**' vname [',']]]
+ *   | '*' [vname] (',' vname ['=' test])* [',' ['**' vname [',']]]
+ *   | '**' vname [',']
  * vname: NAME
  * vfpdef: vname | '(' vfplist ')'
  * vfplist: vfpdef (',' vfpdef)* [',']
@@ -1398,14 +1406,18 @@ validate_varargslist(node *tree)
          */
         res = validate_varargslist_trailer(tree, 0);
     else if (sym == vfpdef || sym == tfpdef) {
-        int i = 0;
+        int i, has_trailer = 0;
 
+        for (i = 0; i < nch; i++)
+            if (TYPE(CHILD(tree, i)) == STAR
+                || TYPE(CHILD(tree, i)) == DOUBLESTAR)
+                has_trailer = 1;
+        i = 0;
         sym = TYPE(CHILD(tree, nch-1));
-        if (sym == vname || sym == tname) {
+        if (has_trailer) {
             /*
              *   (vfpdef ['=' test] ',')+
-             *       ('*' vname [',' '**' vname]
-             *     | '**' vname)
+             *       ('*' [vname] ... | '**' vname ...)
              */
             /* skip over (vfpdef ['=' test] ',')+ */
             while (res && (i+2 <= nch)) {
