@@ -1369,8 +1369,13 @@ class Misc:
     def keys(self):
         """Return a list of all resource names of this widget."""
         splitlist = self.tk.splitlist
-        return [splitlist(x)[0][1:] for x in
-                splitlist(self.tk.call(self._w, 'configure'))]
+        keys = []
+        for x in splitlist(self.tk.call(self._w, 'configure')):
+            key = splitlist(x)[0][1:]
+            # Tk 8.5.9 lists the takefocus option of some ttk widgets twice
+            if key not in keys:
+                keys.append(key)
+        return keys
     def __str__(self):
         """Return the window path name of this widget."""
         return self._w

@@ -1,0 +1,2 @@
+:meth:`Tkinter.Misc.keys` lists each option once. Apple's Tk 8.5.9 reports
+the ``takefocus`` option of some ttk widgets twice.

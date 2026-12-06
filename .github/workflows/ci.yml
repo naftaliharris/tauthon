@@ -133,6 +133,8 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           brew install xquartz --cask
+          # Homebrew's Tcl/Tk, as in CPython's CI: Apple's Tk 8.5.9 hangs on macOS 26
+          brew install tcl-tk
 
       - name: Run tests (macOS)
         if: runner.os == 'macOS'

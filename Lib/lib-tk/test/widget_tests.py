@@ -241,12 +241,23 @@ class AbstractWidgetTest(AbstractTkTest):
                 if conv1 and conv1 is not str:
                     expected = pixels_conv(value) * self.scaling
                     conv1 = int_round
+            elif tk_version >= (9, 1) and value < 0:
+                # Tk 9.1 rejects negative distances.
+                self.checkInvalidParam(widget, name, value)
+                continue
             self.checkParam(widget, name, value, expected=expected,
                             conv=conv1, **kwargs)
         self.checkInvalidParam(widget, name, '6x',
                 errmsg='bad screen distance "6x"', keep_orig=keep_orig)
         self.checkInvalidParam(widget, name, 'spam',
                 errmsg='bad screen distance "spam"', keep_orig=keep_orig)
+
+    def checkNegativePixelsParam(self, widget, name, value, **kwargs):
+        # Tk 9.1 rejects negative distances, older versions clip them.
+        if tk_version < (9, 1):
+            self.checkParam(widget, name, value, **kwargs)
+        else:
+            self.checkInvalidParam(widget, name, value)
 
     def checkReliefParam(self, widget, name):
         self.checkParams(widget, name,
@@ -406,8 +417,8 @@ class StandardOptionsTests(object):
         widget = self.create()
         self.checkPixelsParam(widget, 'highlightthickness',
                               0, 1.3, 2.6, 6, '10p')
-        self.checkParam(widget, 'highlightthickness', -2, expected=0,
-                        conv=self._conv_pixels)
+        self.checkNegativePixelsParam(widget, 'highlightthickness', -2,
+                                      expected=0, conv=self._conv_pixels)
 
     @unittest.skipIf(sys.platform == 'darwin',
                      'crashes with Cocoa Tk (issue19733)')

@@ -307,12 +307,12 @@ class MenubuttonTest(AbstractLabelTest, unittest.TestCase):
     def test_padx(self):
         widget = self.create()
         self.checkPixelsParam(widget, 'padx', 3, 4.4, 5.6, '12m')
-        self.checkParam(widget, 'padx', -2, expected=0)
+        self.checkNegativePixelsParam(widget, 'padx', -2, expected=0)
 
     def test_pady(self):
         widget = self.create()
         self.checkPixelsParam(widget, 'pady', 3, 4.4, 5.6, '12m')
-        self.checkParam(widget, 'pady', -2, expected=0)
+        self.checkNegativePixelsParam(widget, 'pady', -2, expected=0)
 
     def test_width(self):
         widget = self.create()
@@ -609,17 +609,17 @@ class TextTest(AbstractWidgetTest, unittest.TestCase):
     def test_spacing1(self):
         widget = self.create()
         self.checkPixelsParam(widget, 'spacing1', 20, 21.4, 22.6, '0.5c')
-        self.checkParam(widget, 'spacing1', -5, expected=0)
+        self.checkNegativePixelsParam(widget, 'spacing1', -5, expected=0)
 
     def test_spacing2(self):
         widget = self.create()
         self.checkPixelsParam(widget, 'spacing2', 5, 6.4, 7.6, '0.1c')
-        self.checkParam(widget, 'spacing2', -1, expected=0)
+        self.checkNegativePixelsParam(widget, 'spacing2', -1, expected=0)
 
     def test_spacing3(self):
         widget = self.create()
         self.checkPixelsParam(widget, 'spacing3', 20, 21.4, 22.6, '0.5c')
-        self.checkParam(widget, 'spacing3', -10, expected=0)
+        self.checkNegativePixelsParam(widget, 'spacing3', -10, expected=0)
 
     @requires_tcl(8, 5)
     def test_startline(self):

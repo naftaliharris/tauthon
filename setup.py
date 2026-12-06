@@ -1986,24 +1986,32 @@ class PyBuildExt(build_ext):
         self.extensions.append(ext)
         return 1
 
-    def default_tcltk_version(self):
-        """The X.Y version of the system's default Tcl and Tk, as their tcl
-        and tk pkg-config modules give it, or None"""
+    def default_tcltk(self):
+        """The X.Y version of the system's default Tcl and Tk and their
+        include and library directories, as their tcl and tk pkg-config
+        modules give them, or None"""
         if cross_compiling:
             return None
         pkg_config = os.environ.get('PKG_CONFIG') or find_executable('pkg-config')
         if not pkg_config:
             return None
-        # os.popen, as subprocess needs select, which is not built yet
-        pipe = os.popen("'%s' --modversion tcl tk 2>/dev/null"
-                        % pkg_config.replace("'", "'\\''"))
-        out = pipe.read()
-        if pipe.close() is not None:
+        def query(option):
+            # os.popen, as subprocess needs select, which is not built yet
+            pipe = os.popen("'%s' %s tcl tk 2>/dev/null"
+                            % (pkg_config.replace("'", "'\\''"), option))
+            out = pipe.read().split()
+            return out if pipe.close() is None else None
+        versions = query('--modversion')
+        if versions is None:
             return None
-        versions = set('.'.join(v.split('.')[:2]) for v in out.split())
+        versions = set('.'.join(v.split('.')[:2]) for v in versions)
         if len(versions) != 1:
             return None
-        return versions.pop()
+        inc_dirs = [flag[2:] for flag in query('--cflags-only-I') or []]
+        # --static for the libraries Tcl needs too, as an external
+        # libtommath, which _tkinter then links itself
+        lib_dirs = [flag[2:] for flag in query('--libs-only-L --static') or []]
+        return versions.pop(), inc_dirs, lib_dirs
 
     def detect_tkinter(self, inc_dirs, lib_dirs):
         # The _tkinter module.
@@ -2021,7 +2029,12 @@ class PyBuildExt(build_ext):
         # the system has a default Tcl/Tk of its own, from MacPorts or
         # Homebrew for instance, take that one first, as CPython 3 does,
         # rather than the Tk 8.5 Apple ships and no longer maintains.
-        default = self.default_tcltk_version()
+        default = self.default_tcltk()
+        # where pkg-config says the default Tcl/Tk is, Homebrew's
+        # /opt/homebrew for instance
+        tcltk_inc_dirs = tcltk_lib_dirs = []
+        if default is not None:
+            default, tcltk_inc_dirs, tcltk_lib_dirs = default
         if (host_platform == 'darwin' and default is None and
             self.detect_tkinter_darwin(inc_dirs, lib_dirs)):
             return
@@ -2035,9 +2048,10 @@ class PyBuildExt(build_ext):
         # Tk 9, then the older Tk 8 releases
         versions = ['8.6', '86', '9.0', '90', '8.5', '85', '8.4', '84',
                     '8.3', '83', '8.2', '82', '8.1', '81', '8.0', '80']
-        if default in versions:
-            versions.remove(default)
-            versions.remove(default.replace('.', ''))
+        if default is not None:
+            for version in default, default.replace('.', ''):
+                if version in versions:
+                    versions.remove(version)
             versions[:0] = [default, default.replace('.', '')]
         for version in versions:
             tk_names = ['tk' + version]
@@ -2045,11 +2059,13 @@ class PyBuildExt(build_ext):
                 # the name of the library Tk 9 builds, as in libtcl9tk9.0.so
                 tk_names.insert(0, 'tcl9tk' + version)
             for tk_name in tk_names:
-                tklib = self.compiler.find_library_file(lib_dirs, tk_name)
+                tklib = self.compiler.find_library_file(
+                    tcltk_lib_dirs + lib_dirs, tk_name)
                 if tklib:
                     break
             tcl_name = 'tcl' + version
-            tcllib = self.compiler.find_library_file(lib_dirs, tcl_name)
+            tcllib = self.compiler.find_library_file(
+                tcltk_lib_dirs + lib_dirs, tcl_name)
             if tklib and tcllib:
                 # Exit the loop when we've found the Tcl/Tk libraries
                 break
@@ -2069,8 +2085,16 @@ class PyBuildExt(build_ext):
                 tcl_include_sub += [dir + os.sep + "tcl" + dotversion]
                 tk_include_sub += [dir + os.sep + "tk" + dotversion]
             tk_include_sub += tcl_include_sub
-            tcl_includes = find_file('tcl.h', inc_dirs, tcl_include_sub)
-            tk_includes = find_file('tk.h', inc_dirs, tk_include_sub)
+            if (default is not None and
+                    version not in (default, default.replace('.', ''))):
+                # pkg-config's headers are those of the default version
+                tcltk_inc_dirs = []
+            # pkg-config's directories first, before older headers in the
+            # standard ones, as the Tcl 8.5 headers of the macOS SDK
+            tcl_includes = (find_file('tcl.h', [], tcltk_inc_dirs) or
+                            find_file('tcl.h', inc_dirs, tcl_include_sub))
+            tk_includes = (find_file('tk.h', [], tcltk_inc_dirs) or
+                           find_file('tk.h', inc_dirs, tk_include_sub))
 
         if (tcllib is None or tklib is None or
             tcl_includes is None or tk_includes is None):
@@ -2089,8 +2113,12 @@ class PyBuildExt(build_ext):
         # OK... everything seems to be present for Tcl/Tk.
 
         include_dirs = [] ; libs = [] ; defs = [] ; added_lib_dirs = []
+        for dir in tcltk_lib_dirs:
+            if dir not in lib_dirs and dir not in added_lib_dirs:
+                added_lib_dirs.append(dir)
         runtime_dirs = []
-        for dir in tcl_includes + tk_includes:
+        # and the other directories pkg-config gives, as the one of tommath.h
+        for dir in tcl_includes + tk_includes + tcltk_inc_dirs:
             if dir not in include_dirs:
                 include_dirs.append(dir)
 

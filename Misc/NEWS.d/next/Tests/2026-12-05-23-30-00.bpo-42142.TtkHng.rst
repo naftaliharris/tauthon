@@ -1,0 +1,3 @@
+The ttk tests no longer wait for a ``<VisibilityNotify>`` event with
+``wait_visibility()``; with Apple's Tk 8.5.9 on macOS 10.14 the Combobox
+virtual event test failed after it.
