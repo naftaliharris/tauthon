@@ -72,6 +72,29 @@ What's new in Tauthon
                 [Tutorial](http://www.snarky.ca/how-the-heck-does-async-await-work-in-python-3-5)*
 
 
+* ### Asynchronous Generators and Comprehensions
+
+    ```python
+    >>> async def ticker(n):
+    ...     for i in range(n):
+    ...         yield i
+    ...
+    >>> async def main():
+    ...     return [i * 10 async for i in ticker(3)]
+    ...
+    >>> coro = main()
+    >>> try:
+    ...     coro.send(None)
+    ... except StopIteration as e:
+    ...     print e.value
+    ...
+    [0, 10, 20]
+    ```
+
+    *More info: [PEP 525](https://www.python.org/dev/peps/pep-0525/),
+                [PEP 530](https://www.python.org/dev/peps/pep-0530/)*
+
+
 * ### Argument-less "super"
 
     ```python
@@ -176,6 +199,23 @@ What's new in Tauthon
     ```
 
     *More info: [PEP 3132](https://www.python.org/dev/peps/pep-3132/)*
+
+
+* ### Additional Unpacking Generalizations
+
+    ```python
+    >>> def f(*args, **kwargs):
+    ...     return args, kwargs
+    ...
+    >>> f(*[1, 2], *(3,), 4, **{'a': 5}, b=6)
+    ((1, 2, 3, 4), {'a': 5, 'b': 6})
+    >>> [*range(3), *'ab']
+    [0, 1, 2, 'a', 'b']
+    >>> {**{'a': 1}, 'b': 2}
+    {'a': 1, 'b': 2}
+    ```
+
+    *More info: [PEP 448](https://www.python.org/dev/peps/pep-0448/)*
 
 
 * ### "raise ... from ..." Syntax
@@ -368,6 +408,18 @@ What's new in Tauthon
     ```
 
     *More info: [API Docs](https://docs.python.org/3/library/selectors.html)*
+
+* ### SHA-3 and SHAKE in "hashlib"
+
+    ```python
+    >>> import hashlib
+    >>> hashlib.sha3_256(b'abc').hexdigest()[:16]
+    '3a985da74fe225b2'
+    >>> hashlib.shake_128(b'abc').hexdigest(8)
+    '5881092dd818bf5c'
+    ```
+
+    *More info: [API Docs](https://docs.python.org/3/library/hashlib.html#sha-3-and-shake)*
 
 * ### UTF-8 as the default source encoding
 
