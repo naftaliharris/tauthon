@@ -1354,7 +1354,7 @@ class GenericTests(BaseTestCase):
         self.assertEqual(Callable[..., GenericMeta].__args__, (Ellipsis, GenericMeta))
 
     def test_generic_hashes(self):
-        import mod_generics_cache
+        from test import mod_generics_cache
         class A(Generic[T]):
             __module__ = 'test_typing'
 
@@ -2693,13 +2693,19 @@ class AllTests(BaseTestCase):
         self.assertIsNone(typing.get_type_hints(foo))
 
     def test_typing_compiles_with_opt(self):
-        file_path = os.path.join(os.path.dirname(os.path.realpath(__file__)),
-                                 'typing.py')
+        # typing.py is in the standard library, not next to this file
+        file_path = os.path.splitext(typing.__file__)[0] + '.py'
         try:
             subprocess.check_output([sys.executable, '-OO', file_path],
                                     stderr=subprocess.STDOUT)
         except subprocess.CalledProcessError:
             self.fail('Module does not compile with optimize=2 (-OO flag).')
+
+
+def test_main():
+    import unittest
+    from test.test_support import run_unittest
+    run_unittest(unittest.TestLoader().loadTestsFromModule(sys.modules[__name__]))
 
 
 if __name__ == '__main__':
