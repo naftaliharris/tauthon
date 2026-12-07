@@ -237,6 +237,9 @@ Summary -- Release highlights
       >>> def wordcount(words:List[str]) -> Dict[str, int]:
       ...     return collections.Counter(words)
 
+   The module is that of the typing 3.10.0.0 backport for Python 2 (with
+   ``Protocol``, ``Literal``, ``TypedDict``, ``Final`` and the like).
+
    *More info:*\ `PEP 483`_\ *,*\ `PEP 484`_\ *,*\ `API
    Docs <https://docs.python.org/3/library/typing.html>`__
 

@@ -1,0 +1,4 @@
+:mod:`typing` is that of the typing 3.10.0.0 backport for Python 2 now, which
+Python 2 code gets on CPython 2.7, instead of a version of 2016 that hid it:
+``Protocol``, ``Literal``, ``TypedDict``, ``Final`` and three years of fixes
+were missing.

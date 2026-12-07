@@ -258,6 +258,9 @@ What's new in Tauthon
     ...     return collections.Counter(words)
     ```
 
+    The module is that of the typing 3.10.0.0 backport for Python 2 (with
+    Protocol, Literal, TypedDict, Final and the like).
+
     *More info: [PEP 483](https://www.python.org/dev/peps/pep-0483/),
                 [PEP 484](https://www.python.org/dev/peps/pep-0484/),
                 [API Docs](https://docs.python.org/3/library/typing.html)*
