@@ -487,6 +487,41 @@ class ClassPropertiesAndMethods(unittest.TestCase):
         self.assertEqual(a[2], 102)
         self.assertEqual(a[100:200], (100,200))
 
+    def test_metaclass_conflict_resolved_in_body(self):
+        # As in Python 2.7, a __metaclass__ in the class body that derives
+        # from the metaclasses of all bases resolves their conflict.
+        class M1(type): pass
+        class M2(type): pass
+        class M3(M1, M2): pass
+        class B1:
+            __metaclass__ = M1
+        class B2:
+            __metaclass__ = M2
+        with self.assertRaises(TypeError):
+            class C(B1, B2):
+                pass
+        class D(B1, B2):
+            __metaclass__ = M3
+        self.assertIs(type(D), M3)
+        # a function as __metaclass__ is called too, as in Python 2.7
+        def meta(name, bases, ns):
+            return (name, bases)
+        class G(B1, B2):
+            __metaclass__ = meta
+        self.assertEqual(G, ('G', (B1, B2)))
+        # and a TypeError from the metaclass says where it comes from
+        with self.assertRaises(TypeError) as cm:
+            class H(B1, B2):
+                pass
+        self.assertIn('Error when calling the metaclass bases',
+                      str(cm.exception))
+        with self.assertRaises(TypeError):
+            class E(B1, B2, metaclass=M1):
+                pass
+        class F(B1, B2, metaclass=M3):
+            pass
+        self.assertIs(type(F), M3)
+
     def test_metaclass(self):
         # Testing __metaclass__...
         class C:
@@ -827,11 +862,13 @@ class ClassPropertiesAndMethods(unittest.TestCase):
         self.assertEqual(['BNotMeta', 'ANotMeta'], prepare_calls)
         prepare_calls[:] = []
 
-        # TypeError: BNotMeta is neither a
-        # subclass, nor a superclass of int
-        with self.assertRaises(TypeError):
-            class X(C2, int()):
-                pass
+        # Without a metaclass keyword, the metaclass of the first base is
+        # called, as in Python 2.7, and checks the bases itself; BNotMeta
+        # does not, while int() fails.  (Python 3 reports a metaclass
+        # conflict for both.)
+        class X(C2, int()):
+            pass
+        self.assertIs(BNotMeta, type(X))
         with self.assertRaises(TypeError):
             class X(int(), C):
                 pass

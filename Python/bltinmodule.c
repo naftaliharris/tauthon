@@ -129,7 +129,16 @@ builtin___build_class__(PyObject *self, PyObject *args, PyObject *kwds)
         winner = (PyObject *)_PyType_CalculateMetaclass((PyTypeObject *)meta,
                                                         bases);
 
-        if (winner == NULL) {
+        if (winner == NULL && !meta_from_kws &&
+            PyErr_ExceptionMatches(PyExc_TypeError)) {
+            /* As in Python 2.7, the metaclass called below decides about
+               a conflict between the bases (a __metaclass__ in the class
+               body may resolve it).  Prepare the namespace with the first
+               base's metaclass meanwhile. */
+            PyErr_Clear();
+            winner = meta;
+        }
+        else if (winner == NULL) {
             Py_DECREF(meta);
             Py_XDECREF(mkw);
             Py_DECREF(bases);
@@ -209,6 +218,27 @@ builtin___build_class__(PyObject *self, PyObject *args, PyObject *kwds)
         if (margs != NULL) {
             cls = PyEval_CallObjectWithKeywords(meta2, margs, mkw);
             Py_DECREF(margs);
+        }
+        if (cls == NULL && !meta_from_kws &&
+            PyErr_ExceptionMatches(PyExc_TypeError)) {
+            /* As in Python 2.7: a TypeError here likely means that a base
+               is not a class (the random module instead of the
+               random.random type, say); say so. */
+            PyObject *ptype, *pvalue, *ptraceback;
+
+            PyErr_Fetch(&ptype, &pvalue, &ptraceback);
+            if (PyString_Check(pvalue)) {
+                PyObject *newmsg;
+                newmsg = PyString_FromFormat(
+                    "Error when calling the metaclass bases\n"
+                    "    %s",
+                    PyString_AS_STRING(pvalue));
+                if (newmsg != NULL) {
+                    Py_DECREF(pvalue);
+                    pvalue = newmsg;
+                }
+            }
+            PyErr_Restore(ptype, pvalue, ptraceback);
         }
         if (cls != NULL && PyCell_Check(cell))
             PyCell_Set(cell, cls);
