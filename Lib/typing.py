@@ -2027,6 +2027,38 @@ def runtime_checkable(cls):
 Hashable = collections_abc.Hashable  # Not generic.
 
 
+# As in the typing for Python 3, for the coroutines and asynchronous
+# iterators of Tauthon (PEP 492, 525).
+if hasattr(collections_abc, 'Awaitable'):
+    class Awaitable(Generic[T_co]):
+        __slots__ = ()
+        __extra__ = collections_abc.Awaitable
+
+    __all__.append('Awaitable')
+
+
+if hasattr(collections_abc, 'Coroutine'):
+    class Coroutine(Awaitable[V_co], Generic[T_co, T_contra, V_co]):
+        __slots__ = ()
+        __extra__ = collections_abc.Coroutine
+
+    __all__.append('Coroutine')
+
+
+if hasattr(collections_abc, 'AsyncIterable'):
+
+    class AsyncIterable(Generic[T_co]):
+        __slots__ = ()
+        __extra__ = collections_abc.AsyncIterable
+
+    class AsyncIterator(AsyncIterable[T_co]):
+        __slots__ = ()
+        __extra__ = collections_abc.AsyncIterator
+
+    __all__.append('AsyncIterable')
+    __all__.append('AsyncIterator')
+
+
 class Iterable(Generic[T_co]):
     __slots__ = ()
     __extra__ = collections_abc.Iterable
@@ -2289,6 +2321,14 @@ class Generator(Iterator[T_co], Generic[T_co, T_contra, V_co]):
             raise TypeError("Type Generator cannot be instantiated; "
                             "create a subclass instead")
         return _generic_new(_G_base, cls, *args, **kwds)
+
+
+if hasattr(collections_abc, 'AsyncGenerator'):
+    class AsyncGenerator(AsyncIterator[T_co], Generic[T_co, T_contra]):
+        __slots__ = ()
+        __extra__ = collections_abc.AsyncGenerator
+
+    __all__.append('AsyncGenerator')
 
 
 # Internal type variable used for Type[].

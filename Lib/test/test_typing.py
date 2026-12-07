@@ -2825,6 +2825,42 @@ class GetTypeHintTests(BaseTestCase):
             self.fail('Module does not compile with optimize=2 (-OO flag).')
 
 
+
+class AsyncTypesTests(BaseTestCase):
+    # the generic types of Tauthon's coroutines and asynchronous iterators
+
+    def test_awaitable_coroutine(self):
+        async def coro():
+            return 1
+        c = coro()
+        try:
+            self.assertIsInstance(c, typing.Awaitable)
+            self.assertIsInstance(c, typing.Coroutine)
+            self.assertNotIsInstance(42, typing.Awaitable)
+            self.assertEqual(repr(typing.Coroutine[int, None, str]),
+                             'typing.Coroutine[int, NoneType, str]')
+        finally:
+            c.close()
+
+    def test_async_iterable_iterator_generator(self):
+        async def agen():
+            yield 1
+        g = agen()
+        self.assertIsInstance(g, typing.AsyncIterable)
+        self.assertIsInstance(g, typing.AsyncIterator)
+        self.assertIsInstance(g, typing.AsyncGenerator)
+        self.assertNotIsInstance([], typing.AsyncIterable)
+        self.assertEqual(repr(typing.AsyncGenerator[int, None]),
+                         'typing.AsyncGenerator[int, NoneType]')
+
+    def test_hints(self):
+        def f(x: typing.Awaitable[List[int]]) -> 'typing.AsyncIterator[str]':
+            pass
+        self.assertEqual(typing.get_type_hints(f),
+                         {'x': typing.Awaitable[List[int]],
+                          'return': typing.AsyncIterator[str]})
+
+
 def test_main():
     import unittest
     from test.test_support import run_unittest

@@ -256,10 +256,15 @@ What's new in Tauthon
     typing.List[typing.Dict[str, int]]
     >>> def wordcount(words:List[str]) -> Dict[str, int]:
     ...     return collections.Counter(words)
+    ...
+    >>> from typing import get_type_hints
+    >>> get_type_hints(wordcount) == {'words': List[str], 'return': Dict[str, int]}
+    True
     ```
 
     The module is that of the typing 3.10.0.0 backport for Python 2 (with
-    Protocol, Literal, TypedDict, Final and the like).
+    Protocol, Literal, TypedDict, Final and the like), with `get_type_hints()`
+    and the types of coroutines and asynchronous iterators of Python 3.
 
     *More info: [PEP 483](https://www.python.org/dev/peps/pep-0483/),
                 [PEP 484](https://www.python.org/dev/peps/pep-0484/),
