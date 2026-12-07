@@ -1,0 +1,3 @@
+:func:`inspect.signature` names the tuple parameters of Python 2 as in the
+source, as :func:`inspect.formatargspec` does: ``(a, (b, c)=(1, 2))`` instead
+of ``(a, implicit1=(1, 2), /)``, which also made ``a`` positional-only.

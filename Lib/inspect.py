@@ -1758,6 +1758,14 @@ def _signature_from_function(cls, func):
     pos_count = func_code.co_argcount
     arg_names = func_code.co_varnames
     positional = tuple(arg_names[:pos_count])
+    if (any(name[:1] == '.' for name in positional) and
+            func_code.co_name not in ('<genexpr>', '<setcomp>', '<dictcomp>')):
+        # Tuple parameters of Python 2, as in def f(a, (b, c)) or
+        # lambda (a, b): named as in the source, as formatargspec() shows
+        # them.  (The '.0' of a comprehension is its implicit argument,
+        # see Parameter.)
+        positional = tuple(strseq(arg, str) if isinstance(arg, list) else arg
+                           for arg in getargs(func_code)[0][:pos_count])
     keyword_only_count = func_code.co_kwonlyargcount
     keyword_only = arg_names[pos_count:(pos_count + keyword_only_count)]
     annotations = func.__annotations__
@@ -2095,7 +2103,16 @@ class Parameter(_NEMixin):
             name = 'implicit{}'.format(name[1:])
 
         identifier = re.compile(r"^[^\d\W]\w*\Z")
-        if not identifier.match(name):
+        if name[:1] == '(' and kind in (_POSITIONAL_ONLY,
+                                        _POSITIONAL_OR_KEYWORD):
+            # A tuple parameter of Python 2, as in def f(a, (b, c)): its
+            # names in parentheses, as formatargspec() shows them.
+            names = [n for n in re.split(r'[(), ]+', name) if n]
+            valid = (name.count('(') == name.count(')') and names and
+                     all(identifier.match(n) for n in names))
+        else:
+            valid = identifier.match(name)
+        if not valid:
             raise ValueError('{!r} is not a valid parameter name'.format(name))
 
         self._name = name

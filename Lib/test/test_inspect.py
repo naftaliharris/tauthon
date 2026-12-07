@@ -1312,6 +1312,40 @@ class TestSignatureObject(unittest.TestCase):
                            ('b', Ellipsis, 'foo', "positional_or_keyword")),
                           123))
 
+    def test_signature_on_tuple_parameters(self):
+        # tuple parameters of Python 2 keep the names of the source, as
+        # formatargspec() shows them (#31)
+        with check_py3k_warnings(
+                ("tuple parameter unpacking has been removed", SyntaxWarning),
+                quiet=True):
+            exec('''def test(a, (b, (c, d))=(1, (2, 3)), *args, **kw):
+                        pass''')
+            exec('''def test2((x, y)):
+                        pass''')
+            test3 = eval('lambda (x, y), z=1: x')
+        self.assertEqual(self.signature(test),
+                         ((('a', Ellipsis, Ellipsis, "positional_or_keyword"),
+                           ('(b, (c, d))', (1, (2, 3)), Ellipsis,
+                            "positional_or_keyword"),
+                           ('args', Ellipsis, Ellipsis, "var_positional"),
+                           ('kw', Ellipsis, Ellipsis, "var_keyword")),
+                          Ellipsis))
+        sig = inspect.signature(test)
+        self.assertEqual(str(sig),
+                         inspect.formatargspec(*inspect.getargspec(test)))
+        ba = sig.bind(1, (2, (3, 4)), 5)
+        self.assertEqual(ba.args, (1, (2, (3, 4)), 5))
+        self.assertEqual(str(inspect.signature(test2)), '((x, y))')
+        self.assertEqual(str(inspect.signature(test3)), '((x, y), z=1)')
+        # the implicit argument of a comprehension stays implicit0
+        gen = (x for x in [])
+        func = types.FunctionType(gen.gi_code, {})
+        self.assertEqual(str(inspect.signature(func)), '(implicit0, /)')
+        with self.assertRaisesRegexp(ValueError, 'not a valid parameter'):
+            inspect.Parameter('(a, 1b)', inspect.Parameter.POSITIONAL_ONLY)
+        with self.assertRaisesRegexp(ValueError, 'not a valid parameter'):
+            inspect.Parameter('(a, b)', inspect.Parameter.KEYWORD_ONLY)
+
     def test_signature_on_wkwonly(self):
         def test(*, a:float, b:str) -> int:
             pass
