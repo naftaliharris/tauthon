@@ -89,5 +89,8 @@ Finis.
 """
 
 from Cookie import CookieError, BaseCookie, Morsel, SimpleCookie
+# The classes that Python 3 removed, as the future package for Python 2
+# has them here; they are not safe on untrusted data (they unpickle it).
+from Cookie import SerialCookie, SmartCookie, Cookie
 
 __all__ = ['CookieError', 'BaseCookie', 'SimpleCookie']

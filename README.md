@@ -456,6 +456,18 @@ What's new in Tauthon
 
 * ### module/function aliases and wrappers matching Python3's module renaming and reorganization
 
+    ```python
+    >>> from urllib.parse import urlencode
+    >>> from html.parser import HTMLParser
+    >>> from http.client import HTTPSConnection, NOT_FOUND
+    >>> from collections.abc import Mapping
+    >>> from itertools import zip_longest
+    ```
+
+    The modules offer everything the Python 2 modules do, as the future
+    package does under these names on Python 2.7, so code for Python 2 that
+    uses future runs unchanged.
+
     *More info: [PR #128](https://github.com/naftaliharris/tauthon/pull/128)*
 
 Building and Installation
