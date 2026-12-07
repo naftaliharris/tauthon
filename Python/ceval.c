@@ -650,6 +650,7 @@ enum why_code {
 };
 
 static enum why_code do_raise(PyObject *, PyObject *, PyObject *);
+static void missing_kwonly_arguments(PyCodeObject *, int, PyObject **);
 static enum why_code do_raise_from(PyObject *, PyObject *);
 static int unpack_iterable(PyObject *, int, int, PyObject **);
 
@@ -4176,6 +4177,7 @@ PyEval_EvalCodeEx28(PyCodeObject *co, PyObject *globals, PyObject *locals,
     register PyObject **fastlocals, **freevars;
     PyThreadState *tstate = PyThreadState_GET();
     PyObject *x, *u;
+    int missing_kwonly = 0;
 
     if (globals == NULL) {
         PyErr_SetString(PyExc_SystemError,
@@ -4318,12 +4320,7 @@ PyEval_EvalCodeEx28(PyCodeObject *co, PyObject *globals, PyObject *locals,
                         SETLOCAL(i, def);
                         continue;
                     }
-                    PyErr_Format(PyExc_TypeError,
-                                 "%.200s() needs "
-                                 "keyword only argument %s",
-                                 PyString_AsString(co->co_name),
-                                 PyString_AsString(name));
-                    goto fail;
+                    missing_kwonly++;
             }
         }
         if (argcount < co->co_argcount) {
@@ -4357,6 +4354,11 @@ PyEval_EvalCodeEx28(PyCodeObject *co, PyObject *globals, PyObject *locals,
                     SETLOCAL(m+i, def);
                 }
             }
+        }
+        if (missing_kwonly) {
+            /* after missing positional arguments, as in Python 3 */
+            missing_kwonly_arguments(co, missing_kwonly, fastlocals);
+            goto fail;
         }
     }
     else if (argcount > 0 || kwcount > 0) {
@@ -6255,6 +6257,37 @@ exec_statement(PyFrameObject *f, PyObject *prog, PyObject *globals,
         return -1;
     Py_DECREF(v);
     return 0;
+}
+
+/* TypeError for keyword-only arguments that were not given, in the words
+   of Python 3:
+       f() missing 3 required keyword-only arguments: 'a', 'b', and 'c'
+   (format_missing() and missing_arguments() of Python 3.3). */
+static void
+missing_kwonly_arguments(PyCodeObject *co, int missing, PyObject **fastlocals)
+{
+    PyObject *names = PyString_FromString("");
+    int i, k = 0;
+
+    for (i = co->co_argcount;
+         i < co->co_argcount + co->co_kwonlyargcount && names != NULL; i++) {
+        if (fastlocals[i] != NULL)
+            continue;
+        if (k > 0)
+            PyString_ConcatAndDel(&names, PyString_FromString(
+                k < missing - 1 ? ", " : missing == 2 ? " and " : ", and "));
+        PyString_ConcatAndDel(&names,
+                              PyObject_Repr(PyTuple_GET_ITEM(co->co_varnames,
+                                                             i)));
+        k++;
+    }
+    if (names == NULL)
+        return;
+    PyErr_Format(PyExc_TypeError,
+                 "%.200s() missing %d required keyword-only argument%s: %s",
+                 PyString_AsString(co->co_name), missing,
+                 missing == 1 ? "" : "s", PyString_AS_STRING(names));
+    Py_DECREF(names);
 }
 
 static void
