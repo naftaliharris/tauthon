@@ -591,10 +591,10 @@ static void
 _set_BlockingIOError(char *msg, Py_ssize_t written)
 {
     PyObject *err;
-    err = PyObject_CallFunction(PyExc_BlockingIOError, "isn",
+    err = PyObject_CallFunction(_PyIO_BlockingIOError, "isn",
                                 errno, msg, written);
     if (err)
-        PyErr_SetObject(PyExc_BlockingIOError, err);
+        PyErr_SetObject(_PyIO_BlockingIOError, err);
     Py_XDECREF(err);
 }
 
@@ -607,7 +607,7 @@ _buffered_check_blocking_error(void)
     PyBlockingIOErrorObject *err;
 
     PyErr_Fetch(&t, &v, &tb);
-    if (v == NULL || !PyErr_GivenExceptionMatches(v, PyExc_BlockingIOError)) {
+    if (v == NULL || !PyErr_GivenExceptionMatches(v, _PyIO_BlockingIOError)) {
         PyErr_Restore(t, v, tb);
         return NULL;
     }

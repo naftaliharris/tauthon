@@ -933,6 +933,149 @@ MiddlingExtendsException(PyExc_EnvironmentError, OSError,
 
 
 /*
+ *    The OSError subclasses of PEP 3151 (Python 3.3), for Python 2 code to
+ *    catch instead of checking errno.  As in Python 2.7, Tauthon still
+ *    raises IOError, OSError, socket.error and select.error, so the classes
+ *    match by errno: "except FileNotFoundError:" catches the exception being
+ *    handled when its errno maps to FileNotFoundError.  The map is that of
+ *    Python 3.
+ */
+static PyObject *errnomap = NULL;   /* errno -> most specific subclass */
+
+/* The class that the errno of exc maps to, or NULL, as a borrowed
+   reference; the errno is the errno attribute for an EnvironmentError and
+   the first argument for select.error, which is no EnvironmentError in
+   Python 2.  kind is the class exc is taken for. */
+static PyObject *
+errno_class(PyObject *kind, PyObject *exc)
+{
+    PyObject *code = NULL, *cls = NULL, *select, *selecterror;
+    int r;
+
+    if (exc == NULL || exc == Py_None || errnomap == NULL)
+        return NULL;
+    r = PyObject_IsSubclass(kind, PyExc_EnvironmentError);
+    if (r > 0) {
+        code = PyObject_GetAttrString(exc, "errno");
+    }
+    else if (r == 0) {
+        /* there is no select.error before the select module is imported */
+        select = PyDict_GetItemString(PyImport_GetModuleDict(), "select");
+        if (select == NULL)
+            return NULL;
+        selecterror = PyObject_GetAttrString(select, "error");
+        if (selecterror == NULL) {
+            PyErr_Clear();
+            return NULL;
+        }
+        r = PyObject_IsSubclass(kind, selecterror);
+        Py_DECREF(selecterror);
+        if (r > 0) {
+            PyObject *args = PyObject_GetAttrString(exc, "args");
+            if (args != NULL && PyTuple_Check(args) &&
+                PyTuple_GET_SIZE(args) > 0) {
+                code = PyTuple_GET_ITEM(args, 0);
+                Py_INCREF(code);
+            }
+            Py_XDECREF(args);
+        }
+    }
+    if (code != NULL)
+        cls = PyDict_GetItem(errnomap, code);
+    Py_XDECREF(code);
+    PyErr_Clear();
+    return cls;
+}
+
+/* "except cls:" with an exception of class other being handled */
+static PyObject *
+OSErrorMeta_subclasscheck(PyObject *cls, PyObject *other)
+{
+    PyThreadState *tstate = PyThreadState_GET();
+    PyObject *mapped;
+
+    if (PyType_Check(other) &&
+        PyType_IsSubtype((PyTypeObject *)other, (PyTypeObject *)cls))
+        Py_RETURN_TRUE;
+    mapped = errno_class(other, tstate->exc_value);
+    return PyBool_FromLong(mapped != NULL &&
+                           PyType_IsSubtype((PyTypeObject *)mapped,
+                                            (PyTypeObject *)cls));
+}
+
+static PyMethodDef OSErrorMeta_methods[] = {
+    {"__subclasscheck__", (PyCFunction)OSErrorMeta_subclasscheck, METH_O},
+    {NULL}
+};
+
+static PyTypeObject _PyExc_OSErrorMeta = {
+    PyVarObject_HEAD_INIT(&PyType_Type, 0)
+    EXC_MODULE_NAME "OSErrorMeta",              /* tp_name */
+    0,                                          /* tp_basicsize */
+    0,                                          /* tp_itemsize */
+    0,                                          /* tp_dealloc */
+    0,                                          /* tp_print */
+    0,                                          /* tp_getattr */
+    0,                                          /* tp_setattr */
+    0,                                          /* tp_compare */
+    0,                                          /* tp_repr */
+    0,                                          /* tp_as_number */
+    0,                                          /* tp_as_sequence */
+    0,                                          /* tp_as_mapping */
+    0,                                          /* tp_hash */
+    0,                                          /* tp_call */
+    0,                                          /* tp_str */
+    0,                                          /* tp_getattro */
+    0,                                          /* tp_setattro */
+    0,                                          /* tp_as_buffer */
+    Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,   /* tp_flags */
+    PyDoc_STR("Metatype of the OSError subclasses of PEP 3151, which "
+              "match\nby errno."),              /* tp_doc */
+    0,                                          /* tp_traverse */
+    0,                                          /* tp_clear */
+    0,                                          /* tp_richcompare */
+    0,                                          /* tp_weaklistoffset */
+    0,                                          /* tp_iter */
+    0,                                          /* tp_iternext */
+    OSErrorMeta_methods,                        /* tp_methods */
+    0,                                          /* tp_members */
+    0,                                          /* tp_getset */
+    &PyType_Type,                               /* tp_base */
+};
+
+MiddlingExtendsException(PyExc_OSError, BlockingIOError, EnvironmentError,
+                         "I/O operation would block.");
+MiddlingExtendsException(PyExc_OSError, ConnectionError, EnvironmentError,
+                         "Connection error.");
+MiddlingExtendsException(PyExc_OSError, ChildProcessError, EnvironmentError,
+                         "Child process error.");
+MiddlingExtendsException(PyExc_ConnectionError, BrokenPipeError,
+                         EnvironmentError, "Broken pipe.");
+MiddlingExtendsException(PyExc_ConnectionError, ConnectionAbortedError,
+                         EnvironmentError, "Connection aborted.");
+MiddlingExtendsException(PyExc_ConnectionError, ConnectionRefusedError,
+                         EnvironmentError, "Connection refused.");
+MiddlingExtendsException(PyExc_ConnectionError, ConnectionResetError,
+                         EnvironmentError, "Connection reset.");
+MiddlingExtendsException(PyExc_OSError, FileExistsError, EnvironmentError,
+                         "File already exists.");
+MiddlingExtendsException(PyExc_OSError, FileNotFoundError, EnvironmentError,
+                         "File not found.");
+MiddlingExtendsException(PyExc_OSError, IsADirectoryError, EnvironmentError,
+                         "Operation doesn't work on directories.");
+MiddlingExtendsException(PyExc_OSError, NotADirectoryError, EnvironmentError,
+                         "Operation only works on directories.");
+MiddlingExtendsException(PyExc_OSError, InterruptedError, EnvironmentError,
+                         "Interrupted by signal.");
+MiddlingExtendsException(PyExc_OSError, PermissionError, EnvironmentError,
+                         "Not enough permissions.");
+MiddlingExtendsException(PyExc_OSError, ProcessLookupError, EnvironmentError,
+                         "Process not found.");
+MiddlingExtendsException(PyExc_OSError, TimeoutError, EnvironmentError,
+                         "Timeout expired.");
+
+
+/*
  *    WindowsError extends OSError
  */
 #ifdef MS_WINDOWS
@@ -2161,6 +2304,55 @@ static PyMethodDef functions[] = {
         Py_FatalError("Module dictionary insertion problem.");
 
 
+#define PRE_INIT_OSERROR(TYPE) \
+    Py_TYPE(&_PyExc_ ## TYPE) = &_PyExc_OSErrorMeta; \
+    PRE_INIT(TYPE)
+
+#define ADD_ERRNO(TYPE, CODE) { \
+    PyObject *_code = PyInt_FromLong(CODE); \
+    if (!_code || PyDict_SetItem(errnomap, _code, PyExc_ ## TYPE)) \
+        Py_FatalError("errmap insertion problem."); \
+    Py_DECREF(_code); \
+    }
+
+#ifdef MS_WINDOWS
+#include <winsock2.h>
+/* The following constants were added to errno.h in VS2010 but have
+   preferred WSA equivalents, which sockets give. */
+#undef EALREADY
+#undef ECONNABORTED
+#undef ECONNREFUSED
+#undef ECONNRESET
+#undef EINPROGRESS
+#undef ETIMEDOUT
+#undef EWOULDBLOCK
+
+#if defined(WSAEALREADY) && !defined(EALREADY)
+#define EALREADY WSAEALREADY
+#endif
+#if defined(WSAECONNABORTED) && !defined(ECONNABORTED)
+#define ECONNABORTED WSAECONNABORTED
+#endif
+#if defined(WSAECONNREFUSED) && !defined(ECONNREFUSED)
+#define ECONNREFUSED WSAECONNREFUSED
+#endif
+#if defined(WSAECONNRESET) && !defined(ECONNRESET)
+#define ECONNRESET WSAECONNRESET
+#endif
+#if defined(WSAEINPROGRESS) && !defined(EINPROGRESS)
+#define EINPROGRESS WSAEINPROGRESS
+#endif
+#if defined(WSAESHUTDOWN) && !defined(ESHUTDOWN)
+#define ESHUTDOWN WSAESHUTDOWN
+#endif
+#if defined(WSAETIMEDOUT) && !defined(ETIMEDOUT)
+#define ETIMEDOUT WSAETIMEDOUT
+#endif
+#if defined(WSAEWOULDBLOCK) && !defined(EWOULDBLOCK)
+#define EWOULDBLOCK WSAEWOULDBLOCK
+#endif
+#endif /* MS_WINDOWS */
+
 PyMODINIT_FUNC
 _PyExc_Init(void)
 {
@@ -2179,6 +2371,22 @@ _PyExc_Init(void)
     PRE_INIT(EnvironmentError)
     PRE_INIT(IOError)
     PRE_INIT(OSError)
+    PRE_INIT(OSErrorMeta)
+    PRE_INIT_OSERROR(BlockingIOError)
+    PRE_INIT_OSERROR(ConnectionError)
+    PRE_INIT_OSERROR(ChildProcessError)
+    PRE_INIT_OSERROR(BrokenPipeError)
+    PRE_INIT_OSERROR(ConnectionAbortedError)
+    PRE_INIT_OSERROR(ConnectionRefusedError)
+    PRE_INIT_OSERROR(ConnectionResetError)
+    PRE_INIT_OSERROR(FileExistsError)
+    PRE_INIT_OSERROR(FileNotFoundError)
+    PRE_INIT_OSERROR(IsADirectoryError)
+    PRE_INIT_OSERROR(NotADirectoryError)
+    PRE_INIT_OSERROR(InterruptedError)
+    PRE_INIT_OSERROR(PermissionError)
+    PRE_INIT_OSERROR(ProcessLookupError)
+    PRE_INIT_OSERROR(TimeoutError)
 #ifdef MS_WINDOWS
     PRE_INIT(WindowsError)
 #endif
@@ -2249,6 +2457,49 @@ _PyExc_Init(void)
     POST_INIT(EnvironmentError)
     POST_INIT(IOError)
     POST_INIT(OSError)
+
+    if (!errnomap) {
+        errnomap = PyDict_New();
+        if (!errnomap)
+            Py_FatalError("Cannot allocate map from errnos to OSError "
+                          "subclasses");
+    }
+    POST_INIT(ConnectionError)
+    POST_INIT(BlockingIOError)
+    ADD_ERRNO(BlockingIOError, EAGAIN);
+    ADD_ERRNO(BlockingIOError, EALREADY);
+    ADD_ERRNO(BlockingIOError, EINPROGRESS);
+    ADD_ERRNO(BlockingIOError, EWOULDBLOCK);
+    POST_INIT(BrokenPipeError)
+    ADD_ERRNO(BrokenPipeError, EPIPE);
+#ifdef ESHUTDOWN
+    ADD_ERRNO(BrokenPipeError, ESHUTDOWN);
+#endif
+    POST_INIT(ChildProcessError)
+    ADD_ERRNO(ChildProcessError, ECHILD);
+    POST_INIT(ConnectionAbortedError)
+    ADD_ERRNO(ConnectionAbortedError, ECONNABORTED);
+    POST_INIT(ConnectionRefusedError)
+    ADD_ERRNO(ConnectionRefusedError, ECONNREFUSED);
+    POST_INIT(ConnectionResetError)
+    ADD_ERRNO(ConnectionResetError, ECONNRESET);
+    POST_INIT(FileExistsError)
+    ADD_ERRNO(FileExistsError, EEXIST);
+    POST_INIT(FileNotFoundError)
+    ADD_ERRNO(FileNotFoundError, ENOENT);
+    POST_INIT(IsADirectoryError)
+    ADD_ERRNO(IsADirectoryError, EISDIR);
+    POST_INIT(NotADirectoryError)
+    ADD_ERRNO(NotADirectoryError, ENOTDIR);
+    POST_INIT(InterruptedError)
+    ADD_ERRNO(InterruptedError, EINTR);
+    POST_INIT(PermissionError)
+    ADD_ERRNO(PermissionError, EACCES);
+    ADD_ERRNO(PermissionError, EPERM);
+    POST_INIT(ProcessLookupError)
+    ADD_ERRNO(ProcessLookupError, ESRCH);
+    POST_INIT(TimeoutError)
+    ADD_ERRNO(TimeoutError, ETIMEDOUT);
 #ifdef MS_WINDOWS
     POST_INIT(WindowsError)
 #endif
@@ -2326,6 +2577,7 @@ _PyExc_Init(void)
 void
 _PyExc_Fini(void)
 {
+    Py_CLEAR(errnomap);
     Py_CLEAR(PyExc_MemoryErrorInst);
     Py_CLEAR(PyExc_RecursionErrorInst);
 }

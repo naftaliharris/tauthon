@@ -1,0 +1,8 @@
+The OSError subclasses of PEP 3151, such as :exc:`FileNotFoundError`, are
+built-in exception types in C instead of classes of the ``_oserror`` module,
+which every start imported.  Starting Tauthon takes about a fifth fewer
+instructions.  They match by errno with the map of Python 3, so that ``except
+FileNotFoundError:`` still catches an :exc:`IOError` with ``ENOENT``; the
+``errno`` attribute of an instance is its errno instead of a tuple of the
+class, and on Windows they match the errnos that sockets give.  C code can use ``PyExc_FileNotFoundError`` and
+the others, as in Python 3.

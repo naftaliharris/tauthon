@@ -113,6 +113,47 @@ class OSErrorTest(unittest.TestCase):
         with self.assertRaises(InterruptedError):
             select.select([read], [], [], 5)
 
+    def test_errno_attribute(self):
+        # the errno of an instance, not a tuple of the class
+        e = FileNotFoundError(2, "No such file", "/f")
+        self.assertEqual(e.errno, 2)
+        self.assertEqual(e.strerror, "No such file")
+        self.assertEqual(e.filename, "/f")
+        self.assertEqual(str(e), "[Errno 2] No such file: '/f'")
+
+    def test_subclass_of_subclass(self):
+        # as in Python 3, a subclass catches its own instances only
+        class MyNotFound(FileNotFoundError):
+            pass
+        try:
+            open("this file does not exist")
+        except MyNotFound:
+            self.fail("MyNotFound shouldn't have caught this")
+        except FileNotFoundError:
+            pass
+        with self.assertRaises(FileNotFoundError):
+            raise MyNotFound(2, "x")
+
+    def test_select_error(self):
+        import errno
+        try:
+            raise select.error(errno.EINTR, "Interrupted system call")
+        except InterruptedError:
+            pass
+
+    def test_builtin(self):
+        import exceptions, __builtin__
+        for name in ("BlockingIOError", "BrokenPipeError", "ChildProcessError",
+                     "ConnectionError", "ConnectionAbortedError",
+                     "ConnectionRefusedError", "ConnectionResetError",
+                     "FileExistsError", "FileNotFoundError",
+                     "InterruptedError", "IsADirectoryError",
+                     "NotADirectoryError", "PermissionError",
+                     "ProcessLookupError", "TimeoutError"):
+            cls = getattr(exceptions, name)
+            self.assertIs(getattr(__builtin__, name), cls)
+            self.assertEqual(cls.__module__, "exceptions")
+
 
 def test_main():
     run_unittest(OSErrorTest)

@@ -82,7 +82,7 @@ typedef struct {
     PyObject *filename; /* Not used, but part of the IOError object */
     Py_ssize_t written;
 } PyBlockingIOErrorObject;
-extern PyObject *PyExc_BlockingIOError;
+extern PyObject *_PyIO_BlockingIOError;
 
 /*
  * Offset type for positioning.
