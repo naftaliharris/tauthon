@@ -905,20 +905,22 @@ def getargspec(func):
 
     A tuple of four things is returned: (args, varargs, varkw, defaults).
     'args' is a list of the argument names (it may contain nested lists).
-    'args' will include keyword-only argument names.
     'varargs' and 'varkw' are the names of the * and ** arguments or None.
     'defaults' is an n-tuple of the default values of the last n arguments.
 
-    Use the getfullargspec() API for Python-3000 code, as annotations
-    and keyword arguments are supported. getargspec() will raise ValueError
-    if the func has either annotations or keyword arguments.
+    Annotations are left out; getfullargspec() returns them too.  A
+    function with keyword-only arguments raises ValueError, since the
+    result could not tell how to call it; use getfullargspec() for it.
     """
 
-    args, varargs, varkw, defaults, kwonlyargs, kwonlydefaults, ann = \
-        getfullargspec(func)
-    if kwonlyargs or ann:
-        raise ValueError, ("Function has keyword-only arguments or annotations"
-                           ", use getfullargspec() API which can support them")
+    if ismethod(func):
+        func = func.im_func
+    if not isfunction(func):
+        raise TypeError('{!r} is not a Python function'.format(func))
+    args, varargs, varkw, defaults, kwonlyargs = getfullargspec(func)[:5]
+    if kwonlyargs:
+        raise ValueError("Function has keyword-only arguments, use "
+                         "getfullargspec() API which can support them")
     return ArgSpec(args, varargs, varkw, defaults)
 
 FullArgSpec = namedtuple('FullArgSpec',

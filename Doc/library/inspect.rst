@@ -487,6 +487,11 @@ Classes and functions
       Returns a :term:`named tuple` ``ArgSpec(args, varargs, keywords,
       defaults)``.
 
+   .. versionchanged:: 2.8
+      Annotations are left out of the result; a function with keyword-only
+      arguments raises :exc:`ValueError`.  ``getfullargspec()`` returns
+      both.
+
 
 .. function:: getargvalues(frame)
 

@@ -604,6 +604,29 @@ class TestClassesAndFunctions(unittest.TestCase):
                                  'g', 'h', (3, (4, (5,))),
                                  '(a, b, c, d=3, (e, (f,))=(4, (5,)), *g, **h)')
 
+    def test_getargspec_annotations(self):
+        # Python 2 code such as pyramid's takes_one_arg() calls getargspec()
+        # on any function, so annotations are left out, not refused
+        exec(textwrap.dedent('''
+            def annotated(a: int, b: "x" = 2, *c: str, **d) -> None:
+                pass
+        '''))
+        self.assertArgSpecEquals(annotated, ['a', 'b'], 'c', 'd', (2,),
+                                 '(a, b=2, *c, **d)')
+
+    def test_getargspec_keyword_only(self):
+        exec('def kwonly(a, *, b): pass')
+        with self.assertRaises(ValueError):
+            inspect.getargspec(kwonly)
+
+    def test_getargspec_not_a_function(self):
+        # the message of Python 2.7
+        for obj in len, object(), None:
+            with self.assertRaises(TypeError) as cm:
+                inspect.getargspec(obj)
+            self.assertEqual(str(cm.exception),
+                             '%r is not a Python function' % (obj,))
+
     def test_getfullargspec_named_tuple(self):
         # As in Python 3, the fields can be read by name (pluggy, Automat).
         spec = inspect.getfullargspec(mod.eggs)
