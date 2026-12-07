@@ -1,0 +1,4 @@
+A class statement in code run with ``__builtins__`` of its own that lack
+``__build_class__``, as RestrictedPython gives, uses the interpreter's
+``__build_class__`` instead of raising :exc:`NameError`, as class
+statements of Python 2.7 do not need ``__builtins__``.

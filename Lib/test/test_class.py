@@ -678,6 +678,29 @@ class ClassTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             type.__setattr__(A, bytearray(b'x'), None)
 
+    def testClassWithOwnBuiltins(self):
+        # as in Python 2.7, a class statement does not need __builtins__,
+        # so code run with builtins of its own, as RestrictedPython and
+        # Zope do, can define classes
+        ns = {'__builtins__': {'object': object, 'super': super},
+              '__name__': 'restricted'}
+        exec ("class Classic: pass\n"
+              "class New(object):\n"
+              "    def f(self): return 1\n"
+              "class Sub(New):\n"
+              "    def f(self): return super().f() + 1\n"
+              "result = Sub().f()") in ns
+        self.assertEqual(ns['result'], 2)
+        self.assertEqual(ns['Classic'].__module__, 'restricted')
+
+    def testClassWithOwnBuildClass(self):
+        # a __build_class__ in the builtins is used, as in Python 3
+        def build_class(func, name, *bases, **kwds):
+            return name
+        ns = {'__builtins__': {'__build_class__': build_class}}
+        exec "class C: pass" in ns
+        self.assertEqual(ns['C'], 'C')
+
 def test_main():
     with test_support.check_py3k_warnings(
             (".+__(get|set|del)slice__ has been removed", DeprecationWarning),
