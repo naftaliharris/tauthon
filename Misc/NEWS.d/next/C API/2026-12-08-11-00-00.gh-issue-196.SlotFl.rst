@@ -1,0 +1,6 @@
+Add :const:`Py_TPFLAGS_HAVE_TAUTHON_SLOTS`, part of
+:const:`Py_TPFLAGS_DEFAULT`, which says that a type has ``tp_as_async`` and
+that its number methods have ``nb_matrix_multiply`` and
+``nb_inplace_matrix_multiply``.  Tauthon no longer reads or writes these
+slots of types without it, such as those of extension modules built for
+Python 2.7, whose structures end before them.

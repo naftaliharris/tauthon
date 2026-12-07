@@ -4035,13 +4035,19 @@ inherit_slots(PyTypeObject *type, PyTypeObject *base)
         if (base->tp_flags & Py_TPFLAGS_HAVE_INDEX) {
             COPYNUM(nb_index);
         }
-        COPYNUM(nb_matrix_multiply);
-        COPYNUM(nb_inplace_matrix_multiply);
+        if (PyType_HasFeature(type, Py_TPFLAGS_HAVE_TAUTHON_SLOTS) &&
+            PyType_HasFeature(base, Py_TPFLAGS_HAVE_TAUTHON_SLOTS)) {
+            if (basebase != NULL &&
+                !PyType_HasFeature(basebase, Py_TPFLAGS_HAVE_TAUTHON_SLOTS))
+                basebase = NULL;
+            COPYNUM(nb_matrix_multiply);
+            COPYNUM(nb_inplace_matrix_multiply);
+        }
     }
 
-    if (type->tp_as_async != NULL && base->tp_as_async != NULL) {
+    if (_PyType_AsAsync(type) != NULL && _PyType_AsAsync(base) != NULL) {
         basebase = base->tp_base;
-        if (basebase->tp_as_async == NULL)
+        if (_PyType_AsAsync(basebase) == NULL)
             basebase = NULL;
         COPYASYNC(am_await);
         COPYASYNC(am_aiter);
@@ -4331,8 +4337,9 @@ PyType_Ready(PyTypeObject *type)
     /* Some more special stuff */
     base = type->tp_base;
     if (base != NULL) {
-        if (type->tp_as_async == NULL)
-            type->tp_as_async = base->tp_as_async;
+        if (PyType_HasFeature(type, Py_TPFLAGS_HAVE_TAUTHON_SLOTS) &&
+            type->tp_as_async == NULL)
+            type->tp_as_async = _PyType_AsAsync(base);
         if (type->tp_as_number == NULL)
             type->tp_as_number = base->tp_as_number;
         if (type->tp_as_sequence == NULL)
@@ -6375,9 +6382,12 @@ slotptr(PyTypeObject *type, int ioffset)
     else if ((size_t)offset >= offsetof(PyHeapTypeObject, as_number)) {
         ptr = (char *)type->tp_as_number;
         offset -= offsetof(PyHeapTypeObject, as_number);
+        if ((size_t)offset >= offsetof(PyNumberMethods, nb_matrix_multiply) &&
+            !PyType_HasFeature(type, Py_TPFLAGS_HAVE_TAUTHON_SLOTS))
+            return NULL;
     }
     else if ((size_t)offset >= offsetof(PyHeapTypeObject, as_async)) {
-        ptr = (char *)type->tp_as_async;
+        ptr = (char *)_PyType_AsAsync(type);
         offset -= offsetof(PyHeapTypeObject, as_async);
     }
     else {
