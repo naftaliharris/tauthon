@@ -42,11 +42,32 @@ class NodeInfo:
     """Each instance describes a specific AST node"""
     def __init__(self, name, args):
         self.name = name
+        args, _, extras = args.partition(';')
         self.args = args.strip()
         self.argnames = self.get_argnames()
         self.argprops = self.get_argprops()
         self.nargs = len(self.argnames)
+        self.extras = self.get_extras(extras)
         self.init = []
+
+    def get_extras(self, extras):
+        """Optional children after lineno, as (name, property, default):
+        nodes and lists of nodes of newer syntax, which getChildren(),
+        getChildNodes() and repr() show only when they are set, so that
+        older code sees the nodes it knows"""
+        result = []
+        for arg in extras.split(','):
+            if not arg.strip():
+                continue
+            name, default = [x.strip() for x in arg.split('=')]
+            prop = {'!': P_NESTED, '&': P_NONE}[name[-1]]
+            result.append((name[:-1], prop, default))
+        return result
+
+    def extra_test(self, name, prop):
+        if prop == P_NESTED:
+            return "if self.%s:" % name
+        return "if self.%s is not None:" % name
 
     def get_argnames(self):
         if '(' in self.args:
@@ -107,9 +128,11 @@ class NodeInfo:
         if self.args:
             argtuple = '(' in self.args
             args = self.args if not argtuple else ''.join(self.argnames)
-            print >> buf, "    def __init__(self, %s, lineno=None):" % args
+            print >> buf, "    def __init__(self, %s, lineno=None%s):" % (
+                args, self._extra_params())
         else:
-            print >> buf, "    def __init__(self, lineno=None):"
+            print >> buf, "    def __init__(self, lineno=None%s):" % (
+                self._extra_params())
         if self.argnames:
             if argtuple:
                 for idx, name in enumerate(self.argnames):
@@ -118,15 +141,36 @@ class NodeInfo:
                 for name in self.argnames:
                     print >> buf, "        self.%s = %s" % (name, name)
         print >> buf, "        self.lineno = lineno"
+        for name, prop, default in self.extras:
+            print >> buf, "        self.%s = %s" % (name, name)
         # Copy the lines in self.init, indented four spaces.  The rstrip()
         # business is to get rid of the four spaces if line happens to be
         # empty, so that reindent.py is happy with the output.
         for line in self.init:
             print >> buf, ("    " + line).rstrip()
 
+    def _extra_params(self):
+        return ''.join(", %s=%s" % (name, default)
+                       for name, prop, default in self.extras)
+
     def _gen_getChildren(self, buf):
         print >> buf, "    def getChildren(self):"
-        if len(self.argnames) == 0:
+        if self.extras:
+            print >> buf, "        children = []"
+            template = "        children.%s(%sself.%s%s)"
+            for name in self.argnames:
+                if self.argprops[name] == P_NESTED:
+                    print >> buf, template % ("extend", "flatten(", name, ")")
+                else:
+                    print >> buf, template % ("append", "", name, "")
+            for name, prop, default in self.extras:
+                print >> buf, "        " + self.extra_test(name, prop)
+                if prop == P_NESTED:
+                    print >> buf, "            children.extend(flatten(self.%s))" % name
+                else:
+                    print >> buf, "            children.append(self.%s)" % name
+            print >> buf, "        return tuple(children)"
+        elif len(self.argnames) == 0:
             print >> buf, "        return ()"
         else:
             if self.hardest_arg < P_NESTED:
@@ -152,7 +196,24 @@ class NodeInfo:
 
     def _gen_getChildNodes(self, buf):
         print >> buf, "    def getChildNodes(self):"
-        if len(self.argnames) == 0:
+        if self.extras:
+            print >> buf, "        nodelist = []"
+            for name in self.argnames:
+                if self.argprops[name] == P_NONE:
+                    print >> buf, ("        if self.%s is not None:\n"
+                                   "            nodelist.append(self.%s)") % (name, name)
+                elif self.argprops[name] == P_NESTED:
+                    print >> buf, "        nodelist.extend(flatten_nodes(self.%s))" % name
+                elif self.argprops[name] == P_NODE:
+                    print >> buf, "        nodelist.append(self.%s)" % name
+            for name, prop, default in self.extras:
+                print >> buf, "        " + self.extra_test(name, prop)
+                if prop == P_NESTED:
+                    print >> buf, "            nodelist.extend(flatten_nodes(self.%s))" % name
+                else:
+                    print >> buf, "            nodelist.append(self.%s)" % name
+            print >> buf, "        return tuple(nodelist)"
+        elif len(self.argnames) == 0:
             print >> buf, "        return ()"
         else:
             if self.hardest_arg < P_NESTED:
@@ -182,7 +243,18 @@ class NodeInfo:
 
     def _gen_repr(self, buf):
         print >> buf, "    def __repr__(self):"
-        if self.argnames:
+        if self.extras:
+            print >> buf, "        extras = ''"
+            for name, prop, default in self.extras:
+                print >> buf, "        " + self.extra_test(name, prop)
+                print >> buf, ("            extras += ', %s=%%r' %% (self.%s,)"
+                               % (name, name))
+            fmt = COMMA.join(["%s"] * self.nargs)
+            vals = COMMA.join(["repr(self.%s)" % name
+                               for name in self.argnames])
+            print >> buf, '        return "%s(%s%%s)" %% (%s, extras)' % \
+                  (self.name, fmt, vals)
+        elif self.argnames:
             fmt = COMMA.join(["%s"] * self.nargs)
             if '(' in self.args:
                 fmt = '(%s)' % fmt

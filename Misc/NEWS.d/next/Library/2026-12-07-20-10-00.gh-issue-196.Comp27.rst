@@ -1,0 +1,5 @@
+The :mod:`compiler` package gives Python 2.7 code the nodes of Python 2.7
+again: :class:`Function` and :class:`Lambda` have ``argnames``, and
+:class:`Class` has ``bases``, with the constructors of 2.7.  Annotations,
+keyword-only arguments and the keywords of a class statement go in further
+attributes after them.  Lambdas with keyword-only arguments compile again.

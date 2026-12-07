@@ -6,18 +6,22 @@
 #    !   this child is a sequence that contains nodes in it
 #    &   this child may be set to None
 #  = ... a default value for the node constructor (optional args)
+#  ; ... optional children of newer syntax after lineno (keyword args
+#        with a default; shown by getChildren(), getChildNodes() and
+#        repr() only when set, so that nodes of Python 2.7 code are as
+#        in 2.7)
 #
 # If you add node types here, please be sure to update the list of 
 # Node types in Doc/lib/asttable.tex.
 Module: doc*, node
 Stmt: nodes!
 Decorators: nodes!
-Function: decorators&, name*, arguments!, defaults!, kwonlyargs!, returns&, flags*, doc*, code
-Lambda: arguments!, defaults!, kwonlyargs!, flags*, code
+Function: decorators&, name*, argnames*, defaults!, flags*, doc*, code; arguments! = None, kwonlyargs! = (), returns& = None
+Lambda: argnames*, defaults!, flags*, code; kwonlyargs! = ()
 SimpleArg: name*, annotation&
 NestedArgs: args!
 Kwarg: arg, expr
-Class: name*, bases!, doc*, code, decorators& = None
+Class: name*, bases!, doc*, code, decorators& = None; star_args& = None, dstar_args& = None
 Pass: 
 Break: 
 Continue: 
@@ -98,11 +102,12 @@ init(Lambda):
         self.varargs = 1
     if flags & CO_VARKEYWORDS:
         self.kwargs = 1
-    self.returns = None
+    self.arguments = self.returns = None
 
 init(GenExpr):
-    self.arguments = [SimpleArg('.0', None)]
+    self.argnames = ['.0']
     self.varargs = self.kwargs = None
+    self.arguments = self.returns = None
     self.kwonlyargs = ()
 
 init(GenExprFor):

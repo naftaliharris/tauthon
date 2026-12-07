@@ -409,7 +409,9 @@ class CodeGenerator:
     def _visit_annotations(self, node):
         # emit code, return num_annotations
         annotations = []
-        annotations.extend(self._visit_argument_annotations(node.arguments))
+        if node.arguments:
+            annotations.extend(
+                self._visit_argument_annotations(node.arguments))
         annotations.extend(self._visit_kwarg_annotations(node.kwonlyargs))
         if node.returns:
             self.visit(node.returns)
@@ -445,7 +447,7 @@ class CodeGenerator:
         self.emit("LOAD_BUILD_CLASS")
         self._makeClosure(gen, 0)
         self.emit("LOAD_CONST", node.name)
-        self.finish_visit_call(node, 2)
+        self.finish_visit_call(node.bases, node.star_args, node.dstar_args, 2)
         self.storeName(node.name)
 
     # The rest are standard visitor methods
@@ -1121,21 +1123,21 @@ class CodeGenerator:
     def visitCallFunc(self, node):
         self.set_lineno(node)
         self.visit(node.node)
-        self.finish_visit_call(node)
+        self.finish_visit_call(node.args, node.star_args, node.dstar_args)
 
-    def finish_visit_call(self, node, pos=0, kw=0):
-        for arg in node.args:
+    def finish_visit_call(self, args, star_args, dstar_args, pos=0, kw=0):
+        for arg in args:
             self.visit(arg)
             if isinstance(arg, ast.Keyword):
                 kw = kw + 1
             else:
                 pos = pos + 1
-        if node.star_args is not None:
-            self.visit(node.star_args)
-        if node.dstar_args is not None:
-            self.visit(node.dstar_args)
-        have_star = node.star_args is not None
-        have_dstar = node.dstar_args is not None
+        if star_args is not None:
+            self.visit(star_args)
+        if dstar_args is not None:
+            self.visit(dstar_args)
+        have_star = star_args is not None
+        have_dstar = dstar_args is not None
         opcode = callfunc_opcode_info[have_star, have_dstar]
         self.emit(opcode, kw << 8 | pos)
 
@@ -1401,8 +1403,10 @@ class AbstractFunctionCode:
         else:
             name = func.name
 
-        args, hasTupleArg = generateArgList(func.arguments)
+        # positional, *, ** and keyword-only names, then those of the tuple
+        # parameters, as PyFlowGraph.computeVarnames() expects them
         kwonlyargs = generateKwonlyArgList(func.kwonlyargs)
+        args, hasTupleArg = generateArgList(list(func.argnames) + kwonlyargs)
         self.graph = pyassem.PyFlowGraph(name, func.filename, args,
                                          kwonlyargs=kwonlyargs,
                                          optimized=1)
@@ -1412,7 +1416,7 @@ class AbstractFunctionCode:
         if not isLambda and func.doc:
             self.setDocstring(func.doc)
 
-        lnf = walk(func.code, self.NameFinder(args+kwonlyargs), verbose=0)
+        lnf = walk(func.code, self.NameFinder(args), verbose=0)
         self.locals.push(lnf.getLocals())
         if func.varargs:
             self.graph.setFlag(CO_VARARGS)
@@ -1420,7 +1424,7 @@ class AbstractFunctionCode:
             self.graph.setFlag(CO_VARKEYWORDS)
         self.set_lineno(func)
         if hasTupleArg:
-            self.generateArgUnpack(func.arguments)
+            self.generateArgUnpack(func.argnames)
 
     def get_module(self):
         return self.module
@@ -1434,9 +1438,9 @@ class AbstractFunctionCode:
     def generateArgUnpack(self, args):
         for i in range(len(args)):
             arg = args[i]
-            if isinstance(arg, ast.NestedArgs):
+            if isinstance(arg, tuple):
                 self.emit('LOAD_FAST', '.%d' % (i * 2))
-                self.unpackSequence(tuple(_nested_names(arg)))
+                self.unpackSequence(arg)
 
     def unpackSequence(self, tup):
         if VERSION > 1:
@@ -1530,23 +1534,15 @@ def generateArgList(arglist):
     count = 0
     for i in range(len(arglist)):
         elt = arglist[i]
-        if isinstance(elt, ast.SimpleArg):
-            args.append(elt.name)
-        elif isinstance(elt, ast.NestedArgs):
-            t = tuple(_nested_names(elt))
-            args.append(TupleArg(i * 2, t))
-            extra.extend(misc.flatten(t))
+        if isinstance(elt, str):
+            args.append(elt)
+        elif isinstance(elt, tuple):
+            args.append(TupleArg(i * 2, elt))
+            extra.extend(misc.flatten(elt))
             count = count + 1
         else:
             raise ValueError, "unexpect argument type:", elt
     return args + extra, count
-
-def _nested_names(elt):
-  for arg in elt.args:
-    if isinstance(arg, ast.SimpleArg):
-      yield arg.name
-    elif isinstance(arg, ast.NestedArgs):
-      yield tuple(_nested_names(arg))
 
 def generateKwonlyArgList(keywordOnlyArgs):
     kwonlyargs = []

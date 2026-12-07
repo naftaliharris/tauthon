@@ -43,6 +43,30 @@ def _is_fstring(literal):
         prefix = prefix.split(quote)[0]
     return 'f' in prefix.lower()
 
+def _argnames(arguments):
+    # the argnames of Python 2.7: names, and tuples of them for the
+    # tuple parameters; () without parameters
+    if not arguments:
+        return ()
+    names = []
+    for arg in arguments:
+        if isinstance(arg, NestedArgs):
+            names.append(tuple(_argnames(arg.args)))
+        else:
+            names.append(arg.name)
+    return names
+
+def _annotated(arguments):
+    # the arguments as SimpleArg and NestedArgs nodes if one of them has
+    # an annotation (PEP 3107), else None
+    def has_annotation(arg):
+        if isinstance(arg, NestedArgs):
+            return any(has_annotation(a) for a in arg.args)
+        return arg.annotation is not None
+    if any(has_annotation(arg) for arg in arguments):
+        return list(arguments)
+    return None
+
 def parseFile(path):
     f = open(path, "U")
     # XXX The parser API tolerates files without a trailing newline,
@@ -286,8 +310,10 @@ class Transformer:
         else:
             returns = None
 
-        return Function(decorators, name, arguments, defaults,
-                        kwonly, returns, flags, doc, code, lineno=lineno)
+        return Function(decorators, name, _argnames(arguments), defaults,
+                        flags, doc, code, lineno=lineno,
+                        arguments=_annotated(arguments), kwonlyargs=kwonly,
+                        returns=returns)
 
     def lambdef(self, nodelist):
         # lambdef: 'lambda' [varargslist] ':' test
@@ -301,8 +327,8 @@ class Transformer:
         # code for lambda
         code = self.com_node(nodelist[-1])
 
-        return Lambda(arguments, defaults, kwonlyargs,
-                      flags, code, lineno=nodelist[1][2])
+        return Lambda(_argnames(arguments), defaults, flags, code,
+                      lineno=nodelist[1][2], kwonlyargs=kwonlyargs)
     old_lambdef = lambdef
 
     def classdef(self, nodelist):
@@ -325,8 +351,9 @@ class Transformer:
             assert isinstance(code.nodes[0], Discard)
             del code.nodes[0]
 
-        return Class(name, arglist.args, arglist.star_args, arglist.dstar_args,
-                     doc, code, lineno=nodelist[1][2])
+        return Class(name, arglist.args, doc, code, lineno=nodelist[1][2],
+                     star_args=arglist.star_args,
+                     dstar_args=arglist.dstar_args)
 
     def stmt(self, nodelist):
         return self.com_stmt(nodelist[0])

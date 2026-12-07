@@ -228,16 +228,14 @@ class SymbolVisitor:
         parent.add_def(node.name)
         for n in node.defaults:
             self.visit(n, parent)
+        self._do_new_args(node, parent)
         scope = FunctionScope(node.name, self.module, self.klass)
         if parent.nested or isinstance(parent, FunctionScope):
             scope.nested = 1
         self.scopes[node] = scope
-
-        args = node.arguments
+        self._do_args(scope, node.argnames)
         for kwonly in node.kwonlyargs:
-            args.append(kwonly.arg)
-        self._do_arguments(scope, args)
-
+            scope.add_param(kwonly.arg.name)
         self.visit(node.code, scope)
         self.handle_free_vars(scope, parent)
 
@@ -275,22 +273,43 @@ class SymbolVisitor:
 
         for n in node.defaults:
             self.visit(n, parent)
+        self._do_new_args(node, parent)
         scope = LambdaScope(self.module, self.klass)
         if parent.nested or isinstance(parent, FunctionScope):
             scope.nested = 1
         self.scopes[node] = scope
-        self._do_arguments(scope, node.arguments)
+        self._do_args(scope, node.argnames)
+        for kwonly in node.kwonlyargs:
+            scope.add_param(kwonly.arg.name)
         self.visit(node.code, scope)
         self.handle_free_vars(scope, parent)
 
-    def _do_arguments(self, scope, arguments):
-        for node in arguments:
-            if isinstance(node, ast.SimpleArg):
-                scope.add_param(node.name)
-                if node.annotation:
-                    self.visit(node.annotation, scope)
+    def _do_args(self, scope, args):
+        for name in args:
+            if type(name) == types.TupleType:
+                self._do_args(scope, name)
             else:
-                self._do_arguments(scope, node.args)
+                scope.add_param(name)
+
+    def _do_new_args(self, node, parent):
+        # the defaults of keyword-only arguments and the annotations are
+        # evaluated where the function is defined
+        for kwonly in node.kwonlyargs:
+            if not isinstance(kwonly.expr, ast.EmptyNode):
+                self.visit(kwonly.expr, parent)
+        for arg in node.arguments or ():
+            self._do_annotations(arg, parent)
+        for kwonly in node.kwonlyargs:
+            self._do_annotations(kwonly.arg, parent)
+        if node.returns is not None:
+            self.visit(node.returns, parent)
+
+    def _do_annotations(self, arg, parent):
+        if isinstance(arg, ast.NestedArgs):
+            for a in arg.args:
+                self._do_annotations(a, parent)
+        elif arg.annotation is not None:
+            self.visit(arg.annotation, parent)
 
     def handle_free_vars(self, scope, parent):
         parent.add_child(scope)
@@ -298,8 +317,12 @@ class SymbolVisitor:
 
     def visitClass(self, node, parent):
         parent.add_def(node.name)
-        for n in node.args:
+        for n in node.bases:
             self.visit(n, parent)
+        if node.star_args is not None:
+            self.visit(node.star_args, parent)
+        if node.dstar_args is not None:
+            self.visit(node.dstar_args, parent)
         scope = ClassScope(node.name, self.module)
         if parent.nested or isinstance(parent, FunctionScope):
             scope.nested = 1

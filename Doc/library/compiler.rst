@@ -157,6 +157,12 @@ set of named attributes for child nodes.
    ``None``.  XXX Not sure what the rules are for which nodes will have a useful
    lineno.
 
+   Code of Python 2.7 gets the nodes of Python 2.7.  What Tauthon's newer
+   syntax adds, such as annotations, keyword-only arguments and the keywords
+   of a class statement, goes in further attributes, which the constructors
+   take as keyword arguments after *lineno*, and which :meth:`getChildren`,
+   :meth:`getChildNodes` and :func:`repr` show only when they are set.
+
    All :class:`Node` objects offer the following methods:
 
 
@@ -286,6 +292,12 @@ order in which they are returned by :meth:`getChildren` and
 +-----------------------+--------------------+---------------------------------+
 |                       | :attr:`code`       | the body of the class statement |
 +-----------------------+--------------------+---------------------------------+
+|                       | :attr:`star_args`  | ``*`` argument of the bases, or |
+|                       |                    | ``None`` (Tauthon)              |
++-----------------------+--------------------+---------------------------------+
+|                       | :attr:`dstar_args` | ``**`` argument of the bases,   |
+|                       |                    | or ``None`` (Tauthon)           |
++-----------------------+--------------------+---------------------------------+
 | :class:`Compare`      | :attr:`expr`       |                                 |
 +-----------------------+--------------------+---------------------------------+
 |                       | :attr:`ops`        |                                 |
@@ -347,6 +359,18 @@ order in which they are returned by :meth:`getChildren` and
 +-----------------------+--------------------+---------------------------------+
 |                       | :attr:`code`       | the body of the function        |
 +-----------------------+--------------------+---------------------------------+
+|                       | :attr:`arguments`  | ``None``, or the arguments as   |
+|                       |                    | :class:`SimpleArg` and          |
+|                       |                    | ``NestedArgs`` nodes with their |
+|                       |                    | annotations (Tauthon)           |
++-----------------------+--------------------+---------------------------------+
+|                       | :attr:`kwonlyargs` | keyword-only arguments, a list  |
+|                       |                    | of :class:`Kwarg` nodes         |
+|                       |                    | (Tauthon)                       |
++-----------------------+--------------------+---------------------------------+
+|                       | :attr:`returns`    | return annotation, or ``None``  |
+|                       |                    | (Tauthon)                       |
++-----------------------+--------------------+---------------------------------+
 | :class:`GenExpr`      | :attr:`code`       |                                 |
 +-----------------------+--------------------+---------------------------------+
 | :class:`GenExprFor`   | :attr:`assign`     |                                 |
@@ -386,6 +410,9 @@ order in which they are returned by :meth:`getChildren` and
 |                       | :attr:`flags`      |                                 |
 +-----------------------+--------------------+---------------------------------+
 |                       | :attr:`code`       |                                 |
++-----------------------+--------------------+---------------------------------+
+|                       | :attr:`kwonlyargs` | as for :class:`Function`        |
+|                       |                    | (Tauthon)                       |
 +-----------------------+--------------------+---------------------------------+
 | :class:`LeftShift`    | :attr:`left`       |                                 |
 +-----------------------+--------------------+---------------------------------+
