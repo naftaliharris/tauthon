@@ -17,6 +17,7 @@ import unittest
 
 from test.support import (requires, import_module, verbose, run_unittest,
                           SaveSignals)
+from _testcapi import SHRT_MAX
 
 
 # Optionally test curses module.  This currently requires that the
@@ -49,22 +50,11 @@ class TestCurses(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         if not sys.__stdout__.isatty():
-            # Temporary skip tests on non-tty
+            # skip tests on non-tty
             raise unittest.SkipTest('sys.__stdout__ is not a tty')
-            cls.tmp = tempfile.TemporaryFile()
-            fd = cls.tmp.fileno()
-        else:
-            cls.tmp = None
-            fd = sys.__stdout__.fileno()
         # testing setupterm() inside initscr/endwin
         # causes terminal breakage
-        curses.setupterm(fd=fd)
-
-    @classmethod
-    def tearDownClass(cls):
-        if cls.tmp:
-            cls.tmp.close()
-            del cls.tmp
+        curses.setupterm(fd=sys.__stdout__.fileno())
 
     def setUp(self):
         self.save_signals = SaveSignals()
@@ -271,7 +261,8 @@ class TestCurses(unittest.TestCase):
         curses.init_pair(2, 1,1)
         curses.color_content(1)
         curses.color_pair(2)
-        curses.pair_content(curses.COLOR_PAIRS - 1)
+        # Ugly workaround until ncurses-6.1's extended colour support is ported: https://github.com/python/cpython/pull/17536
+        curses.pair_content((curses.COLOR_PAIRS - 1) % SHRT_MAX)
         curses.pair_number(0)
 
         if hasattr(curses, 'use_default_colors'):

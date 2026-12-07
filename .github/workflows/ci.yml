@@ -122,6 +122,8 @@ jobs:
           make pythoninfo
           make smelly
           xvfb-run make -j${ncpu} buildbottest EXTRATESTOPTS="-uall,-cpu"
+          # Needs to run sequentially.
+          make buildbottest EXTRATESTOPTS="test_curses"
 
       - name: Select the Xcode version
         if: runner.os == 'macOS'
@@ -145,7 +147,9 @@ jobs:
           make pythoninfo
           make smelly
           # Weird test failures on ARM64 macOS.
-          make -j${ncpu} buildbottest EXTRATESTOPTS="-uall,-cpu -x test_ctypes -x test_str"
+          make -j${ncpu} buildbottest EXTRATESTOPTS="-j${ncpu} -uall,-cpu -x test_ctypes -x test_str"
+          # Needs to run sequentially.
+          make buildbottest EXTRATESTOPTS="test_curses"
 
       - name: Add msbuild to PATH
         if: runner.os == 'Windows'
