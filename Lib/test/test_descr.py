@@ -815,21 +815,22 @@ class ClassPropertiesAndMethods(unittest.TestCase):
         self.assertEqual(['BNotMeta', 'ANotMeta'], new_calls)
         new_calls[:] = []
 
+        # A class statement without keyword is one of Python 2, which has
+        # no __prepare__, unless a base is a class from a statement with a
+        # keyword; A and B are no classes.  (Python 3 calls it.)
         class C(A, B):
             pass
         self.assertIs(ANotMeta, type(C))  # NB: In Python 3 this is BNotMeta
         self.assertEqual(['ANotMeta'], new_calls)
         new_calls[:] = []
-        self.assertEqual(['BNotMeta', 'ANotMeta'], prepare_calls)
-        prepare_calls[:] = []
+        self.assertEqual([], prepare_calls)
 
         class C2(B, A):
             pass
         self.assertIs(BNotMeta, type(C2))
         self.assertEqual(['BNotMeta', 'ANotMeta'], new_calls)
         new_calls[:] = []
-        self.assertEqual(['BNotMeta', 'ANotMeta'], prepare_calls)
-        prepare_calls[:] = []
+        self.assertEqual([], prepare_calls)
 
         # This is a TypeError, because of a metaclass conflict:
         # BNotMeta is neither a subclass, nor a superclass of type
@@ -859,8 +860,7 @@ class ClassPropertiesAndMethods(unittest.TestCase):
         self.assertIs(BNotMeta, type(F2))
         self.assertEqual(['BNotMeta', 'ANotMeta'], new_calls)
         new_calls[:] = []
-        self.assertEqual(['BNotMeta', 'ANotMeta'], prepare_calls)
-        prepare_calls[:] = []
+        self.assertEqual([], prepare_calls)
 
         # Without a metaclass keyword, the metaclass of the first base is
         # called, as in Python 2.7, and checks the bases itself; BNotMeta

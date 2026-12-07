@@ -1,0 +1,5 @@
+A class statement calls ``__prepare__`` of its metaclass only when it has
+``metaclass=`` or another keyword, or derives from a class of such a
+statement.  Class statements of Python 2 build their class in a plain dict
+again, as in Python 2.7, where enum34, for one, failed on duplicate names
+that Python 2.7 accepts.
