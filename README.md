@@ -255,7 +255,8 @@ What's new in Tauthon
     __main__.ConfigError: no path in the configuration
     ```
 
-    `raise ... from None` leaves the cause out. The exception gets
+    `raise ... from None` leaves the cause out. Classic exception classes of
+    Python 2 can be raised and given as the cause, too. The exception gets
     `__cause__` and `__suppress_context__` in its `__dict__`, and its cause
     `__traceback__`, as `future.utils.raise_from` sets them on Python 2.
     Caveat: Exceptions are not chained implicitly (`__context__`), and only

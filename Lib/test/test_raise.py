@@ -65,18 +65,6 @@ class TestCause(unittest.TestCase):
         else:
             self.fail("No exception raised")
 
-    def test_old_style_exception(self):
-        # raise ... from ... is new syntax and takes, as in Python 3,
-        # exceptions derived from BaseException only
-        class Old:
-            pass
-        try:
-            raise Old from None
-        except TypeError as e:
-            self.assertIn("BaseException", str(e))
-        else:
-            self.fail("No exception raised")
-
     def test_attributes_only_from_raise_from(self):
         # as in Python 2.7, exceptions do not have the attributes of
         # exception chaining unless they are set
@@ -208,8 +196,91 @@ class TestTraceback(unittest.TestCase):
             self.assertIs(sys.exc_info()[2], tb)
 
 
+class Classic:
+    # an exception class of Python 2 that does not derive from BaseException
+    pass
+
+
+class TestClassicCause(unittest.TestCase):
+
+    def test_classic_exception(self):
+        try:
+            try:
+                1/0
+            except ZeroDivisionError as e:
+                raise Classic() from e
+        except Classic as c:
+            self.assertIsInstance(c.__cause__, ZeroDivisionError)
+            self.assertTrue(c.__suppress_context__)
+        else:
+            self.fail("No exception raised")
+
+    def test_classic_class(self):
+        try:
+            raise Classic from None
+        except Classic as c:
+            self.assertIsNone(c.__cause__)
+
+    def test_classic_cause(self):
+        try:
+            try:
+                raise Classic()
+            except Classic as c:
+                raise KeyError('k') from c
+        except KeyError as e:
+            self.assertIsInstance(e.__cause__, Classic)
+            self.assertTrue(hasattr(e.__cause__, '__traceback__'))
+
+    def test_reraise_classic_cause(self):
+        # a classic cause keeps its traceback, and raising it goes on from
+        # there, as for other exceptions and as "raise E, V, tb" does
+        try:
+            try:
+                raise Classic()
+            except Classic as c:
+                raise KeyError('k') from c
+        except KeyError as e:
+            cause = e.__cause__
+        try:
+            raise cause
+        except Classic:
+            self.assertIs(sys.exc_info()[2], cause.__traceback__)
+
+    def test_not_an_exception(self):
+        with self.assertRaises(TypeError):
+            raise 42 from None
+        with self.assertRaises(TypeError):
+            raise KeyError from 42
+
+    def test_print(self):
+        import traceback
+        try:
+            try:
+                raise Classic()
+            except Classic as c:
+                raise Classic() from c
+        except Classic:
+            lines = traceback.format_exception(*sys.exc_info())
+        text = ''.join(lines)
+        self.assertEqual(text.count('Traceback (most recent call last)'), 2)
+        self.assertIn('direct cause', text)
+
+    def test_print_uncaught(self):
+        # the C printer of uncaught exceptions follows the cause as well
+        from test.script_helper import assert_python_failure
+        code = ('class Classic: pass\n'
+                'try:\n'
+                '    1/0\n'
+                'except ZeroDivisionError as e:\n'
+                '    raise Classic() from e\n')
+        rc, out, err = assert_python_failure('-c', code)
+        self.assertIn('ZeroDivisionError', err)
+        self.assertIn('direct cause', err)
+        self.assertIn('Classic', err)
+
+
 def test_main():
-    test_support.run_unittest(TestCause, TestTraceback)
+    test_support.run_unittest(TestCause, TestTraceback, TestClassicCause)
 
 if __name__ == "__main__":
     test_main()

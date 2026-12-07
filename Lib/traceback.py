@@ -117,16 +117,17 @@ def _iter_chain(etype, value, tb, seen=None):
     # code merely assigned is not shown, as in Python 2.7.
     if seen is None:
         seen = set()
-    if isinstance(value, BaseException):
+    # classic instances too, as Python 2 raises them
+    if isinstance(value, (BaseException, types.InstanceType)):
         seen.add(id(value))
         cause = getattr(value, '__cause__', None)
         if (getattr(value, '__suppress_context__', False) and
-                isinstance(cause, BaseException) and
+                isinstance(cause, (BaseException, types.InstanceType)) and
                 id(cause) not in seen):
             cause_tb = getattr(cause, '__traceback__', None)
             if not isinstance(cause_tb, types.TracebackType):
                 cause_tb = None
-            for item in _iter_chain(type(cause), cause, cause_tb, seen):
+            for item in _iter_chain(cause.__class__, cause, cause_tb, seen):
                 yield item
             yield None, _cause_message, None
     yield etype, value, tb

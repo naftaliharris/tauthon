@@ -1,0 +1,3 @@
+``raise ... from ...`` takes classic exception classes and their instances,
+which Python 2 raises too, as the exception and as the cause, and the
+traceback of an uncaught exception and :mod:`traceback` print such a cause.

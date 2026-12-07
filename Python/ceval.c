@@ -4690,6 +4690,15 @@ reset_exc_info(PyThreadState *tstate)
     Py_XDECREF(tmp_tb);
 }
 
+/* The __dict__ of an exception instance, also of a classic one */
+static PyObject **
+exception_dictptr(PyObject *exc)
+{
+    if (PyInstance_Check(exc))
+        return &((PyInstanceObject *)exc)->in_dict;
+    return _PyObject_GetDictPtr(exc);
+}
+
 /* The traceback that an exception instance carries in __traceback__, as
    with_traceback() and raise ... from ... give it, or NULL.  Raising the
    instance goes on from there: "raise e" as "raise type(e), e, tb" does,
@@ -4700,9 +4709,9 @@ carried_traceback(PyObject *value)
     static PyObject *key = NULL;
     PyObject **dictptr, *tb;
 
-    if (!PyObject_TypeCheck(value, (PyTypeObject *)PyExc_BaseException))
+    if (!PyExceptionInstance_Check(value))
         return NULL;
-    dictptr = _PyObject_GetDictPtr(value);
+    dictptr = exception_dictptr(value);
     if (dictptr == NULL || *dictptr == NULL)
         return NULL;
     if (key == NULL) {
@@ -4838,12 +4847,6 @@ do_raise(PyObject *type, PyObject *value, PyObject *tb)
     return WHY_EXCEPTION;
 }
 
-#define IS_BASE_EXCEPTION_CLASS(x) \
-    (PyType_Check(x) && PyType_IsSubtype((PyTypeObject *)(x), \
-                                         (PyTypeObject *)PyExc_BaseException))
-#define IS_BASE_EXCEPTION(x) \
-    PyObject_TypeCheck((x), (PyTypeObject *)PyExc_BaseException)
-
 /* Sets an attribute of exception chaining in the __dict__ of exc, where
    code for Python 2.7 (future.utils.raise_from, Django) keeps them too. */
 static int
@@ -4853,14 +4856,18 @@ set_chaining_attr(PyObject *exc, const char *name, PyObject *value)
     PyObject *key = PyString_InternFromString(name);
     if (key == NULL)
         return -1;
-    res = PyObject_GenericSetAttr(exc, key, value);
+    if (PyInstance_Check(exc))
+        res = PyDict_SetItem(((PyInstanceObject *)exc)->in_dict, key, value);
+    else
+        res = PyObject_GenericSetAttr(exc, key, value);
     Py_DECREF(key);
     return res;
 }
 
 /* raise exc from cause (PEP 3134); "from None" (PEP 415) suppresses the
-   context.  As in Python 3, exc and cause derive from BaseException; the
-   other forms of raise stay those of 2.7.  The exception gets __cause__
+   context.  exc and cause derive from BaseException, as in Python 3, or
+   are classic classes or their instances, as Python 2 raises them too;
+   the other forms of raise stay those of 2.7.  The exception gets __cause__
    and __suppress_context__ in its __dict__; exceptions that are not
    raised this way do not have them, as in 2.7.  Steals the references to
    exc and cause. */
@@ -4871,53 +4878,55 @@ do_raise_from(PyObject *exc, PyObject *cause)
     PyObject *type = NULL, *value = NULL, *fixed_cause = NULL;
     PyObject **dictptr;
 
-    if (IS_BASE_EXCEPTION_CLASS(exc)) {
+    if (PyExceptionClass_Check(exc)) {
         type = exc;
         exc = NULL;
         value = PyObject_CallObject(type, NULL);
         if (value == NULL)
             goto raise_error;
-        if (!IS_BASE_EXCEPTION(value)) {
+        if (!PyExceptionInstance_Check(value)) {
             PyErr_Format(PyExc_TypeError,
                          "calling %s() should have returned an instance of "
                          "BaseException, not '%s'",
-                         ((PyTypeObject *)type)->tp_name,
+                         PyExceptionClass_Name(type),
                          Py_TYPE(value)->tp_name);
             goto raise_error;
         }
     }
-    else if (IS_BASE_EXCEPTION(exc)) {
+    else if (PyExceptionInstance_Check(exc)) {
         value = exc;
         exc = NULL;
-        type = (PyObject *)Py_TYPE(value);
+        type = PyExceptionInstance_Class(value);
         Py_INCREF(type);
     }
     else {
         PyErr_SetString(PyExc_TypeError,
-                        "exceptions must derive from BaseException");
+                        "exceptions must be old-style classes or derived "
+                        "from BaseException");
         goto raise_error;
     }
 
-    if (IS_BASE_EXCEPTION_CLASS(cause)) {
+    if (PyExceptionClass_Check(cause)) {
         fixed_cause = PyObject_CallObject(cause, NULL);
         if (fixed_cause == NULL)
             goto raise_error;
-        if (!IS_BASE_EXCEPTION(fixed_cause)) {
+        if (!PyExceptionInstance_Check(fixed_cause)) {
             PyErr_Format(PyExc_TypeError,
                          "calling %s() should have returned an instance of "
                          "BaseException, not '%s'",
-                         ((PyTypeObject *)cause)->tp_name,
+                         PyExceptionClass_Name(cause),
                          Py_TYPE(fixed_cause)->tp_name);
             goto raise_error;
         }
     }
-    else if (IS_BASE_EXCEPTION(cause)) {
+    else if (PyExceptionInstance_Check(cause)) {
         fixed_cause = cause;
         Py_INCREF(fixed_cause);
     }
     else if (cause != Py_None) {
         PyErr_SetString(PyExc_TypeError,
-                        "exception causes must derive from BaseException");
+                        "exception causes must be old-style classes or "
+                        "derived from BaseException");
         goto raise_error;
     }
 
@@ -4928,7 +4937,7 @@ do_raise_from(PyObject *exc, PyObject *cause)
     if (fixed_cause != NULL && fixed_cause == tstate->exc_value &&
         tstate->exc_traceback != NULL &&
         PyTraceBack_Check(tstate->exc_traceback)) {
-        dictptr = _PyObject_GetDictPtr(fixed_cause);
+        dictptr = exception_dictptr(fixed_cause);
         if (dictptr == NULL || *dictptr == NULL ||
             PyDict_GetItemString(*dictptr, "__traceback__") == NULL) {
             if (set_chaining_attr(fixed_cause, "__traceback__",
