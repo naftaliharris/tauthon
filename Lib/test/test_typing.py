@@ -2684,13 +2684,136 @@ class AllTests(BaseTestCase):
         self.assertTrue(NoTpCheck.__no_type_check__)
         self.assertTrue(NoTpCheck.Inn.__init__.__no_type_check__)
 
-    def test_get_type_hints_dummy(self):
+    def test_get_type_hints_comment(self):
+        # a type comment is no annotation
 
         def foo(x):
             # type: (int) -> int
             return x + 1
 
-        self.assertIsNone(typing.get_type_hints(foo))
+        self.assertEqual(typing.get_type_hints(foo), {})
+
+
+# Tauthon has function annotations (PEP 3107): the tests of the Python 3
+# typing of python/typing, commit a522554, that need no variable
+# annotations, and some for Python 2 code.
+gth = typing.get_type_hints
+
+
+class GetTypeHintTests(BaseTestCase):
+
+    def test_union_forward(self):
+        def foo(a: Union['T']):
+            pass
+        self.assertEqual(gth(foo, globals(), locals()), {'a': Union[T]})
+
+    def test_tuple_forward(self):
+        def foo(a: Tuple['T']):
+            pass
+        self.assertEqual(gth(foo, globals(), locals()), {'a': Tuple[T]})
+
+    def test_callable_forward(self):
+        def foo(a: Callable[['T'], 'T']):
+            pass
+        self.assertEqual(gth(foo, globals(), locals()),
+                         {'a': Callable[[T], T]})
+
+    def test_callable_with_ellipsis_forward(self):
+        def foo(a: 'Callable[..., T]'):
+            pass
+        self.assertEqual(gth(foo, globals(), locals()),
+                         {'a': Callable[..., T]})
+
+    def test_delayed_syntax_error(self):
+        def foo(a: 'Node[T'):  # noqa
+            pass
+        with self.assertRaises(SyntaxError):
+            gth(foo)
+
+    def test_type_error(self):
+        def foo(a: Tuple['42']):
+            pass
+        with self.assertRaises(TypeError):
+            gth(foo)
+
+    def test_name_error(self):
+        def foo(a: 'Noode[T]'):  # noqa
+            pass
+        with self.assertRaises(NameError):
+            gth(foo, locals())
+
+    def test_no_type_check(self):
+        @typing.no_type_check
+        def foo(a: 'whatevers') -> {}:  # noqa
+            pass
+        self.assertEqual(gth(foo), {})
+
+    def test_no_type_check_class(self):
+        @typing.no_type_check
+        class C:
+            def foo(a: 'whatevers') -> {}:  # noqa
+                pass
+        self.assertEqual(gth(C.foo), {})
+        self.assertEqual(gth(C().foo), {})
+
+    def test_no_type_check_no_bases(self):
+        class C:
+            def meth(self, x: int):
+                pass
+        @typing.no_type_check
+        class D(C):
+            c = C
+        # verify that @no_type_check never affects bases
+        self.assertEqual(gth(C.meth), {'x': int})
+
+    def test_get_type_hints_from_various_objects(self):
+        # For invalid objects should fail with TypeError (not AttributeError etc).
+        with self.assertRaises(TypeError):
+            gth(123)
+        with self.assertRaises(TypeError):
+            gth('abc')
+        with self.assertRaises(TypeError):
+            gth(None)
+
+    def test_get_type_hints_for_builtins(self):
+        # Should not fail for built-in classes and functions.
+        self.assertEqual(gth(int), {})
+        self.assertEqual(gth(type), {})
+        self.assertEqual(gth(dir), {})
+        self.assertEqual(gth(len), {})
+        self.assertEqual(gth(object.__str__), {})
+        self.assertEqual(gth(object().__str__), {})
+        self.assertEqual(gth(str.join), {})
+
+    def test_previous_behavior(self):
+        def testf(x, y):
+            pass
+        testf.__annotations__['x'] = 'int'
+        self.assertEqual(gth(testf), {'x': int})
+        def testg(x: None):
+            pass
+        self.assertEqual(gth(testg), {'x': type(None)})
+
+    def test_get_type_hints_for_object_with_annotations(self):
+        class A(object):
+            pass
+        class B(object):
+            pass
+        b = B()
+        b.__annotations__ = {'x': 'A'}
+        self.assertEqual(gth(b, locals()), {'x': A})
+
+    def test_python2_code(self):
+        # classic classes, tuple parameters, keyword-only defaults, unicode
+        class Old:
+            def meth(self, (a, b), c=None, *args, d: 'int' = None) -> 'str':
+                pass
+        self.assertEqual(gth(Old.meth),
+                         {'d': Optional[int], 'return': str})
+        self.assertEqual(gth(Old), {})
+        def f(x: u'List[int]', y: int = None):
+            pass
+        self.assertEqual(gth(f), {'x': List[int], 'y': Optional[int]})
 
     def test_typing_compiles_with_opt(self):
         # typing.py is in the standard library, not next to this file
