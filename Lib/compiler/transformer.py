@@ -449,8 +449,14 @@ class Transformer:
         return Discard(expr, lineno=expr.lineno)
 
     def yield_expr(self, nodelist):
+        # yield_expr: 'yield' [yield_arg]
+        # yield_arg: 'from' test | testlist
         if len(nodelist) > 1:
-            value = self.com_node(nodelist[1])
+            arg = nodelist[1][1:]
+            if arg[0][0] == token.NAME:
+                raise SyntaxError, ("yield from is not supported by the "
+                                    "compiler package")
+            value = self.com_node(arg[0])
         else:
             value = Const(None)
         return Yield(value, lineno=nodelist[0][2])
@@ -1114,20 +1120,22 @@ class Transformer:
                     raise SyntaxError, "can't assign to operator"
                 node = node[1]
             elif t == symbol.power:
-                if node[1][0] != symbol.atom_expr:
+                # power: atom_expr ['**' factor]
+                if len(node) > 2:
                     raise SyntaxError, "can't assign to operator"
+                node = node[1]
+            elif t == symbol.atom_expr:
+                # atom_expr: [AWAIT] atom trailer*
+                if node[1][0] != symbol.atom:
+                    raise SyntaxError, "can't assign to await expression"
                 if len(node) > 2:
                     primary = self.com_node(node[1])
                     for i in range(2, len(node)-1):
-                        ch = node[i]
-                        if ch[0] == token.DOUBLESTAR:
-                            raise SyntaxError, "can't assign to operator"
-                        primary = self.com_apply_trailer(primary, ch)
+                        primary = self.com_apply_trailer(primary, node[i])
                     return self.com_assign_trailer(primary, node[-1],
                                                    assigning)
                 node = node[1]
-            elif t == symbol.atom_expr:
-                node = node[1]
+            elif t == symbol.atom:
                 t = node[1][0]
                 if t == token.LPAR:
                     node = node[2]
@@ -1523,10 +1531,6 @@ class Transformer:
                 if sub[0] == symbol.stmt:
                     return self.get_docstring(sub)
             return None
-        if n == symbol.atom_expr:
-            if node[0][0] == symbol.atom:
-                n = node[0][0]
-                node = node[0][1:]
         if n == symbol.atom:
             if node[0][0] == token.STRING:
                 s = ''
@@ -1563,6 +1567,7 @@ _doc_nodes = [
     symbol.term,
     symbol.factor,
     symbol.power,
+    symbol.atom_expr,
     ]
 
 # comp_op: '<' | '>' | '=' | '>=' | '<=' | '<>' | '!=' | '=='
