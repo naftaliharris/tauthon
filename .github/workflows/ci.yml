@@ -162,5 +162,4 @@ jobs:
           .\PCbuild\build.bat -e -p x64
           .\tauthon.bat -m test.pythoninfo
           .\PCbuild\rt.bat -p x64 -q -uall -u-cpu -u-largefile -rwW --slowest -j2 -x test_concurrent_futures -x test_list -x test_tuple
-          .\PCbuild\rt.bat -p x64 -q test_curses
 
