@@ -5480,15 +5480,17 @@ SLOT0(slot_nb_negative, "__neg__")
 SLOT0(slot_nb_positive, "__pos__")
 SLOT0(slot_nb_absolute, "__abs__")
 
+/* The truth protocol of Python 2 (__nonzero__) and of Python 3 (__bool__,
+   which update_one_slot() picks); without the method, __len__(). */
 static int
-slot_nb_nonzero(PyObject *self)
+slot_truth(PyObject *self, char *name, PyObject **name_str)
 {
     PyObject *func, *args;
-    static PyObject *nonzero_str, *len_str;
+    static PyObject *len_str;
     int result = -1;
     int using_len = 0;
 
-    func = lookup_maybe(self, "__nonzero__", &nonzero_str);
+    func = lookup_maybe(self, name, name_str);
     if (func == NULL) {
         if (PyErr_Occurred())
             return -1;
@@ -5508,8 +5510,7 @@ slot_nb_nonzero(PyObject *self)
                 PyErr_Format(PyExc_TypeError,
                              "%s should return "
                              "bool or int, returned %s",
-                             (using_len ? "__len__"
-                                        : "__nonzero__"),
+                             (using_len ? "__len__" : name),
                              temp->ob_type->tp_name);
                 result = -1;
             }
@@ -5520,6 +5521,19 @@ slot_nb_nonzero(PyObject *self)
     return result;
 }
 
+static int
+slot_nb_nonzero(PyObject *self)
+{
+    static PyObject *nonzero_str;
+    return slot_truth(self, "__nonzero__", &nonzero_str);
+}
+
+static int
+slot_nb_bool(PyObject *self)
+{
+    static PyObject *bool_str;
+    return slot_truth(self, "__bool__", &bool_str);
+}
 
 static PyObject *
 slot_nb_index(PyObject *self)
@@ -6365,6 +6379,9 @@ static slotdef slotdefs[] = {
            "abs(x)"),
     UNSLOT("__nonzero__", nb_nonzero, slot_nb_nonzero, wrap_inquirypred,
            "x != 0"),
+    /* No wrapper: built-in types get no __bool__ method, which would cost
+       startup time, but classes that define one fill nb_nonzero. */
+    UNSLOT("__bool__", nb_nonzero, slot_nb_bool, NULL, ""),
     UNSLOT("__invert__", nb_invert, slot_nb_invert, wrap_unaryfunc, "~x"),
     BINSLOT("__lshift__", nb_lshift, slot_nb_lshift, "<<"),
     RBINSLOT("__rlshift__", nb_lshift, slot_nb_lshift, "<<"),
@@ -6682,6 +6699,9 @@ update_one_slot(PyTypeObject *type, slotdef *p)
     else if (generic == slot_tp_iternext || generic == slot_tp_iternext_py3)
         *ptr = py3_name_first(type, py2_name, (p - 1)->name_strobj) ?
             (void *)slot_tp_iternext_py3 : (void *)slot_tp_iternext;
+    else if (generic == slot_nb_nonzero || generic == slot_nb_bool)
+        *ptr = py3_name_first(type, py2_name, (p - 1)->name_strobj) ?
+            (void *)slot_nb_bool : (void *)slot_nb_nonzero;
     else
         *ptr = generic;
     return p;

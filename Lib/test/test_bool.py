@@ -361,8 +361,96 @@ class BoolTest(unittest.TestCase):
         check(Baz())
 
 
+class DunderBoolTest(unittest.TestCase):
+    # the truth protocol of Python 3: __bool__() instead of __nonzero__()
+
+    def test_new_style(self):
+        class B(object):
+            def __init__(self, value):
+                self.value = value
+            def __bool__(self):
+                return self.value
+        self.assertIs(bool(B(True)), True)
+        self.assertIs(bool(B(False)), False)
+        self.assertFalse(not B(True))
+        self.assertEqual([x.value for x in (B(False), B(True)) if x], [True])
+        if B(False):
+            self.fail("B(False) is true")
+
+    def test_classic(self):
+        class B:
+            def __init__(self, value):
+                self.value = value
+            def __bool__(self):
+                return self.value
+        self.assertIs(bool(B(True)), True)
+        self.assertIs(bool(B(False)), False)
+
+    def test_nonzero_wins_in_one_class(self):
+        # Python 2 code that defines both behaves as before
+        class Both(object):
+            def __nonzero__(self):
+                return False
+            def __bool__(self):
+                return True
+        class ClassicBoth:
+            def __nonzero__(self):
+                return False
+            def __bool__(self):
+                return True
+        self.assertFalse(Both())
+        self.assertFalse(ClassicBoth())
+
+    def test_mro(self):
+        # the method defined first in the MRO wins
+        class Base(object):
+            def __nonzero__(self):
+                return True
+        class Sub(Base):
+            def __bool__(self):
+                return False
+        class SubSub(Sub):
+            def __nonzero__(self):
+                return True
+        self.assertFalse(Sub())
+        self.assertTrue(SubSub())
+        class IntSub(int):
+            def __bool__(self):
+                return False
+        self.assertFalse(IntSub(5))
+
+    def test_len_fallback_and_errors(self):
+        class Empty(object):
+            def __len__(self):
+                return 0
+        self.assertFalse(Empty())
+        class Bad(object):
+            def __bool__(self):
+                return "yes"
+        with self.assertRaisesRegexp(TypeError, "__bool__ should return"):
+            bool(Bad())
+        class ClassicBad:
+            def __bool__(self):
+                return -1
+        with self.assertRaisesRegexp(ValueError, "__bool__ should return"):
+            bool(ClassicBad())
+
+    def test_set_later(self):
+        class C(object):
+            pass
+        self.assertTrue(C())
+        C.__bool__ = lambda self: False
+        self.assertFalse(C())
+        del C.__bool__
+        self.assertTrue(C())
+
+    def test_builtins_get_no_method(self):
+        # (it would cost startup time)
+        self.assertFalse(hasattr(int, '__bool__'))
+
+
 def test_main():
-    test_support.run_unittest(BoolTest)
+    test_support.run_unittest(BoolTest, DunderBoolTest)
 
 if __name__ == "__main__":
     test_main()

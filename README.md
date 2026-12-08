@@ -701,6 +701,31 @@ What's new in Tauthon
 
     *More info: [API Docs](https://docs.python.org/3/library/unittest.html#unittest.TestCase.assertCountEqual)*
 
+* ### "__next__" and "__bool__"
+
+    ```python
+    >>> class Countdown:
+    ...     def __init__(self, n):
+    ...         self.n = n
+    ...     def __iter__(self):
+    ...         return self
+    ...     def __next__(self):
+    ...         if self.n == 0:
+    ...             raise StopIteration
+    ...         self.n -= 1
+    ...         return self.n
+    ...     def __bool__(self):
+    ...         return self.n > 0
+    ...
+    >>> list(Countdown(3))
+    [2, 1, 0]
+    >>> bool(Countdown(0))
+    False
+    ```
+
+    Classes can define the iterator and truth methods under the names of
+    Python 3. A class that defines both names uses the one of Python 2.
+
 * ### UTF-8 as the default source encoding
 
     ```
