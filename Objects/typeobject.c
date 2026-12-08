@@ -5983,6 +5983,14 @@ slot_tp_iternext(PyObject *self)
     return call_method(self, "next", &next_str, "()");
 }
 
+/* The iterator protocol of Python 3; update_one_slot() picks it */
+static PyObject *
+slot_tp_iternext_py3(PyObject *self)
+{
+    static PyObject *dunder_next_str;
+    return call_method(self, "__next__", &dunder_next_str, "()");
+}
+
 static PyObject *
 slot_tp_descr_get(PyObject *self, PyObject *obj, PyObject *type)
 {
@@ -6301,6 +6309,8 @@ static slotdef slotdefs[] = {
            "x.__iter__() <==> iter(x)"),
     TPSLOT("next", tp_iternext, slot_tp_iternext, wrap_next,
            "x.next() -> the next value, or raise StopIteration"),
+    TPSLOT("__next__", tp_iternext, slot_tp_iternext_py3, wrap_next,
+           "x.__next__() <==> next(x)"),
     TPSLOT("__get__", tp_descr_get, slot_tp_descr_get, wrap_descr_get,
            "descr.__get__(obj[, type]) -> value"),
     TPSLOT("__set__", tp_descr_set, slot_tp_descr_set, wrap_descr_set,
@@ -6564,6 +6574,32 @@ resolve_slotdups(PyTypeObject *type, PyObject *name)
    interests, and then stores a generic wrapper or a specific function into
    the slot.)  Return a pointer to the next slotdef with a different offset,
    because that's convenient  for fixup_slot_dispatchers(). */
+/* A slot with a method name of Python 2 and one of Python 3, such as next
+   and __next__, takes the method of Python 3 if it comes first in the MRO,
+   so that a subclass can override either.  A class that defines both takes
+   the one of Python 2, so that Python 2 code behaves as before. */
+static int
+py3_name_first(PyTypeObject *type, PyObject *py2_name, PyObject *py3_name)
+{
+    PyObject *mro = type->tp_mro;
+    Py_ssize_t i, n = mro == NULL ? 0 : PyTuple_GET_SIZE(mro);
+
+    for (i = 0; i < n; i++) {
+        PyObject *base = PyTuple_GET_ITEM(mro, i), *dict;
+        if (PyClass_Check(base))
+            dict = ((PyClassObject *)base)->cl_dict;
+        else
+            dict = ((PyTypeObject *)base)->tp_dict;
+        if (dict == NULL)
+            continue;
+        if (PyDict_GetItem(dict, py2_name) != NULL)
+            return 0;
+        if (PyDict_GetItem(dict, py3_name) != NULL)
+            return 1;
+    }
+    return 0;
+}
+
 static slotdef *
 update_one_slot(PyTypeObject *type, slotdef *p)
 {
@@ -6573,6 +6609,7 @@ update_one_slot(PyTypeObject *type, slotdef *p)
     int use_generic = 0;
     int offset = p->offset;
     void **ptr = slotptr(type, offset);
+    PyObject *py2_name = p->name_strobj;
 
     if (ptr == NULL) {
         do {
@@ -6640,6 +6677,11 @@ update_one_slot(PyTypeObject *type, slotdef *p)
     } while ((++p)->offset == offset);
     if (specific && !use_generic)
         *ptr = specific;
+    /* the slotdefs of such a slot name the method of Python 2 first and
+       the one of Python 3 last */
+    else if (generic == slot_tp_iternext || generic == slot_tp_iternext_py3)
+        *ptr = py3_name_first(type, py2_name, (p - 1)->name_strobj) ?
+            (void *)slot_tp_iternext_py3 : (void *)slot_tp_iternext;
     else
         *ptr = generic;
     return p;

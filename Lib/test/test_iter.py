@@ -1,5 +1,7 @@
 # Test iterators.
 
+import collections
+import itertools
 import unittest
 from test.test_support import run_unittest, TESTFN, unlink, have_unicode, \
                               check_py3k_warnings, cpython_only, \
@@ -935,6 +937,60 @@ class TestCase(unittest.TestCase):
 
     def test_free_after_iterating(self):
         check_free_after_iterating(self, iter, SequenceClass, (0,))
+
+    def test_dunder_next(self):
+        # the iterator protocol of Python 3: __next__() instead of next()
+        class NewStyle(object):
+            def __init__(self):
+                self.i = 0
+            def __iter__(self):
+                return self
+            def __next__(self):
+                self.i += 1
+                if self.i > 3:
+                    raise StopIteration
+                return self.i
+        class Classic:
+            def __init__(self):
+                self.i = 0
+            def __iter__(self):
+                return self
+            def __next__(self):
+                self.i += 1
+                if self.i > 2:
+                    raise StopIteration
+                return self.i
+        self.assertEqual(list(NewStyle()), [1, 2, 3])
+        self.assertEqual(list(Classic()), [1, 2])
+        self.assertEqual(next(NewStyle()), 1)
+        self.assertIsInstance(NewStyle(), collections.Iterator)
+        it = iter([1, 2])
+        self.assertEqual(it.__next__(), 1)
+        self.assertEqual(it.next(), 2)
+
+    def test_next_and_dunder_next(self):
+        # the method defined first in the MRO wins; next() if a class
+        # defines both
+        class Both(object):
+            def __iter__(self):
+                return self
+            def next(self):
+                return 'next'
+            def __next__(self):
+                return '__next__'
+        class OverrideDunder(Both):
+            def __next__(self):
+                return 'subclass __next__'
+        class OverrideNext(OverrideDunder):
+            def next(self):
+                return 'subclass next'
+        class Count(itertools.count):
+            def __next__(self):
+                return 'count __next__'
+        self.assertEqual(next(Both()), 'next')
+        self.assertEqual(next(OverrideDunder()), 'subclass __next__')
+        self.assertEqual(next(OverrideNext()), 'subclass next')
+        self.assertEqual(next(Count()), 'count __next__')
 
 
 def test_main():

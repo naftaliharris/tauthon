@@ -2109,7 +2109,19 @@ instance_iternext(PyInstanceObject *self)
             return NULL;
     }
 
-    if ((func = instance_getattr(self, nextstr)) != NULL) {
+    func = instance_getattr(self, nextstr);
+    if (func == NULL && PyErr_ExceptionMatches(PyExc_AttributeError)) {
+        /* the iterator protocol of Python 3 */
+        static PyObject *dunder_nextstr;
+        PyErr_Clear();
+        if (dunder_nextstr == NULL) {
+            dunder_nextstr = PyString_InternFromString("__next__");
+            if (dunder_nextstr == NULL)
+                return NULL;
+        }
+        func = instance_getattr(self, dunder_nextstr);
+    }
+    if (func != NULL) {
         PyObject *res = PyEval_CallObject(func, (PyObject *)NULL);
         Py_DECREF(func);
         if (res != NULL) {
