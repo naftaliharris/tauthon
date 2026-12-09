@@ -309,7 +309,7 @@ class ModuleFinder:
         if type == imp.PY_SOURCE:
             co = compile(fp.read()+'\n', pathname, 'exec', PyCF_DEFAULT_UTF8)
         elif type == imp.PY_COMPILED:
-            if fp.read(4) != imp.get_magic():
+            if fp.read(4) not in (imp.get_magic(), imp._get_magic27()):
                 self.msgout(2, "raise ImportError: Bad magic number", pathname)
                 raise ImportError, "Bad magic number in %s" % pathname
             fp.read(4)

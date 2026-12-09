@@ -14,6 +14,8 @@ extern "C" {
 #define DUP_TOP		4
 #define ROT_FOUR	5
 #define RAISE_FROM	6
+#define WITH_CLEANUP_START 7
+#define LOAD_BUILD_CLASS 8
 #define NOP		9
 
 #define UNARY_POSITIVE	10
@@ -93,14 +95,18 @@ extern "C" {
 #define INPLACE_XOR	78
 #define INPLACE_OR	79
 #define BREAK_LOOP	80
-#define WITH_CLEANUP_START 81
+/* WITH_CLEANUP, LOAD_LOCALS and BUILD_CLASS are those of Python 2.7,
+   for its bytecode; Tauthon compiles WITH_CLEANUP_START and
+   LOAD_BUILD_CLASS. */
+#define WITH_CLEANUP    81
+#define LOAD_LOCALS	82
 #define RETURN_VALUE	83
 #define IMPORT_STAR	84
 #define EXEC_STMT	85
 #define YIELD_VALUE	86
 #define POP_BLOCK	87
 #define END_FINALLY	88
-#define LOAD_BUILD_CLASS 89
+#define BUILD_CLASS	89
 
 #define HAVE_ARGUMENT	90	/* Opcodes from here have an argument: */
 

@@ -588,7 +588,7 @@ def py_suffix_importer(filename, finfo, fqname):
     code = None
     if t_pyc is not None and t_pyc >= t_py:
         f = open(file, 'rb')
-        if f.read(4) == imp.get_magic():
+        if f.read(4) in (imp.get_magic(), imp._get_magic27()):
             t = struct.unpack('<I', f.read(4))[0]
             if t == t_py:
                 code = marshal.load(f)

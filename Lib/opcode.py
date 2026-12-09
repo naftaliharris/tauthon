@@ -50,7 +50,8 @@ def_op('ROT_THREE', 3)
 def_op('DUP_TOP', 4)
 def_op('ROT_FOUR', 5)
 def_op('RAISE_FROM', 6)
-
+def_op('WITH_CLEANUP_START', 7)
+def_op('LOAD_BUILD_CLASS', 8)
 def_op('NOP', 9)
 def_op('UNARY_POSITIVE', 10)
 def_op('UNARY_NEGATIVE', 11)
@@ -123,14 +124,17 @@ def_op('INPLACE_AND', 77)
 def_op('INPLACE_XOR', 78)
 def_op('INPLACE_OR', 79)
 def_op('BREAK_LOOP', 80)
-def_op('WITH_CLEANUP_START', 81)
+# WITH_CLEANUP, LOAD_LOCALS and BUILD_CLASS are those of Python 2.7, for
+# its bytecode; Tauthon compiles WITH_CLEANUP_START and LOAD_BUILD_CLASS.
+def_op('WITH_CLEANUP', 81)
+def_op('LOAD_LOCALS', 82)
 def_op('RETURN_VALUE', 83)
 def_op('IMPORT_STAR', 84)
 def_op('EXEC_STMT', 85)
 def_op('YIELD_VALUE', 86)
 def_op('POP_BLOCK', 87)
 def_op('END_FINALLY', 88)
-def_op('LOAD_BUILD_CLASS', 89)
+def_op('BUILD_CLASS', 89)
 
 HAVE_ARGUMENT = 90              # Opcodes from here have an argument:
 

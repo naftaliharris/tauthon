@@ -901,6 +901,8 @@ maybe_pyc_file(FILE *fp, const char* filename, const char* ext, int closeit)
            text mode, the bytes 3 and 4 of the magic (\r\n) might not
            be read as they are on disk. */
         unsigned int halfmagic = PyImport_GetMagicNumber() & 0xFFFF;
+        /* and those of Python 2.7, see import.c */
+        unsigned int halfmagic27 = _PyImport_GetMagicNumber27() & 0xFFFF;
         unsigned char buf[2];
         /* Mess:  In case of -x, the stream is NOT at its start now,
            and ungetc() was used to push back the first newline,
@@ -916,7 +918,8 @@ maybe_pyc_file(FILE *fp, const char* filename, const char* ext, int closeit)
         int ispyc = 0;
         if (ftell(fp) == 0) {
             if (fread(buf, 1, 2, fp) == 2 &&
-                ((unsigned int)buf[1]<<8 | buf[0]) == halfmagic)
+                (((unsigned int)buf[1]<<8 | buf[0]) == halfmagic ||
+                 ((unsigned int)buf[1]<<8 | buf[0]) == halfmagic27))
                 ispyc = 1;
             rewind(fp);
         }
@@ -1493,7 +1496,8 @@ run_pyc_file(FILE *fp, const char *filename, PyObject *globals,
     long PyImport_GetMagicNumber(void);
 
     magic = PyMarshal_ReadLongFromFile(fp);
-    if (magic != PyImport_GetMagicNumber()) {
+    if (magic != PyImport_GetMagicNumber() &&
+        magic != _PyImport_GetMagicNumber27()) {
         PyErr_SetString(PyExc_RuntimeError,
                    "Bad magic number in .pyc file");
         return NULL;

@@ -85,14 +85,23 @@ typedef unsigned short mode_t;
        Python 2.8a0  62271 (PEP 448 additional unpacking generalizations)
        Python 2.8a0  62281 (PEP 498 f-strings)
        Python 2.8a0  62291 (code objects marshalled as 'C')
+       Python 2.8a0  62301 (WITH_CLEANUP, LOAD_LOCALS and BUILD_CLASS of 2.7
+                            back, WITH_CLEANUP_START and LOAD_BUILD_CLASS
+                            moved)
 .
 */
-#define MAGIC (62291 | ((long)'\r'<<16) | ((long)'\n'<<24))
+#define MAGIC (62301 | ((long)'\r'<<16) | ((long)'\n'<<24))
+
+/* The magic number of Python 2.7.  Its bytecode is a subset of Tauthon's,
+   and marshal reads its code objects, so Tauthon runs its .pyc files too,
+   also without their source. */
+#define MAGIC_27 (62211 | ((long)'\r'<<16) | ((long)'\n'<<24))
 
 /* Magic word as global; note that _PyImport_Init() can change the
    value of this global to accommodate for alterations of how the
    compiler works which are enabled by command line switches. */
 static long pyc_magic = MAGIC;
+static long pyc_magic_27 = MAGIC_27;
 
 /* See _PyImport_FixupExtension() below */
 static PyObject *extensions = NULL;
@@ -201,6 +210,7 @@ _PyImport_Init(void)
            using the all-Unicode method doesn't interfere with
            code created in normal operation mode. */
         pyc_magic = MAGIC + 1;
+        pyc_magic_27 = MAGIC_27 + 1;
     }
 }
 
@@ -593,6 +603,14 @@ PyImport_GetMagicNumber(void)
     return pyc_magic;
 }
 
+/* The magic number of the .pyc files of Python 2.7, which Tauthon runs */
+
+long
+_PyImport_GetMagicNumber27(void)
+{
+    return pyc_magic_27;
+}
+
 
 /* Magic for extension modules (built-in as well as dynamically
    loaded).  To prevent initializing an extension module more than
@@ -823,7 +841,7 @@ check_compiled_module(char *pathname, time_t mtime, char *cpathname)
     if (fp == NULL)
         return NULL;
     magic = PyMarshal_ReadLongFromFile(fp);
-    if (magic != pyc_magic) {
+    if (magic != pyc_magic && magic != pyc_magic_27) {
         if (Py_VerboseFlag)
             PySys_WriteStderr("# %s has bad magic\n", cpathname);
         fclose(fp);
@@ -873,7 +891,7 @@ load_compiled_module(char *name, char *cpathname, FILE *fp)
     PyObject *m;
 
     magic = PyMarshal_ReadLongFromFile(fp);
-    if (magic != pyc_magic) {
+    if (magic != pyc_magic && magic != pyc_magic_27) {
         PyErr_Format(PyExc_ImportError,
                      "Bad magic number in %.200s", cpathname);
         return NULL;
@@ -2954,16 +2972,28 @@ PyImport_Import(PyObject *module_name)
 */
 
 static PyObject *
-imp_get_magic(PyObject *self, PyObject *noargs)
+magic_string(long magic)
 {
     char buf[4];
 
-    buf[0] = (char) ((pyc_magic >>  0) & 0xff);
-    buf[1] = (char) ((pyc_magic >>  8) & 0xff);
-    buf[2] = (char) ((pyc_magic >> 16) & 0xff);
-    buf[3] = (char) ((pyc_magic >> 24) & 0xff);
+    buf[0] = (char) ((magic >>  0) & 0xff);
+    buf[1] = (char) ((magic >>  8) & 0xff);
+    buf[2] = (char) ((magic >> 16) & 0xff);
+    buf[3] = (char) ((magic >> 24) & 0xff);
 
     return PyString_FromStringAndSize(buf, 4);
+}
+
+static PyObject *
+imp_get_magic(PyObject *self, PyObject *noargs)
+{
+    return magic_string(pyc_magic);
+}
+
+static PyObject *
+imp_get_magic27(PyObject *self, PyObject *noargs)
+{
+    return magic_string(pyc_magic_27);
 }
 
 static PyObject *
@@ -3289,6 +3319,11 @@ PyDoc_STRVAR(doc_get_magic,
 "get_magic() -> string\n\
 Return the magic number for .pyc or .pyo files.");
 
+PyDoc_STRVAR(doc_get_magic27,
+"_get_magic27() -> string\n\
+Return the magic number of the .pyc or .pyo files of Python 2.7,\n\
+which Tauthon runs too.");
+
 PyDoc_STRVAR(doc_get_suffixes,
 "get_suffixes() -> [(suffix, mode, type), ...]\n\
 Return a list of (suffix, mode, type) tuples describing the files\n\
@@ -3320,6 +3355,7 @@ static PyMethodDef imp_methods[] = {
     {"reload",           imp_reload,       METH_O,       doc_reload},
     {"find_module",      imp_find_module,  METH_VARARGS, doc_find_module},
     {"get_magic",        imp_get_magic,    METH_NOARGS,  doc_get_magic},
+    {"_get_magic27",     imp_get_magic27,  METH_NOARGS,  doc_get_magic27},
     {"get_suffixes", imp_get_suffixes, METH_NOARGS,  doc_get_suffixes},
     {"load_module",      imp_load_module,  METH_VARARGS, doc_load_module},
     {"new_module",       imp_new_module,   METH_VARARGS, doc_new_module},

@@ -280,9 +280,8 @@ class ErrorDuringImport(Exception):
 
 def importfile(path):
     """Import a Python source file or compiled file given its path."""
-    magic = imp.get_magic()
     file = open(path, 'r')
-    if file.read(len(magic)) == magic:
+    if file.read(4) in (imp.get_magic(), imp._get_magic27()):
         kind = imp.PY_COMPILED
     else:
         kind = imp.PY_SOURCE

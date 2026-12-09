@@ -19,7 +19,7 @@ def read_code(stream):
     import marshal
 
     magic = stream.read(4)
-    if magic != imp.get_magic():
+    if magic != imp.get_magic() and magic != imp._get_magic27():
         return None
 
     stream.read(4) # Skip timestamp
