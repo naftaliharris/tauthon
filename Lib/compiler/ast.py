@@ -311,48 +311,48 @@ class CallFunc(Node):
         return "CallFunc(%s, %s, %s, %s)" % (repr(self.node), repr(self.args), repr(self.star_args), repr(self.dstar_args))
 
 class Class(Node):
-    def __init__(self, name, args, star_args, dstar_args,
-                 doc, code, decorators = None, lineno=None):
+    def __init__(self, name, bases, doc, code, decorators = None, lineno=None, star_args=None, dstar_args=None):
         self.name = name
-        self.args = args
-        self.star_args = star_args
-        self.dstar_args = dstar_args
+        self.bases = bases
         self.doc = doc
         self.code = code
         self.decorators = decorators
         self.lineno = lineno
+        self.star_args = star_args
+        self.dstar_args = dstar_args
 
     def getChildren(self):
         children = []
         children.append(self.name)
-        children.extend(flatten(self.args))
-        children.extend(self.star_args)
-        children.extend(self.dstar_args)
+        children.extend(flatten(self.bases))
         children.append(self.doc)
         children.append(self.code)
         children.append(self.decorators)
+        if self.star_args is not None:
+            children.append(self.star_args)
+        if self.dstar_args is not None:
+            children.append(self.dstar_args)
         return tuple(children)
 
     def getChildNodes(self):
         nodelist = []
-        nodelist.extend(flatten_nodes(self.args))
+        nodelist.extend(flatten_nodes(self.bases))
+        nodelist.append(self.code)
+        if self.decorators is not None:
+            nodelist.append(self.decorators)
         if self.star_args is not None:
             nodelist.append(self.star_args)
         if self.dstar_args is not None:
             nodelist.append(self.dstar_args)
-        nodelist.append(self.code)
-        if self.decorators is not None:
-            nodelist.append(self.decorators)
         return tuple(nodelist)
 
     def __repr__(self):
-        return "Class(%r, %r, %r, %r, %r, %r, %r)" % (self.name,
-                                                      self.args,
-                                                      self.star_args,
-                                                      self.dstar_args,
-                                                      self.doc,
-                                                      self.code,
-                                                      self.decorators)
+        extras = ''
+        if self.star_args is not None:
+            extras += ', star_args=%r' % (self.star_args,)
+        if self.dstar_args is not None:
+            extras += ', dstar_args=%r' % (self.dstar_args,)
+        return "Class(%s, %s, %s, %s, %s%s)" % (repr(self.name), repr(self.bases), repr(self.doc), repr(self.code), repr(self.decorators), extras)
 
 class Compare(Node):
     def __init__(self, expr, ops, lineno=None):
@@ -562,17 +562,18 @@ class From(Node):
         return "From(%s, %s, %s)" % (repr(self.modname), repr(self.names), repr(self.level))
 
 class Function(Node):
-    def __init__(self, decorators, name, arguments, defaults, kwonlyargs, returns, flags, doc, code, lineno=None):
+    def __init__(self, decorators, name, argnames, defaults, flags, doc, code, lineno=None, arguments=None, kwonlyargs=(), returns=None):
         self.decorators = decorators
         self.name = name
-        self.arguments = arguments
+        self.argnames = argnames
         self.defaults = defaults
-        self.kwonlyargs = kwonlyargs
-        self.returns = returns
         self.flags = flags
         self.doc = doc
         self.code = code
         self.lineno = lineno
+        self.arguments = arguments
+        self.kwonlyargs = kwonlyargs
+        self.returns = returns
         self.varargs = self.kwargs = None
         if flags & CO_VARARGS:
             self.varargs = 1
@@ -584,36 +585,50 @@ class Function(Node):
         children = []
         children.append(self.decorators)
         children.append(self.name)
-        children.extend(flatten(self.arguments))
+        children.append(self.argnames)
         children.extend(flatten(self.defaults))
-        children.extend(flatten(self.kwonlyargs))
-        children.append(self.returns)
         children.append(self.flags)
         children.append(self.doc)
         children.append(self.code)
+        if self.arguments:
+            children.extend(flatten(self.arguments))
+        if self.kwonlyargs:
+            children.extend(flatten(self.kwonlyargs))
+        if self.returns is not None:
+            children.append(self.returns)
         return tuple(children)
 
     def getChildNodes(self):
         nodelist = []
         if self.decorators is not None:
             nodelist.append(self.decorators)
-        nodelist.extend(flatten_nodes(self.arguments))
         nodelist.extend(flatten_nodes(self.defaults))
-        nodelist.extend(flatten_nodes(self.kwonlyargs))
+        nodelist.append(self.code)
+        if self.arguments:
+            nodelist.extend(flatten_nodes(self.arguments))
+        if self.kwonlyargs:
+            nodelist.extend(flatten_nodes(self.kwonlyargs))
         if self.returns is not None:
             nodelist.append(self.returns)
-        nodelist.append(self.code)
         return tuple(nodelist)
 
     def __repr__(self):
-        return "Function(%s, %s, %s, %s, %s, %s, %s, %s, %s)" % (repr(self.decorators), repr(self.name), repr(self.arguments), repr(self.defaults), repr(self.kwonlyargs), repr(self.returns), repr(self.flags), repr(self.doc), repr(self.code))
+        extras = ''
+        if self.arguments:
+            extras += ', arguments=%r' % (self.arguments,)
+        if self.kwonlyargs:
+            extras += ', kwonlyargs=%r' % (self.kwonlyargs,)
+        if self.returns is not None:
+            extras += ', returns=%r' % (self.returns,)
+        return "Function(%s, %s, %s, %s, %s, %s, %s%s)" % (repr(self.decorators), repr(self.name), repr(self.argnames), repr(self.defaults), repr(self.flags), repr(self.doc), repr(self.code), extras)
 
 class GenExpr(Node):
     def __init__(self, code, lineno=None):
         self.code = code
         self.lineno = lineno
-        self.arguments = [SimpleArg('.0', None)]
+        self.argnames = ['.0']
         self.varargs = self.kwargs = None
+        self.arguments = self.returns = None
         self.kwonlyargs = ()
 
 
@@ -812,40 +827,44 @@ class Kwarg(Node):
         return "Kwarg(%s, %s)" % (repr(self.arg), repr(self.expr))
 
 class Lambda(Node):
-    def __init__(self, arguments, defaults, kwonlyargs, flags, code, lineno=None):
-        self.arguments = arguments
+    def __init__(self, argnames, defaults, flags, code, lineno=None, kwonlyargs=()):
+        self.argnames = argnames
         self.defaults = defaults
-        self.kwonlyargs = kwonlyargs
         self.flags = flags
         self.code = code
         self.lineno = lineno
+        self.kwonlyargs = kwonlyargs
         self.varargs = self.kwargs = None
         if flags & CO_VARARGS:
             self.varargs = 1
         if flags & CO_VARKEYWORDS:
             self.kwargs = 1
-        self.returns = None
+        self.arguments = self.returns = None
 
 
     def getChildren(self):
         children = []
-        children.extend(flatten(self.arguments))
+        children.append(self.argnames)
         children.extend(flatten(self.defaults))
-        children.extend(flatten(self.kwonlyargs))
         children.append(self.flags)
         children.append(self.code)
+        if self.kwonlyargs:
+            children.extend(flatten(self.kwonlyargs))
         return tuple(children)
 
     def getChildNodes(self):
         nodelist = []
-        nodelist.extend(flatten_nodes(self.arguments))
         nodelist.extend(flatten_nodes(self.defaults))
-        nodelist.extend(flatten_nodes(self.kwonlyargs))
         nodelist.append(self.code)
+        if self.kwonlyargs:
+            nodelist.extend(flatten_nodes(self.kwonlyargs))
         return tuple(nodelist)
 
     def __repr__(self):
-        return "Lambda(%s, %s, %s, %s, %s)" % (repr(self.arguments), repr(self.defaults), repr(self.kwonlyargs), repr(self.flags), repr(self.code))
+        extras = ''
+        if self.kwonlyargs:
+            extras += ', kwonlyargs=%r' % (self.kwonlyargs,)
+        return "Lambda(%s, %s, %s, %s%s)" % (repr(self.argnames), repr(self.defaults), repr(self.flags), repr(self.code), extras)
 
 class LeftShift(Node):
     def __init__(self, leftright, lineno=None):

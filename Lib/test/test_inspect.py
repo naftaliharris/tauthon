@@ -604,6 +604,29 @@ class TestClassesAndFunctions(unittest.TestCase):
                                  'g', 'h', (3, (4, (5,))),
                                  '(a, b, c, d=3, (e, (f,))=(4, (5,)), *g, **h)')
 
+    def test_getargspec_annotations(self):
+        # Python 2 code such as pyramid's takes_one_arg() calls getargspec()
+        # on any function, so annotations are left out, not refused
+        exec(textwrap.dedent('''
+            def annotated(a: int, b: "x" = 2, *c: str, **d) -> None:
+                pass
+        '''))
+        self.assertArgSpecEquals(annotated, ['a', 'b'], 'c', 'd', (2,),
+                                 '(a, b=2, *c, **d)')
+
+    def test_getargspec_keyword_only(self):
+        exec('def kwonly(a, *, b): pass')
+        with self.assertRaises(ValueError):
+            inspect.getargspec(kwonly)
+
+    def test_getargspec_not_a_function(self):
+        # the message of Python 2.7
+        for obj in len, object(), None:
+            with self.assertRaises(TypeError) as cm:
+                inspect.getargspec(obj)
+            self.assertEqual(str(cm.exception),
+                             '%r is not a Python function' % (obj,))
+
     def test_getfullargspec_named_tuple(self):
         # As in Python 3, the fields can be read by name (pluggy, Automat).
         spec = inspect.getfullargspec(mod.eggs)
@@ -1288,6 +1311,40 @@ class TestSignatureObject(unittest.TestCase):
                          ((('a', Ellipsis, Ellipsis, "positional_or_keyword"),
                            ('b', Ellipsis, 'foo', "positional_or_keyword")),
                           123))
+
+    def test_signature_on_tuple_parameters(self):
+        # tuple parameters of Python 2 keep the names of the source, as
+        # formatargspec() shows them (#31)
+        with check_py3k_warnings(
+                ("tuple parameter unpacking has been removed", SyntaxWarning),
+                quiet=True):
+            exec('''def test(a, (b, (c, d))=(1, (2, 3)), *args, **kw):
+                        pass''')
+            exec('''def test2((x, y)):
+                        pass''')
+            test3 = eval('lambda (x, y), z=1: x')
+        self.assertEqual(self.signature(test),
+                         ((('a', Ellipsis, Ellipsis, "positional_or_keyword"),
+                           ('(b, (c, d))', (1, (2, 3)), Ellipsis,
+                            "positional_or_keyword"),
+                           ('args', Ellipsis, Ellipsis, "var_positional"),
+                           ('kw', Ellipsis, Ellipsis, "var_keyword")),
+                          Ellipsis))
+        sig = inspect.signature(test)
+        self.assertEqual(str(sig),
+                         inspect.formatargspec(*inspect.getargspec(test)))
+        ba = sig.bind(1, (2, (3, 4)), 5)
+        self.assertEqual(ba.args, (1, (2, (3, 4)), 5))
+        self.assertEqual(str(inspect.signature(test2)), '((x, y))')
+        self.assertEqual(str(inspect.signature(test3)), '((x, y), z=1)')
+        # the implicit argument of a comprehension stays implicit0
+        gen = (x for x in [])
+        func = types.FunctionType(gen.gi_code, {})
+        self.assertEqual(str(inspect.signature(func)), '(implicit0, /)')
+        with self.assertRaisesRegexp(ValueError, 'not a valid parameter'):
+            inspect.Parameter('(a, 1b)', inspect.Parameter.POSITIONAL_ONLY)
+        with self.assertRaisesRegexp(ValueError, 'not a valid parameter'):
+            inspect.Parameter('(a, b)', inspect.Parameter.KEYWORD_ONLY)
 
     def test_signature_on_wkwonly(self):
         def test(*, a:float, b:str) -> int:

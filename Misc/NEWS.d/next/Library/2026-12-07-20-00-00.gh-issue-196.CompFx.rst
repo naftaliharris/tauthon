@@ -1,0 +1,5 @@
+The :mod:`compiler` package compiles ``obj.attr = x`` and ``obj[i] = x``
+again, which it turned into an assignment to the name ``obj`` since
+``await`` came, and ``yield x``, which raised :exc:`KeyError` since
+``yield from`` came.  It also no longer takes ``"x".join(y)`` at the start of
+a function for its docstring.

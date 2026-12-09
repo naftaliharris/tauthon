@@ -305,6 +305,59 @@ class CompilerTest(unittest.TestCase):
             exec(c, dct)
             self.assertEquals(dct['f'].__annotations__, expected)
 
+    def testKwonlyArgs(self):
+        c = compiler.compile('def f(a, *, b, c=2, **d): return a, b, c, d\n'
+                             'g = lambda *, x=3: x\n'
+                             'result = f(1, b=4), g()',
+                             '<string>', 'exec')
+        dct = {}
+        exec c in dct
+        self.assertEqual(dct['result'], ((1, 4, 2, {}), 3))
+
+    def testClassKeywords(self):
+        c = compiler.compile('class Meta(type): pass\n'
+                             'bases = (object,)\n'
+                             'class C(*bases, metaclass=Meta): pass\n'
+                             'result = type(C), C.__bases__',
+                             '<string>', 'exec')
+        dct = {}
+        exec c in dct
+        self.assertEqual(dct['result'], (dct['Meta'], (object,)))
+
+    def testSubscriptAndAttributeAssignment(self):
+        c = compiler.compile('class O(object): pass\n'
+                             'o = O()\n'
+                             'a = [0, 0, 0]\n'
+                             'a[0] = 1\n'
+                             'a[1:2] = [2]\n'
+                             'o.x = 3\n'
+                             'o.y = [0]\n'
+                             'o.y[0] = 4\n'
+                             'result = a, o.x, o.y',
+                             '<string>', 'exec')
+        dct = {}
+        exec c in dct
+        self.assertEqual(dct['result'], ([1, 2, 0], 3, [4]))
+
+    def testYieldValue(self):
+        c = compiler.compile('def gen():\n'
+                             '    yield 1\n'
+                             '    x = yield 2\n'
+                             'result = list(gen())',
+                             '<string>', 'exec')
+        dct = {}
+        exec c in dct
+        self.assertEqual(dct['result'], [1, 2])
+
+    def testNoDocstringFromCall(self):
+        # a call on a string literal is no docstring
+        c = compiler.compile('def f():\n'
+                             '    "x".join([])\n',
+                             '<string>', 'exec')
+        dct = {}
+        exec c in dct
+        self.assertIsNone(dct['f'].__doc__)
+
 
 NOLINENO = (compiler.ast.Module, compiler.ast.Stmt, compiler.ast.Discard)
 

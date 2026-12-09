@@ -905,20 +905,22 @@ def getargspec(func):
 
     A tuple of four things is returned: (args, varargs, varkw, defaults).
     'args' is a list of the argument names (it may contain nested lists).
-    'args' will include keyword-only argument names.
     'varargs' and 'varkw' are the names of the * and ** arguments or None.
     'defaults' is an n-tuple of the default values of the last n arguments.
 
-    Use the getfullargspec() API for Python-3000 code, as annotations
-    and keyword arguments are supported. getargspec() will raise ValueError
-    if the func has either annotations or keyword arguments.
+    Annotations are left out; getfullargspec() returns them too.  A
+    function with keyword-only arguments raises ValueError, since the
+    result could not tell how to call it; use getfullargspec() for it.
     """
 
-    args, varargs, varkw, defaults, kwonlyargs, kwonlydefaults, ann = \
-        getfullargspec(func)
-    if kwonlyargs or ann:
-        raise ValueError, ("Function has keyword-only arguments or annotations"
-                           ", use getfullargspec() API which can support them")
+    if ismethod(func):
+        func = func.im_func
+    if not isfunction(func):
+        raise TypeError('{!r} is not a Python function'.format(func))
+    args, varargs, varkw, defaults, kwonlyargs = getfullargspec(func)[:5]
+    if kwonlyargs:
+        raise ValueError("Function has keyword-only arguments, use "
+                         "getfullargspec() API which can support them")
     return ArgSpec(args, varargs, varkw, defaults)
 
 FullArgSpec = namedtuple('FullArgSpec',
@@ -1756,6 +1758,14 @@ def _signature_from_function(cls, func):
     pos_count = func_code.co_argcount
     arg_names = func_code.co_varnames
     positional = tuple(arg_names[:pos_count])
+    if (any(name[:1] == '.' for name in positional) and
+            func_code.co_name not in ('<genexpr>', '<setcomp>', '<dictcomp>')):
+        # Tuple parameters of Python 2, as in def f(a, (b, c)) or
+        # lambda (a, b): named as in the source, as formatargspec() shows
+        # them.  (The '.0' of a comprehension is its implicit argument,
+        # see Parameter.)
+        positional = tuple(strseq(arg, str) if isinstance(arg, list) else arg
+                           for arg in getargs(func_code)[0][:pos_count])
     keyword_only_count = func_code.co_kwonlyargcount
     keyword_only = arg_names[pos_count:(pos_count + keyword_only_count)]
     annotations = func.__annotations__
@@ -2093,7 +2103,16 @@ class Parameter(_NEMixin):
             name = 'implicit{}'.format(name[1:])
 
         identifier = re.compile(r"^[^\d\W]\w*\Z")
-        if not identifier.match(name):
+        if name[:1] == '(' and kind in (_POSITIONAL_ONLY,
+                                        _POSITIONAL_OR_KEYWORD):
+            # A tuple parameter of Python 2, as in def f(a, (b, c)): its
+            # names in parentheses, as formatargspec() shows them.
+            names = [n for n in re.split(r'[(), ]+', name) if n]
+            valid = (name.count('(') == name.count(')') and names and
+                     all(identifier.match(n) for n in names))
+        else:
+            valid = identifier.match(name)
+        if not valid:
             raise ValueError('{!r} is not a valid parameter name'.format(name))
 
         self._name = name

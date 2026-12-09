@@ -1,0 +1,5 @@
+:func:`inspect.getargspec` leaves annotations out of its result instead of
+raising :exc:`ValueError`, so that Python 2 code calling it, such as
+pyramid's ``takes_one_arg()``, works with annotated functions.  It raises
+:exc:`TypeError` with the message of Python 2.7 for objects that are not
+Python functions.  Keyword-only arguments still raise :exc:`ValueError`.
