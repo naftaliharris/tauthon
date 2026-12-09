@@ -1,0 +1,7 @@
+The pip bundled with :mod:`ensurepip` takes Tauthon for Python 2.7 where
+package metadata names a 2.x version other than Tauthon's own, as
+:data:`sys.version_info` does: markers such as ``enum34; python_version ==
+"2.7"`` and ``Requires-Python`` apply as on 2.7.18, so hypothesis 4.57 gets its
+enum34 and s3transfer its futures.  It installs the wheels for CPython 2.7 for
+Tauthon's ABI (``cp27mu`` or ``cp27m``) after Tauthon's own, and no longer
+warns about the end of Python 2.7 on Tauthon.

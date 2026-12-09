@@ -1,0 +1,183 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Daemonratte <daemonratte@daemonratte.net>
+Date: Wed, 9 Dec 2026 12:20:29 +0100
+Subject: [PATCH] Take Tauthon for Python 2.7 where versions name 2.7, and
+ CPython 2.7 wheels
+
+Tauthon runs the code and the extension modules of Python 2.7, but its
+version is 2.8, and package metadata for Python 2 names 2.7. Markers
+such as 'enum34; python_version == "2.7"' (cryptography) left out the
+backports that Tauthon needs, and the wheels for CPython 2.7 (cp27mu,
+cp27m) were not taken, so pip built from the sdist, which needs a
+compiler, or found nothing.
+
+- Markers and Requires-Python: compared with a 2.x version other than
+  Tauthon's own, python_version and python_full_version are those of
+  Python 2.7.18, as Tauthon's sys.version_info is; compared with 2.8 and
+  other versions they are Tauthon's own.
+- Tags: after Tauthon's own tags, those of CPython 2.7 for Tauthon's ABI
+  (cp27mu with UCS-4, cp27m otherwise), for the running interpreter
+  only; Tauthon's own wheels still come first.
+- No warning about the end of Python 2.7, which the comparison above
+  would now show on Tauthon.
+
+Tauthon-specific, no upstream counterpart.
+---
+ pip/_internal/cli/base_command.py         |  2 +
+ pip/_internal/utils/compatibility_tags.py | 15 ++++++++
+ pip/_internal/utils/packaging.py          | 18 +++++++++
+ pip/_vendor/packaging/markers.py          | 45 +++++++++++++++++++++++
+ 4 files changed, 80 insertions(+)
+
+diff --git a/pip/_internal/cli/base_command.py b/pip/_internal/cli/base_command.py
+index 41e7dcf..1647344 100644
+--- a/pip/_internal/cli/base_command.py
++++ b/pip/_internal/cli/base_command.py
+@@ -140,6 +140,8 @@ class Command(CommandContextMixIn):
+ 
+         if (
+             sys.version_info[:2] == (2, 7) and
++            getattr(getattr(sys, "implementation", None), "name", None)
++            != "tauthon" and
+             not options.no_python_version_warning
+         ):
+             message = (
+diff --git a/pip/_internal/utils/compatibility_tags.py b/pip/_internal/utils/compatibility_tags.py
+index 6780f9d..45d7f13 100644
+--- a/pip/_internal/utils/compatibility_tags.py
++++ b/pip/_internal/utils/compatibility_tags.py
+@@ -167,6 +167,21 @@ def get_supported(
+                 platforms=platforms,
+             )
+         )
++        if (
++            impl is None
++            and version is None
++            and interpreter_name() == "tauthon"
++        ):
++            # Tauthon runs extension modules built for CPython 2.7: after its
++            # own wheels, take those of CPython 2.7 for its ABI (cp27mu with
++            # UCS-4, cp27m otherwise)
++            supported.extend(
++                cpython_tags(
++                    python_version=(2, 7),
++                    abis=abis,
++                    platforms=platforms,
++                )
++            )
+     supported.extend(
+         compatible_tags(
+             python_version=python_version,
+diff --git a/pip/_internal/utils/packaging.py b/pip/_internal/utils/packaging.py
+index 27fd204..e6ce117 100644
+--- a/pip/_internal/utils/packaging.py
++++ b/pip/_internal/utils/packaging.py
+@@ -1,10 +1,12 @@
+ from __future__ import absolute_import
+ 
+ import logging
++import sys
+ from email.parser import FeedParser
+ 
+ from pip._vendor import pkg_resources
+ from pip._vendor.packaging import specifiers, version
++from pip._vendor.packaging.markers import _compares_as_python27
+ 
+ from pip._internal.exceptions import NoneMetadataError
+ from pip._internal.utils.misc import display_path
+@@ -39,6 +41,22 @@ def check_requires_python(requires_python, version_info):
+     requires_python_specifier = specifiers.SpecifierSet(requires_python)
+ 
+     python_version = version.parse('.'.join(map(str, version_info)))
++    implementation = getattr(sys, "implementation", None)
++    if (
++        getattr(implementation, "name", None) == "tauthon"
++        and tuple(version_info[:2]) == tuple(sys.version_info[:2])
++    ):
++        # Tauthon, which runs code for Python 2.7, is 2.7.18 against other
++        # 2.x versions (see packaging.markers._compares_as_python27)
++        own = '.'.join(map(str, version_info[:2]))
++        python27 = version.parse('2.7.18')
++        return all(
++            spec.contains(
++                python27 if _compares_as_python27(spec.version, own)
++                else python_version
++            )
++            for spec in requires_python_specifier
++        )
+     return python_version in requires_python_specifier
+ 
+ 
+diff --git a/pip/_vendor/packaging/markers.py b/pip/_vendor/packaging/markers.py
+index ed642b0..f7f2606 100644
+--- a/pip/_vendor/packaging/markers.py
++++ b/pip/_vendor/packaging/markers.py
+@@ -15,6 +15,7 @@ from pip._vendor.pyparsing import Literal as L  # noqa
+ from ._compat import string_types
+ from ._typing import TYPE_CHECKING
+ from .specifiers import Specifier, InvalidSpecifier
++from .version import Version, InvalidVersion
+ 
+ if TYPE_CHECKING:  # pragma: no cover
+     from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+@@ -228,6 +229,44 @@ def _get_env(environment, name):
+     return value
+ 
+ 
++# Tauthon (implementation_name "tauthon") runs code for Python 2.7 as 2.7
++# does, but its version is 2.8.  As its sys.version_info does, compared with
++# a 2.x version other than Tauthon's own, python_version and
++# python_full_version are those of Python 2.7.18, the release Tauthon is
++# compatible with: 'python_version == "2.7"' is true there and
++# 'python_version > "2.7"' false.  Compared with Tauthon's version and any
++# other version they are Tauthon's own.
++_TAUTHON_PYTHON27 = {"python_version": "2.7", "python_full_version": "2.7.18"}
++
++
++def _compares_as_python27(other, own_version):
++    # type: (str, str) -> bool
++    """Whether other names a 2.x version other than own_version's 2.x,
++    or, for "in" and "not in", lists one."""
++    own = own_version.split(".")[:2]
++    for token in other.replace(",", " ").split():
++        if token.endswith(".*"):
++            token = token[:-2]
++        try:
++            release = Version(token).release
++        except InvalidVersion:
++            continue
++        if release[0] == 2 and [str(n) for n in release[1:2]] != own[1:2]:
++            return True
++    return False
++
++
++def _tauthon_value(environment, name, value, other):
++    # type: (Dict[str, str], str, str, str) -> str
++    if (
++        name in _TAUTHON_PYTHON27
++        and environment.get("implementation_name") == "tauthon"
++        and _compares_as_python27(other, environment["python_version"])
++    ):
++        return _TAUTHON_PYTHON27[name]
++    return value
++
++
+ def _evaluate_markers(markers, environment):
+     # type: (List[Any], Dict[str, str]) -> bool
+     groups = [[]]  # type: List[List[bool]]
+@@ -243,9 +282,15 @@ def _evaluate_markers(markers, environment):
+             if isinstance(lhs, Variable):
+                 lhs_value = _get_env(environment, lhs.value)
+                 rhs_value = rhs.value
++                lhs_value = _tauthon_value(
++                    environment, lhs.value, lhs_value, rhs_value
++                )
+             else:
+                 lhs_value = lhs.value
+                 rhs_value = _get_env(environment, rhs.value)
++                rhs_value = _tauthon_value(
++                    environment, rhs.value, rhs_value, lhs_value
++                )
+ 
+             groups[-1].append(_eval_op(lhs_value, op, rhs_value))
+         else:
