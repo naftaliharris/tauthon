@@ -47,6 +47,11 @@ recursive lists, sets and dictionaries should not be written (they will cause
 infinite loops).  The singletons :const:`None`, :const:`Ellipsis` and
 :exc:`StopIteration` can also be marshalled and unmarshalled.
 
+.. versionchanged:: 2.8
+   Code objects of Tauthon, which have the count of keyword-only arguments,
+   are written with a type code of their own.  Code objects of Python 2.7,
+   as in its ``.pyc`` files, are read as they are.
+
 .. warning::
 
    On machines where C's ``long int`` type has more than 32 bits (such as the

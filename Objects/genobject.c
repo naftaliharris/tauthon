@@ -737,7 +737,7 @@ _PyCoro_GetAwaitableIter(PyObject *o)
     }
 
     ot = Py_TYPE(o);
-    if (ot->tp_as_async != NULL) {
+    if (_PyType_AsAsync(ot) != NULL) {
         getter = ot->tp_as_async->am_await;
     }
     if (getter != NULL) {

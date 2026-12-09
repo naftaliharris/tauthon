@@ -892,6 +892,11 @@ PyNumber_Check(PyObject *o)
 /* New style number protocol support */
 
 #define NB_SLOT(x) offsetof(PyNumberMethods, x)
+/* Whether the PyNumberMethods of type t have the slot: types built with
+   the headers of Python 2.7 end before nb_matrix_multiply */
+#define NB_HAS_SLOT(t, slot) \
+    ((slot) < NB_SLOT(nb_matrix_multiply) || \
+     PyType_HasFeature((t), Py_TPFLAGS_HAVE_TAUTHON_SLOTS))
 #define NB_BINOP(nb_methods, slot) \
         (*(binaryfunc*)(& ((char*)nb_methods)[slot]))
 #define NB_TERNOP(nb_methods, slot) \
@@ -926,10 +931,12 @@ binary_op1(PyObject *v, PyObject *w, const int op_slot)
     binaryfunc slotv = NULL;
     binaryfunc slotw = NULL;
 
-    if (v->ob_type->tp_as_number != NULL && NEW_STYLE_NUMBER(v))
+    if (v->ob_type->tp_as_number != NULL && NEW_STYLE_NUMBER(v) &&
+        NB_HAS_SLOT(v->ob_type, op_slot))
         slotv = NB_BINOP(v->ob_type->tp_as_number, op_slot);
     if (w->ob_type != v->ob_type &&
-        w->ob_type->tp_as_number != NULL && NEW_STYLE_NUMBER(w)) {
+        w->ob_type->tp_as_number != NULL && NEW_STYLE_NUMBER(w) &&
+        NB_HAS_SLOT(w->ob_type, op_slot)) {
         slotw = NB_BINOP(w->ob_type->tp_as_number, op_slot);
         if (slotw == slotv)
             slotw = NULL;
@@ -960,7 +967,7 @@ binary_op1(PyObject *v, PyObject *w, const int op_slot)
         }
         if (err == 0) {
             PyNumberMethods *mv = v->ob_type->tp_as_number;
-            if (mv) {
+            if (mv && NB_HAS_SLOT(v->ob_type, op_slot)) {
                 binaryfunc slot;
                 slot = NB_BINOP(mv, op_slot);
                 if (slot) {
@@ -1284,7 +1291,7 @@ static PyObject *
 binary_iop1(PyObject *v, PyObject *w, const int iop_slot, const int op_slot)
 {
     PyNumberMethods *mv = v->ob_type->tp_as_number;
-    if (mv != NULL && HASINPLACE(v)) {
+    if (mv != NULL && HASINPLACE(v) && NB_HAS_SLOT(v->ob_type, iop_slot)) {
         binaryfunc slot = NB_BINOP(mv, iop_slot);
         if (slot) {
             PyObject *x = (slot)(v, w);

@@ -22,6 +22,34 @@ class CAPITest(unittest.TestCase):
     def test_buildvalue_N(self):
         _testcapi.test_buildvalue_N()
 
+    def test_type_of_python_27(self):
+        # a type built with the headers of Python 2.7 ends before
+        # tp_as_async and nb_matrix_multiply; the interpreter stops if it
+        # uses the slots that py27Type has there
+        t = _testcapi.py27Type
+        self.assertFalse(t.__flags__ & (1 << 11))
+        for name in ('__matmul__', '__rmatmul__', '__imatmul__',
+                     '__await__', '__aiter__', '__anext__'):
+            self.assertFalse(hasattr(t, name), name)
+        x = t()
+        with self.assertRaises(TypeError):
+            x @ x
+        with self.assertRaises(TypeError):
+            x @= x
+        class Sub(t):
+            pass
+        with self.assertRaises(TypeError):
+            Sub() @ Sub()
+        with self.assertRaises(TypeError):
+            1 @ t()
+        exec("async def wait(o):\n    await o\n", globals())
+        with self.assertRaises(TypeError):
+            wait(t()).send(None)
+        class Matmul(t):
+            def __matmul__(self, other):
+                return 42
+        self.assertEqual(Matmul() @ 1, 42)
+
 
 @unittest.skipUnless(threading, 'Threading required for this test.')
 class TestPendingCalls(unittest.TestCase):

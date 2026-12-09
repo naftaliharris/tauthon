@@ -1064,7 +1064,8 @@ unmarshal_code(const char *pathname, PyObject *data, time_t mtime)
         return NULL;
     }
 
-    if (get_uint32(buf) != (unsigned int)PyImport_GetMagicNumber()) {
+    if (get_uint32(buf) != (unsigned int)PyImport_GetMagicNumber() &&
+        get_uint32(buf) != (unsigned int)_PyImport_GetMagicNumber27()) {
         if (Py_VerboseFlag) {
             PySys_WriteStderr("# %s has bad magic\n",
                               pathname);

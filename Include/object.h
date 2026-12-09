@@ -271,6 +271,7 @@ typedef struct {
     /* Added in release 2.5 */
     unaryfunc nb_index;
 
+    /* Added in Tauthon; only if Py_TPFLAGS_HAVE_TAUTHON_SLOTS */
     binaryfunc nb_matrix_multiply;
     binaryfunc nb_inplace_matrix_multiply;
 } PyNumberMethods;
@@ -410,7 +411,7 @@ typedef struct _typeobject {
     /* Type attribute cache version tag. Added in version 2.6 */
     unsigned int tp_version_tag;
 
-    PyAsyncMethods *tp_as_async;
+    PyAsyncMethods *tp_as_async;  /* if Py_TPFLAGS_HAVE_TAUTHON_SLOTS */
 
 #ifdef COUNT_ALLOCS
     /* these must be last and never explicitly initialized */
@@ -619,6 +620,17 @@ manually remove this flag though!
 /* Set if the type allows subclassing */
 #define Py_TPFLAGS_BASETYPE (1L<<10)
 
+/* Set if the type object has tp_as_async and its PyNumberMethods have
+   nb_matrix_multiply and nb_inplace_matrix_multiply, the slots that
+   Tauthon added after those of Python 2.7.  Types built with the headers
+   of 2.7 end before them. */
+#define Py_TPFLAGS_HAVE_TAUTHON_SLOTS (1L<<11)
+
+/* The tp_as_async of a type, or NULL for a type without it */
+#define _PyType_AsAsync(t) \
+    (PyType_HasFeature((t), Py_TPFLAGS_HAVE_TAUTHON_SLOTS) ? \
+     (t)->tp_as_async : NULL)
+
 /* Set if the type is 'ready' -- fully initialized */
 #define Py_TPFLAGS_READY (1L<<12)
 
@@ -669,6 +681,7 @@ manually remove this flag though!
                  Py_TPFLAGS_HAVE_CLASS | \
                  Py_TPFLAGS_HAVE_STACKLESS_EXTENSION | \
                  Py_TPFLAGS_HAVE_INDEX | \
+                 Py_TPFLAGS_HAVE_TAUTHON_SLOTS | \
                  0)
 #define Py_TPFLAGS_DEFAULT_CORE (Py_TPFLAGS_DEFAULT_EXTERNAL | \
                  Py_TPFLAGS_HAVE_VERSION_TAG)

@@ -517,6 +517,17 @@ type objects) *must* have the :attr:`ob_size` field.
       :c:member:`~PyTypeObject.tp_cache`, :c:member:`~PyTypeObject.tp_subclasses`, and :c:member:`~PyTypeObject.tp_weaklist`.
 
 
+   .. data:: Py_TPFLAGS_HAVE_TAUTHON_SLOTS
+
+      If this bit is set, the type object has the field
+      :c:member:`~PyTypeObject.tp_as_async`, and its :c:type:`PyNumberMethods`
+      have :c:member:`~PyNumberMethods.nb_matrix_multiply` and
+      :c:member:`~PyNumberMethods.nb_inplace_matrix_multiply`, which Tauthon
+      added.  Types built with the headers of Python 2.7 end before them.
+
+      .. versionadded:: 2.8
+
+
    .. data:: Py_TPFLAGS_HEAPTYPE
 
       This bit is set when the type object itself is allocated on the heap.  In this
@@ -565,7 +576,8 @@ type objects) *must* have the :attr:`ob_size` field.
       the following bits: :const:`Py_TPFLAGS_HAVE_GETCHARBUFFER`,
       :const:`Py_TPFLAGS_HAVE_SEQUENCE_IN`, :const:`Py_TPFLAGS_HAVE_INPLACEOPS`,
       :const:`Py_TPFLAGS_HAVE_RICHCOMPARE`, :const:`Py_TPFLAGS_HAVE_WEAKREFS`,
-      :const:`Py_TPFLAGS_HAVE_ITER`, and :const:`Py_TPFLAGS_HAVE_CLASS`.
+      :const:`Py_TPFLAGS_HAVE_ITER`, :const:`Py_TPFLAGS_HAVE_CLASS` and
+      :const:`Py_TPFLAGS_HAVE_TAUTHON_SLOTS`.
 
 
 .. c:member:: char* PyTypeObject.tp_doc
@@ -1197,6 +1209,7 @@ Number Object Structures
             /* Added in release 2.5 */
             unaryfunc nb_index;
 
+            /* Added in Tauthon 2.8, if Py_TPFLAGS_HAVE_TAUTHON_SLOTS */
             binaryfunc nb_matrix_multiply;
             binaryfunc nb_inplace_matrix_multiply;
        } PyNumberMethods;

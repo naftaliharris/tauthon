@@ -459,6 +459,12 @@ What's new in Tauthon
 
     *More info: [BPO 5845](https://bugs.python.org/issue5845)*
 
+* ### Compiled Python 2.7 code
+
+    Tauthon runs the `.pyc` files of Python 2.7 as they are, with or without
+    their source, also from zip files: the bytecode of Python 2.7 is a
+    subset of Tauthon's. Tauthon writes `.pyc` files of its own.
+
 * ### module/function aliases and wrappers matching Python3's module renaming and reorganization
 
     *More info: [PR #128](https://github.com/naftaliharris/tauthon/pull/128)*

@@ -1,0 +1,7 @@
+Tauthon runs the ``.pyc`` files of Python 2.7, with or without their source,
+from zip files and as ``tauthon file.pyc``: LOAD_LOCALS, BUILD_CLASS and
+WITH_CLEANUP of Python 2.7 are back under their numbers, Tauthon's
+WITH_CLEANUP_START and LOAD_BUILD_CLASS move to free ones, and the importer
+takes the magic number of 2.7.  :mod:`runpy`, :mod:`pkgutil`,
+:mod:`modulefinder` and :mod:`pydoc` take such files too.  The magic number of
+Tauthon's own ``.pyc`` files changes to 62301.

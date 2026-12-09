@@ -508,6 +508,9 @@ Miscellaneous opcodes.
    used in the code for a class definition: After the class body is evaluated,
    the locals are passed to the class definition.
 
+   Tauthon runs this opcode in the bytecode of Python 2.7, but compiles
+   :opcode:`LOAD_BUILD_CLASS` instead.
+
 
 .. opcode:: RETURN_VALUE ()
 
@@ -550,6 +553,9 @@ Miscellaneous opcodes.
    Creates a new class object.  TOS is the methods dictionary, TOS1 the tuple of
    the names of the base classes, and TOS2 the class name.
 
+   Tauthon runs this opcode in the bytecode of Python 2.7, but compiles
+   :opcode:`LOAD_BUILD_CLASS` instead.
+
 
 .. opcode:: SETUP_WITH (delta)
 
@@ -583,6 +589,9 @@ Miscellaneous opcodes.
    call returns a 'true' value, this information is "zapped", to prevent
    ``END_FINALLY`` from re-raising the exception.  (But non-local gotos should
    still be resumed.)
+
+   Tauthon runs this opcode in the bytecode of Python 2.7, but compiles
+   :opcode:`WITH_CLEANUP_START` and :opcode:`WITH_CLEANUP_FINISH` instead.
 
    .. XXX explain the WHY stuff!
 

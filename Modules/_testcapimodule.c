@@ -3176,6 +3176,39 @@ static PyTypeObject awaitType = {
 };
 
 
+/* A type as built with the headers of Python 2.7, which end before
+   tp_as_async and nb_matrix_multiply: without
+   Py_TPFLAGS_HAVE_TAUTHON_SLOTS, Tauthon must not use these slots, which
+   init_testcapi() sets to functions that stop the interpreter. */
+
+static PyObject *
+py27Type_beyond_binary(PyObject *self, PyObject *other)
+{
+    Py_FatalError("slot after the PyNumberMethods of a Python 2.7 type used");
+    return NULL;
+}
+
+static PyObject *
+py27Type_beyond_unary(PyObject *self)
+{
+    Py_FatalError("tp_as_async of a Python 2.7 type used");
+    return NULL;
+}
+
+static PyAsyncMethods py27Type_beyond_async = {
+    py27Type_beyond_unary,    /* am_await */
+    py27Type_beyond_unary,    /* am_aiter */
+    py27Type_beyond_unary     /* am_anext */
+};
+
+static PyNumberMethods py27Type_as_number;
+
+static PyTypeObject py27Type = {
+    PyVarObject_HEAD_INIT(NULL, 0)
+    "py27Type",             /*tp_name*/
+    sizeof(PyObject),       /*tp_basicsize*/
+};
+
 PyMODINIT_FUNC
 init_testcapi(void)
 {
@@ -3201,6 +3234,19 @@ init_testcapi(void)
         return;
     Py_INCREF(&awaitType);
     PyModule_AddObject(m, "awaitType", (PyObject *)&awaitType);
+
+    py27Type_as_number.nb_matrix_multiply = py27Type_beyond_binary;
+    py27Type_as_number.nb_inplace_matrix_multiply = py27Type_beyond_binary;
+    py27Type.tp_as_number = &py27Type_as_number;
+    py27Type.tp_flags = (Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE |
+                         Py_TPFLAGS_CHECKTYPES) &
+                        ~Py_TPFLAGS_HAVE_TAUTHON_SLOTS;
+    py27Type.tp_new = PyType_GenericNew;
+    py27Type.tp_as_async = &py27Type_beyond_async;
+    if (PyType_Ready(&py27Type) < 0)
+        return;
+    Py_INCREF(&py27Type);
+    PyModule_AddObject(m, "py27Type", (PyObject *)&py27Type);
 
     PyModule_AddObject(m, "CHAR_MAX", PyInt_FromLong(CHAR_MAX));
     PyModule_AddObject(m, "CHAR_MIN", PyInt_FromLong(CHAR_MIN));
