@@ -169,7 +169,7 @@ static PyTypeObject _PyExc_BlockingIOError = {
     0,                          /* tp_alloc */
     0,                          /* tp_new */
 };
-PyObject *PyExc_BlockingIOError = (PyObject *)&_PyExc_BlockingIOError;
+PyObject *_PyIO_BlockingIOError = (PyObject *)&_PyExc_BlockingIOError;
 
 
 /*

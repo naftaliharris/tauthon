@@ -63,6 +63,25 @@ The following exceptions are only used as base classes for other exceptions.
       assign a special meaning to the elements of this tuple, while others are
       usually called only with a single string giving an error message.
 
+   .. method:: with_traceback(tb)
+
+      This method sets *tb* as the new traceback for the exception and returns
+      the exception object, as in Python 3.  Raising the exception goes on
+      from *tb*, as ``raise type(e), e, tb`` does::
+
+         try:
+             ...
+         except SomeException:
+             tb = sys.exc_info()[2]
+             raise OtherException(...).with_traceback(tb)
+
+      The traceback is kept in the exception's ``__traceback__`` attribute.
+      Unlike Python 3, Tauthon does not set ``__traceback__`` when an
+      exception is raised, so that exceptions do not keep frames alive in
+      code for Python 2.
+
+      .. versionadded:: 2.8
+
 
 .. exception:: Exception
 

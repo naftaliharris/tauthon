@@ -48,7 +48,6 @@ extern grammar _PyParser_Grammar; /* From graminit.c */
 /* Forward */
 static void initmain(void);
 static void initsite(void);
-static void initmod(char *);
 static PyObject *run_mod(mod_ty, const char *, PyObject *, PyObject *,
                           PyCompilerFlags *, PyArena *);
 static PyObject *run_pyc_file(FILE *, const char *, PyObject *, PyObject *,
@@ -287,8 +286,6 @@ Py_InitializeEx(int install_sigs)
 #ifdef WITH_THREAD
     _PyGILState_Init(interp, tstate);
 #endif /* WITH_THREAD */
-
-    initmod("_oserror");  /* Fine-grained OSError's */
 
     if (!Py_NoSiteFlag)
         initsite(); /* Module site */
@@ -735,14 +732,8 @@ initmain(void)
 static void
 initsite(void)
 {
-    initmod("site");
-}
-
-static void
-initmod(char *name)
-{
     PyObject *m;
-    m = PyImport_ImportModule(name);
+    m = PyImport_ImportModule("site");
     if (m == NULL) {
         PyErr_Print();
         Py_Finalize();
@@ -1348,7 +1339,8 @@ static const char cause_message[] =
 static PyObject *
 chaining_attr(PyObject *exc, const char *name)
 {
-    PyObject **dictptr = _PyObject_GetDictPtr(exc);
+    PyObject **dictptr = PyInstance_Check(exc) ?
+        &((PyInstanceObject *)exc)->in_dict : _PyObject_GetDictPtr(exc);
     if (dictptr == NULL || *dictptr == NULL || !PyDict_Check(*dictptr))
         return NULL;
     return PyDict_GetItemString(*dictptr, name);
@@ -1365,8 +1357,7 @@ print_exception_recursive(PyObject *f, PyObject *exception, PyObject *value,
     int err = 0, res;
     PyObject *suppress, *cause, *cause_tb, *value_id, *cause_id;
 
-    if (seen != NULL &&
-        PyObject_TypeCheck(value, (PyTypeObject *)PyExc_BaseException)) {
+    if (seen != NULL && PyExceptionInstance_Check(value)) {
         value_id = PyLong_FromVoidPtr(value);
         if (value_id == NULL || PySet_Add(seen, value_id) == -1)
             PyErr_Clear();
@@ -1374,9 +1365,7 @@ print_exception_recursive(PyObject *f, PyObject *exception, PyObject *value,
             suppress = chaining_attr(value, "__suppress_context__");
             cause = chaining_attr(value, "__cause__");
             if (suppress != NULL && PyObject_IsTrue(suppress) > 0 &&
-                cause != NULL &&
-                PyObject_TypeCheck(cause,
-                                   (PyTypeObject *)PyExc_BaseException)) {
+                cause != NULL && PyExceptionInstance_Check(cause)) {
                 cause_id = PyLong_FromVoidPtr(cause);
                 if (cause_id == NULL) {
                     res = -1;
@@ -1394,7 +1383,7 @@ print_exception_recursive(PyObject *f, PyObject *exception, PyObject *value,
                         cause_tb = NULL;
                     Py_XINCREF(cause_tb);
                     print_exception_recursive(
-                        f, (PyObject *)Py_TYPE(cause), cause, cause_tb,
+                        f, PyExceptionInstance_Class(cause), cause, cause_tb,
                         seen);
                     Py_XDECREF(cause_tb);
                     Py_DECREF(cause);

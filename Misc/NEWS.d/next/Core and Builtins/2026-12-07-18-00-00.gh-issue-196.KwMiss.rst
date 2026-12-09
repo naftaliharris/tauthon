@@ -1,0 +1,4 @@
+A call that lacks keyword-only arguments reports them in the words of Python
+3: ``f() missing 2 required keyword-only arguments: 'b' and 'c'``, instead of
+``f() needs keyword only argument b``.  Messages about positional arguments
+stay those of Python 2.7.

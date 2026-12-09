@@ -718,6 +718,21 @@ class TestOneTrickPonyABCs(ABCTestCase):
         self.assertEqual(2, mgen.send(2))
         self.assertIsNone(mgen.close())
         self.assertRaises(ValueError, mgen.throw, ValueError)
+        try:
+            raise ValueError("first")
+        except ValueError:
+            tb = sys.exc_info()[2]
+        try:
+            mgen.throw(ValueError, ValueError("second"), tb)
+        except ValueError as e:
+            self.assertEqual(str(e), "second")
+            # the traceback passed goes on from where throw() raises it
+            t = sys.exc_info()[2]
+            while t is not None and t is not tb:
+                t = t.tb_next
+            self.assertIs(t, tb)
+        else:
+            self.fail("No exception raised")
         self.assertRaisesRegexp(ValueError, "^huhu$",
                                mgen.throw, ValueError, ValueError("huhu"))
         self.assertRaises(StopIteration, mgen.throw, StopIteration())

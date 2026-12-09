@@ -16,6 +16,21 @@ BaseException
       |    +-- EnvironmentError
       |    |    +-- IOError
       |    |    +-- OSError
+      |    |         +-- BlockingIOError
+      |    |         +-- ChildProcessError
+      |    |         +-- ConnectionError
+      |    |         |    +-- BrokenPipeError
+      |    |         |    +-- ConnectionAbortedError
+      |    |         |    +-- ConnectionRefusedError
+      |    |         |    +-- ConnectionResetError
+      |    |         +-- FileExistsError
+      |    |         +-- FileNotFoundError
+      |    |         +-- InterruptedError
+      |    |         +-- IsADirectoryError
+      |    |         +-- NotADirectoryError
+      |    |         +-- PermissionError
+      |    |         +-- ProcessLookupError
+      |    |         +-- TimeoutError
       |    |         +-- WindowsError (Windows)
       |    |         +-- VMSError (VMS)
       |    +-- EOFError

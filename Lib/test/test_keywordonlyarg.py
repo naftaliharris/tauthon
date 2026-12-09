@@ -80,6 +80,29 @@ class KeywordOnlyArgTestCase(unittest.TestCase):
         except TypeError:
             pass
 
+    def testMissingKeywordOnlyArguments(self):
+        # the message of Python 3; positional arguments keep that of 2.7
+        def f(a, *, b, c, d=4, e):
+            pass
+        def g(*, x):
+            pass
+        def h(*, x, y):
+            pass
+        for func, message in [
+                (f, "f() missing 3 required keyword-only arguments: "
+                    "'b', 'c', and 'e'"),
+                (g, "g() missing 1 required keyword-only argument: 'x'"),
+                (h, "h() missing 2 required keyword-only arguments: "
+                    "'x' and 'y'")]:
+            with self.assertRaises(TypeError) as cm:
+                func(1) if func is f else func()
+            self.assertEqual(str(cm.exception), message)
+        # as in Python 3, missing positional arguments are reported first
+        with self.assertRaises(TypeError) as cm:
+            f()
+        self.assertEqual(str(cm.exception),
+                         "f() takes exactly 1 positional argument (0 given)")
+
     def testFunctionCall(self):
         self.assertEquals(1, posonly_sum(1))
         self.assertEquals(1+2, posonly_sum(1,**{"2":2}))

@@ -1,0 +1,7 @@
+Add :meth:`BaseException.with_traceback` of Python 3: it sets
+``__traceback__`` and returns the exception, and raising an exception that
+carries a traceback in ``__traceback__`` goes on from it, as the
+three-argument ``raise`` statement does.
+Exceptions still do not get ``__traceback__`` when they are raised.  This also
+fixes the ``throw()`` method of :class:`collections.Generator` and
+:class:`collections.Coroutine` when given a traceback.
