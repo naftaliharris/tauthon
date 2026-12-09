@@ -10,7 +10,9 @@ Tauthon and produce the same output. [But with Tauthon, that code can now use
 some of the new features from Python
 3.x.](https://www.naftaliharris.com/blog/why-making-python-2.8/)
 
-Virtualenv support is provided by an external plugin: [virtualenv-tauthon](https://github.com/stefantalpalaru/virtualenv-tauthon).
+Virtual environments: Tauthon has the `venv` module (see below), and
+[virtualenv-tauthon](https://github.com/stefantalpalaru/virtualenv-tauthon)
+adds Tauthon to virtualenv.
 
 What's new in Tauthon
 -------------------------
@@ -226,20 +228,31 @@ What's new in Tauthon
 * ### "raise ... from ..." Syntax
 
     ```python
-    >>> try:
-    ...     {}['config']
-    ... except KeyError as e:
-    ...     raise RuntimeError('no configuration') from e
+    >>> class ConfigError(Exception): pass
     ...
+    >>> def load(config):
+    ...     try:
+    ...         return config['path']
+    ...     except KeyError as e:
+    ...         raise ConfigError('no path in the configuration') from e
+    ...
+    >>> try:
+    ...     load({})
+    ... except ConfigError as e:
+    ...     print repr(e.__cause__)
+    ...
+    KeyError('path',)
+    >>> load({})
     Traceback (most recent call last):
-      File "<stdin>", line 2, in <module>
-    KeyError: 'config'
+      File "<stdin>", line 3, in load
+    KeyError: 'path'
 
     The above exception was the direct cause of the following exception:
 
     Traceback (most recent call last):
-      File "<stdin>", line 4, in <module>
-    RuntimeError: no configuration
+      File "<stdin>", line 1, in <module>
+      File "<stdin>", line 5, in load
+    __main__.ConfigError: no path in the configuration
     ```
 
     `raise ... from None` leaves the cause out. The exception gets
@@ -337,7 +350,7 @@ What's new in Tauthon
 
     Caveat: As you can see from the example, to maintain full backwards
     compatibility Tauthon does not raise these new OSErrors. Rather it gives
-    you fine-grained OSErrors that you can catch them with, as an alternative to
+    you fine-grained OSErrors that you can catch, as an alternative to
     checking errno.
 
     *More info: [PEP 3151](https://www.python.org/dev/peps/pep-3151/),
@@ -438,7 +451,18 @@ What's new in Tauthon
 * ### "selectors" Module
 
     ```python
-    >>> import selectors
+    >>> import selectors, socket
+    >>> sel = selectors.DefaultSelector()
+    >>> def on_read(conn):
+    ...     print 'got', conn.recv(100)
+    ...
+    >>> a, b = socket.socketpair()
+    >>> key = sel.register(a, selectors.EVENT_READ, on_read)
+    >>> b.sendall(b'hello')
+    >>> for key, events in sel.select(timeout=1):
+    ...     key.data(key.fileobj)
+    ...
+    got hello
     ```
 
     *More info: [API Docs](https://docs.python.org/3/library/selectors.html)*
@@ -455,15 +479,108 @@ What's new in Tauthon
 
     *More info: [API Docs](https://docs.python.org/3/library/hashlib.html#sha-3-and-shake)*
 
+* ### "venv" Module
+
+    ```
+    $ tauthon -m venv env
+    $ . env/bin/activate
+    (env) $ pip install six
+    (env) $ python -c 'import six'
+    ```
+
+    *More info: [PEP 405](https://www.python.org/dev/peps/pep-0405/),
+                [API Docs](https://docs.python.org/3/library/venv.html)*
+
+* ### Extraction Filters in "tarfile"
+
+    ```python
+    >>> import tarfile
+    >>> with tarfile.open('download.tar.gz') as tar:
+    ...     tar.extractall('dest', filter='data')
+    ...
+    >>> tarfile.open('evil.tar').extractall('dest', filter='data')
+    Traceback (most recent call last):
+      ...
+    tarfile.OutsideDestinationError: '../evil.sh' would be extracted to '/home/me/evil.sh', which is outside the destination
+    ```
+
+    Caveat: Without `filter`, archives are extracted as in Python 2.7.
+
+    *More info: [PEP 706](https://www.python.org/dev/peps/pep-0706/),
+                [API Docs](https://docs.python.org/3/library/tarfile.html#tarfile-extraction-filter)*
+
+* ### "CodeType.replace()"
+
+    ```python
+    >>> def make_getter(name):
+    ...     def getter(obj):
+    ...         return obj[name]
+    ...     getter.__code__ = getter.__code__.replace(co_name='get_' + name)
+    ...     return getter
+    ...
+    >>> get_id = make_getter('id')
+    >>> get_id({})
+    Traceback (most recent call last):
+      File "<stdin>", line 1, in <module>
+      File "<stdin>", line 3, in get_id
+    KeyError: 'id'
+    ```
+
+    *More info: [API Docs](https://docs.python.org/3/library/types.html#types.CodeType.replace)*
+
+* ### Python 3 Names in "unittest"
+
+    ```python
+    >>> import unittest
+    >>> class Test(unittest.TestCase):
+    ...     def runTest(self): pass
+    ...
+    >>> t = Test()
+    >>> t.assertCountEqual([1, 2, 2], [2, 1, 2])
+    >>> with t.assertRaisesRegex(ValueError, 'invalid literal'):
+    ...     int('x')
+    ...
+    >>> t.assertRegex('Tauthon', r'\d')
+    Traceback (most recent call last):
+      ...
+    AssertionError: Regexp didn't match: '\\d' not found in 'Tauthon'
+    ```
+
+    *More info: [API Docs](https://docs.python.org/3/library/unittest.html#unittest.TestCase.assertCountEqual)*
+
 * ### UTF-8 as the default source encoding
+
+    ```
+    $ cat greet.py
+    print "Grüße", len(u"Grüße")
+    $ tauthon greet.py
+    Grüße 5
+    ```
 
     *More info: [PEP 3120](https://www.python.org/dev/peps/pep-3120/)*
 
 * ### monotonic time, performance counter, and process time functions
 
+    ```python
+    >>> import time
+    >>> start = time.perf_counter()
+    >>> time.sleep(0.25)
+    >>> print 'took %.2f s' % (time.perf_counter() - start)
+    took 0.25 s
+    >>> deadline = time.monotonic() + 5   # unaffected by changes of the system clock
+    >>> cpu = time.process_time()         # CPU time of this process
+    ```
+
     *More info: [PEP 418](https://www.python.org/dev/peps/pep-0418/)*
 
 * ### tab completion enabled by default in the interactive interpreter
+
+    ```python
+    >>> import os
+    >>> os.pa<Tab><Tab>
+    os.pardir           os.path             os.pathconf(        os.pathconf_names   os.pathsep
+    ```
+
 
     *More info: [BPO 5845](https://bugs.python.org/issue5845)*
 
