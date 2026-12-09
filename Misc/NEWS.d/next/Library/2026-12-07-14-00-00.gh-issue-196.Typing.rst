@@ -1,0 +1,4 @@
+:func:`typing.get_type_hints` returns the type hints of Tauthon's annotations
+instead of None, and :mod:`typing` has :class:`typing.Awaitable`,
+:class:`typing.Coroutine`, :class:`typing.AsyncIterable`,
+:class:`typing.AsyncIterator` and :class:`typing.AsyncGenerator`.

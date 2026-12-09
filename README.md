@@ -261,7 +261,15 @@ What's new in Tauthon
     typing.List[typing.Dict[str, int]]
     >>> def wordcount(words:List[str]) -> Dict[str, int]:
     ...     return collections.Counter(words)
+    ...
+    >>> from typing import get_type_hints
+    >>> get_type_hints(wordcount) == {'words': List[str], 'return': Dict[str, int]}
+    True
     ```
+
+    The module is that of the typing 3.10.0.0 backport for Python 2 (with
+    Protocol, Literal, TypedDict, Final and the like), with `get_type_hints()`
+    and the types of coroutines and asynchronous iterators of Python 3.
 
     *More info: [PEP 483](https://www.python.org/dev/peps/pep-0483/),
                 [PEP 484](https://www.python.org/dev/peps/pep-0484/),
@@ -466,6 +474,18 @@ What's new in Tauthon
     subset of Tauthon's. Tauthon writes `.pyc` files of its own.
 
 * ### module/function aliases and wrappers matching Python3's module renaming and reorganization
+
+    ```python
+    >>> from urllib.parse import urlencode
+    >>> from html.parser import HTMLParser
+    >>> from http.client import HTTPSConnection, NOT_FOUND
+    >>> from collections.abc import Mapping
+    >>> from itertools import zip_longest
+    ```
+
+    The modules offer everything the Python 2 modules do, as the future
+    package does under these names on Python 2.7, so code for Python 2 that
+    uses future runs unchanged.
 
     *More info: [PR #128](https://github.com/naftaliharris/tauthon/pull/128)*
 

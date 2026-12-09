@@ -1,0 +1,6 @@
+The modules under the names of Python 3 offer everything that the Python 2
+modules do, as the future package does under these names on Python 2.7, whose
+modules they hide: :mod:`html.parser` is new, :mod:`http.client` has
+``HTTPSConnection``, ``HTTPMessage``, the status codes and the port numbers,
+:mod:`http.cookies` has ``SmartCookie``, ``SerialCookie`` and ``Cookie``, and
+:mod:`http.server` has ``_url_collapse_path``.
