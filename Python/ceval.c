@@ -2517,10 +2517,19 @@ PyEval_EvalFrameEx(PyFrameObject *f, int throwflag)
             }
 
             bc = PyObject_GetItem(f->f_builtins, __build_class__);
-            if (bc == NULL) {
-                if (PyErr_ExceptionMatches(PyExc_KeyError))
+            if (bc == NULL && PyErr_ExceptionMatches(PyExc_KeyError)) {
+                /* A class statement of Python 2.7 does not need
+                   __builtins__, so code run with builtins of its own, as
+                   RestrictedPython does, gets the interpreter's */
+                PyErr_Clear();
+                bc = PyDict_GetItem(tstate->interp->builtins,
+                                    __build_class__);
+                Py_XINCREF(bc);
+                if (bc == NULL)
                     PyErr_SetString(PyExc_NameError,
                                     "__build_class__ not found");
+            }
+            if (bc == NULL) {
                 why = WHY_EXCEPTION;
                 break;
             }

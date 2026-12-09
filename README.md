@@ -137,6 +137,11 @@ What's new in Tauthon
     OrderedDict([('__module__', '__main__'), ('first', <function first at 0x1007ef568>), ('second', <function second at 0x10131b060>), ('third', <function third at 0x10131b118>), ('foo', 'bar')])
     ```
 
+    `__prepare__` is called for class statements with `metaclass=` or another
+    keyword, and for the subclasses of such classes. Class statements of
+    Python 2, also with `__metaclass__`, build their class in a plain dict
+    and pick their metaclass as Python 2.7 does.
+
     *More info: [PEP 3115](https://www.python.org/dev/peps/pep-3115/),
                 [Introduction to Metaclasses (in Python 2.x)](http://stackoverflow.com/a/6581949),
                 [API Docs (Python 3.x)](https://docs.python.org/3/reference/datamodel.html#metaclasses)*

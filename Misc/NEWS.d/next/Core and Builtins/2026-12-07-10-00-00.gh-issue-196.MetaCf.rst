@@ -1,0 +1,5 @@
+A class statement without a ``metaclass`` keyword picks and calls its
+metaclass as in Python 2.7 again: a ``__metaclass__`` in the class body that
+resolves a conflict between the metaclasses of the bases works, a function as
+``__metaclass__`` is called, and a TypeError from the metaclass starts with
+"Error when calling the metaclass bases".

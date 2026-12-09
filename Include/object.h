@@ -586,6 +586,15 @@ manually remove this flag though!
  * API will still compile but the objects will not be tracked by the GC. */
 #define Py_TPFLAGS_GC 0 /* used to be (1L<<2) */
 
+/* The heap type came from a class statement in the syntax of Python 3
+   (with a metaclass or other keyword).  Class statements without keyword
+   call __prepare__ of the metaclass only when a base derives from such a
+   class, so that Python 2 code builds its classes as in Python 2.7.
+   Internal; set by __build_class__ on heap types only, so it can reuse
+   the bit of the old Py_TPFLAGS_GC, which no static type built for
+   Python 2.2 or later sets. */
+#define Py_TPFLAGS_PY3_CLASS (1L<<2)
+
 /* PySequenceMethods and PyNumberMethods contain in-place operators */
 #define Py_TPFLAGS_HAVE_INPLACEOPS (1L<<3)
 

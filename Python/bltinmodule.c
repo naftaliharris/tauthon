@@ -32,6 +32,31 @@ static PyObject *filterunicode(PyObject *, PyObject *);
 #endif
 static PyObject *filtertuple (PyObject *, PyObject *);
 
+/* Whether a base, or a class in its MRO, came from a class statement in
+   the syntax of Python 3 */
+static int
+has_py3_base(PyObject *bases)
+{
+    Py_ssize_t i, j;
+
+    for (i = 0; i < PyTuple_GET_SIZE(bases); i++) {
+        PyObject *base = PyTuple_GET_ITEM(bases, i), *mro;
+        if (!PyType_Check(base))
+            continue;
+        mro = ((PyTypeObject *)base)->tp_mro;
+        if (mro == NULL || !PyTuple_Check(mro))
+            continue;
+        for (j = 0; j < PyTuple_GET_SIZE(mro); j++) {
+            PyObject *t = PyTuple_GET_ITEM(mro, j);
+            if (PyType_Check(t) &&
+                PyType_HasFeature((PyTypeObject *)t, Py_TPFLAGS_HEAPTYPE) &&
+                PyType_HasFeature((PyTypeObject *)t, Py_TPFLAGS_PY3_CLASS))
+                return 1;
+        }
+    }
+    return 0;
+}
+
 static PyObject *
 builtin___build_class__(PyObject *self, PyObject *args, PyObject *kwds)
 {
@@ -41,6 +66,7 @@ builtin___build_class__(PyObject *self, PyObject *args, PyObject *kwds)
     Py_ssize_t nargs;
     int isclass = 0;   /* initialize to prevent gcc warning */
     int meta_from_kws = 0;
+    int py3 = 0;    /* Python 3 syntax, here or in a base */
     PyObject *margs;
 
     /* A metaclass is used in two ways during class creation:
@@ -54,6 +80,11 @@ builtin___build_class__(PyObject *self, PyObject *args, PyObject *kwds)
      * For backwards compatibility, we then use the logic from Python 2 to
      * select the metaclass ("meta2") for (2), unless the programmer explicitly
      * specified a metaclass with class MyClass(metaclass=...).
+     *
+     * (1) is only for classes in the syntax of Python 3: the class statement
+     * has a metaclass or other keyword, or a base came from such a statement.
+     * Other class statements are those of Python 2, which builds them in a
+     * plain dict, and so does Tauthon.
      */
 
     assert(args != NULL);
@@ -83,6 +114,7 @@ builtin___build_class__(PyObject *self, PyObject *args, PyObject *kwds)
     bases = PyTuple_GetSlice(args, 2, nargs);
     if (bases == NULL)
         return NULL;
+    py3 = kwds != NULL && PyDict_Size(kwds) > 0;
 
     if (kwds == NULL) {
         meta = NULL;
@@ -122,9 +154,14 @@ builtin___build_class__(PyObject *self, PyObject *args, PyObject *kwds)
         isclass = 1;  /* meta is really a class */
     }
 
-    if (isclass) {
+    if (!py3)
+        py3 = has_py3_base(bases);
+
+    if (py3 && isclass) {
         /* meta is really a class, so check for a more derived
-           metaclass, or possible metaclass conflicts: */
+           metaclass, or possible metaclass conflicts.  (Python 2 leaves
+           that to the metaclass it calls below, and so does Tauthon for
+           class statements of Python 2.) */
 
         winner = (PyObject *)_PyType_CalculateMetaclass((PyTypeObject *)meta,
                                                         bases);
@@ -143,8 +180,9 @@ builtin___build_class__(PyObject *self, PyObject *args, PyObject *kwds)
     }
     /* else: meta is not a class, so we cannot do the metaclass
        calculation, so we will use the explicitly given object as it is */
-    prep = PyObject_GetAttrString(meta, "__prepare__");
-    if (prep == NULL) {
+    if (!py3)
+        ns = PyDict_New();
+    else if ((prep = PyObject_GetAttrString(meta, "__prepare__")) == NULL) {
         if (PyErr_ExceptionMatches(PyExc_AttributeError)) {
             PyErr_Clear();
             ns = PyDict_New();
@@ -210,8 +248,34 @@ builtin___build_class__(PyObject *self, PyObject *args, PyObject *kwds)
             cls = PyEval_CallObjectWithKeywords(meta2, margs, mkw);
             Py_DECREF(margs);
         }
+        if (cls == NULL && !py3 &&
+            PyErr_ExceptionMatches(PyExc_TypeError)) {
+            /* As in Python 2.7: a TypeError here likely means that a base
+               is not a class (the random module instead of the
+               random.random type, say); say so. */
+            PyObject *ptype, *pvalue, *ptraceback;
+
+            PyErr_Fetch(&ptype, &pvalue, &ptraceback);
+            if (PyString_Check(pvalue)) {
+                PyObject *newmsg;
+                newmsg = PyString_FromFormat(
+                    "Error when calling the metaclass bases\n"
+                    "    %s",
+                    PyString_AS_STRING(pvalue));
+                if (newmsg != NULL) {
+                    Py_DECREF(pvalue);
+                    pvalue = newmsg;
+                }
+            }
+            PyErr_Restore(ptype, pvalue, ptraceback);
+        }
         if (cls != NULL && PyCell_Check(cell))
             PyCell_Set(cell, cls);
+        /* mark classes of Python 3 syntax for their subclasses */
+        if (cls != NULL && kwds != NULL && PyDict_Size(kwds) > 0 &&
+            PyType_Check(cls) &&
+            PyType_HasFeature((PyTypeObject *)cls, Py_TPFLAGS_HEAPTYPE))
+            ((PyTypeObject *)cls)->tp_flags |= Py_TPFLAGS_PY3_CLASS;
         Py_DECREF(cell);
         Py_DECREF(meta2);
     }
