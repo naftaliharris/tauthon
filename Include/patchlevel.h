@@ -29,6 +29,11 @@
 #define PY_VERSION      	"2.8.5+"
 /*--end constants--*/
 
+/* The release of Python 2.7 that Tauthon is compatible with: compared with
+   a 2.x version other than Tauthon's own, sys.version_info compares as this
+   release, so that version checks written for Python 2.7 accept Tauthon. */
+#define PY_COMPAT27_MICRO_VERSION	18
+
 /* Subversion Revision number of this file (not of the repository). Empty
    since Mercurial migration. */
 #define PY_PATCHLEVEL_REVISION  ""

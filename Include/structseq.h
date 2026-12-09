@@ -26,6 +26,13 @@ PyAPI_FUNC(void) PyStructSequence_InitType(PyTypeObject *type,
 
 PyAPI_FUNC(PyObject *) PyStructSequence_New(PyTypeObject* type);
 
+/* PyStructSequence_InitType() in two steps, to set further slots before
+   the type is readied (internal) */
+PyAPI_FUNC(void) _PyStructSequence_PrepareType(PyTypeObject *type,
+                                               PyStructSequence_Desc *desc);
+PyAPI_FUNC(void) _PyStructSequence_FinishType(PyTypeObject *type,
+                                              PyStructSequence_Desc *desc);
+
 typedef struct {
 	PyObject_VAR_HEAD
 	PyObject *ob_item[1];

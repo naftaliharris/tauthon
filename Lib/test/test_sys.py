@@ -2,9 +2,11 @@
 import unittest, test.test_support
 from test.script_helper import assert_python_ok, assert_python_failure
 import cStringIO
+import copy
 import gc
 import operator
 import os
+import pickle
 import struct
 import sys
 
@@ -424,6 +426,39 @@ class SysModuleTest(unittest.TestCase):
         self.assertTrue(vi > (1,0,0))
         self.assertIsInstance(sys.float_repr_style, str)
         self.assertIn(sys.float_repr_style, ('short', 'legacy'))
+
+    def test_version_info_compat27(self):
+        # Compared with a 2.x version other than Tauthon's own,
+        # sys.version_info and the tuples sliced from its start compare as
+        # 2.7.18, so that version checks written for Python 2.7 accept
+        # Tauthon; compared with any other version, as Tauthon's version.
+        vi = sys.version_info
+        compat27 = (2, 7, 18, 'final', 0)
+        versions = [(2,), (3,), (4,), (2, 7, 9), tuple(vi[:2]), tuple(vi[:3])]
+        versions += [(2, minor) for minor in range(10) if minor != vi.minor]
+        versions += [(3, minor) for minor in range(20)]
+        ops = [operator.lt, operator.le, operator.eq, operator.ne,
+               operator.gt, operator.ge]
+        for n in range(1, 6):
+            v = vi if n == 5 else vi[:n]
+            for other in versions:
+                as27 = other[0] == 2 and other[1:2] != (vi.minor,)
+                expected = (compat27 if as27 else tuple(vi))[:n]
+                for op in ops:
+                    self.assertEqual(op(v, other), op(expected, other))
+                    self.assertEqual(op(other, v), op(other, expected))
+        # other slices are plain tuples
+        self.assertIs(type(vi[1:]), tuple)
+        # as values, prefixes are Tauthon's version as plain tuples
+        own = (vi.major, vi.minor)
+        self.assertEqual(repr(vi[:2]), repr(own))
+        self.assertEqual(hash(vi[:2]), hash(own))
+        for proto in range(pickle.HIGHEST_PROTOCOL + 1):
+            p = pickle.loads(pickle.dumps(vi[:2], proto))
+            self.assertIs(type(p), tuple)
+            self.assertEqual(p, own)
+        self.assertIs(type(copy.copy(vi[:2])), tuple)
+        self.assertIs(type(copy.deepcopy(vi[:2])), tuple)
 
     def test_43581(self):
         # Can't use sys.stdout, as this is a cStringIO object when

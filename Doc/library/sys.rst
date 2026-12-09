@@ -1121,6 +1121,20 @@ always available.
    .. versionchanged:: 2.7
       Added named component attributes
 
+   .. versionchanged:: 2.8
+      Version checks written for Python 2.7 accept Tauthon: compared with a
+      2.x version other than Tauthon's own, such as ``(2, 7)`` or ``(2, 7,
+      9)``, ``version_info`` and the tuples sliced from its start, such as
+      ``version_info[:2]``, compare as 2.7.18, the release of Python 2.7 that
+      Tauthon is compatible with.  ``sys.version_info[:2] == (2, 7)`` is true
+      and ``sys.version_info[:2] > (2, 7)`` is false, as on Python 2.7.
+      Compared with Tauthon's own version, such as ``(2, 8)``, and with any
+      other version, they compare as Tauthon's version, which they also show
+      and give as values (``version_info[:2]`` hashes, pickles and formats as
+      Tauthon's version).  The tuples sliced from its start are of a subtype
+      of :class:`tuple`; pickling and copying them gives plain tuples.  Code
+      that asks for Tauthon can also use :data:`sys.implementation`.
+
 
 .. data:: warnoptions
 

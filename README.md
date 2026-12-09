@@ -10,6 +10,11 @@ Tauthon and produce the same output. [But with Tauthon, that code can now use
 some of the new features from Python
 3.x.](https://www.naftaliharris.com/blog/why-making-python-2.8/)
 
+Version checks written for Python 2.7 accept Tauthon: compared with a 2.x
+version other than its own, `sys.version_info` compares as 2.7.18, so that
+`sys.version_info[:2] == (2, 7)` is true, while it shows and compares as
+Tauthon's version otherwise (`sys.version_info >= (2, 8)` is true too).
+
 Virtual environments: Tauthon has the `venv` module (see below), and
 [virtualenv-tauthon](https://github.com/stefantalpalaru/virtualenv-tauthon)
 adds Tauthon to virtualenv.

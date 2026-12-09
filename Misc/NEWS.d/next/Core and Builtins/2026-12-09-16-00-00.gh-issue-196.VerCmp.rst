@@ -1,0 +1,6 @@
+Version checks written for Python 2.7 accept Tauthon: compared with a 2.x
+version other than Tauthon's own, :data:`sys.version_info` and the tuples
+sliced from its start compare as 2.7.18, so that ``sys.version_info[:2] ==
+(2, 7)`` is true and ``sys.version_info[:2] > (2, 7)`` false, as on Python
+2.7; lxml's setup.py and PyInstaller 3.6 no longer reject Tauthon.  Compared
+with 2.8 and other versions, and as values, they remain Tauthon's version.
