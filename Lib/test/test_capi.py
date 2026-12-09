@@ -169,6 +169,29 @@ class TestThreadState(unittest.TestCase):
         t.join()
 
 
+class VersionForPy27ModulesTest(unittest.TestCase):
+
+    def test_version(self):
+        # Extension modules built for Python 2.7 call PySys_GetObject() and
+        # Py_GetVersion() under their names of 2.7 and see 2.7.18, so that
+        # their checks of the version pass; those built with Tauthon's
+        # headers see Tauthon's version, as Python code does.
+        version = _testcapi.get_version_py27()
+        self.assertTrue(version.startswith('2.7.18 ('), version)
+        self.assertEqual(version.split(' ', 1)[1],
+                         sys.version.split(' ', 1)[1])
+        self.assertEqual(_testcapi.sys_getobject_py27('version'), version)
+        version_info = _testcapi.sys_getobject_py27('version_info')
+        self.assertIs(type(version_info), type(sys.version_info))
+        self.assertEqual(tuple(version_info), (2, 7, 18, 'final', 0))
+        self.assertEqual(version_info.minor, 7)
+        self.assertEqual(_testcapi.sys_getobject_py27('hexversion'),
+                         0x020712f0)
+        self.assertIs(_testcapi.sys_getobject_py27('path'), sys.path)
+        self.assertIsNone(_testcapi.sys_getobject_py27('no such name'))
+        self.assertNotEqual(sys.hexversion, 0x020712f0)
+
+
 class Test_testcapi(unittest.TestCase):
     locals().update((name, getattr(_testcapi, name))
                     for name in dir(_testcapi)
@@ -177,7 +200,8 @@ class Test_testcapi(unittest.TestCase):
 
 def test_main():
     support.run_unittest(CAPITest, TestPendingCalls,
-                         TestThreadState, TestGetIndices, Test_testcapi)
+                         TestThreadState, TestGetIndices, Test_testcapi,
+                         VersionForPy27ModulesTest)
 
 if __name__ == "__main__":
     test_main()

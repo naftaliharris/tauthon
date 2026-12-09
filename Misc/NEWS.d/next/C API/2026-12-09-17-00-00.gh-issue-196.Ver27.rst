@@ -1,0 +1,10 @@
+Extension modules built for Python 2.7 see the version of Python 2.7.18 in
+:c:func:`Py_GetVersion` and in ``version``, ``version_info`` and ``hexversion``
+of :c:func:`PySys_GetObject`, so that their checks of the version pass: cffi
+1.15 built for 2.7 no longer refuses to load, and Cython modules no longer warn
+that the compile-time version does not match.  Tauthon's headers turn the two
+functions into :c:func:`Py_GetVersion28` and :c:func:`PySys_GetObject28`,
+which give Tauthon's own version; the functions under their names of 2.7
+remain for modules built for 2.7.  Modules built with the headers of an earlier
+Tauthon that compare the version they run on with the one they were built for,
+as cffi does, have to be built again.

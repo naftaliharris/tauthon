@@ -212,6 +212,20 @@ Process-wide parameters
    period.  The returned string points into static storage; the caller should not
    modify its value.  The value is available to Python code as ``sys.version``.
 
+   .. versionchanged:: 2.8
+      Extension modules built for Python 2.7 get the version of Python
+      2.7.18, the release Tauthon is compatible with, in this format, so that
+      their checks of the version pass; see :c:func:`PySys_GetObject`.
+
+
+.. c:function:: const char* Py_GetVersion28()
+
+   Return the version of this interpreter, as :c:func:`Py_GetVersion` does
+   for modules built with Tauthon's headers, which call this function under
+   that name.
+
+   .. versionadded:: 2.8
+
 
 .. c:function:: const char* Py_GetPlatform()
 

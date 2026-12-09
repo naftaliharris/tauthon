@@ -61,6 +61,28 @@ accessible to C code.  They all work with the current interpreter thread's
    Return the object *name* from the :mod:`sys` module or *NULL* if it does
    not exist, without setting an exception.
 
+   .. versionchanged:: 2.8
+      Extension modules built for Python 2.7 get ``"version"``,
+      ``"version_info"`` and ``"hexversion"`` as on Python 2.7.18, the
+      release Tauthon is compatible with, so that their checks of the
+      version pass: Tauthon's headers turn this function into
+      :c:func:`PySys_GetObject28`, which modules built with them call, and
+      the function under this name remains for those built for 2.7.  The
+      same goes for :c:func:`Py_GetVersion`.  Extension modules built with
+      the headers of an earlier Tauthon call the function under this name
+      too; those that compare the version they run on with the version
+      they were built for, as cffi does, have to be built again.
+      :data:`ctypes.pythonapi` looks the functions up by these names and so
+      gets those for 2.7.
+
+.. c:function:: PyObject *PySys_GetObject28(char *name)
+
+   Return the object *name* from the :mod:`sys` module, as
+   :c:func:`PySys_GetObject` does for modules built with Tauthon's headers,
+   which call this function under that name.
+
+   .. versionadded:: 2.8
+
 .. c:function:: FILE *PySys_GetFile(char *name, FILE *def)
 
    Return the :c:type:`FILE*` associated with the object *name* in the

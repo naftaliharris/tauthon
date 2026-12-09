@@ -47,7 +47,7 @@ extern const char *PyWin_DLLVersionString;
 #endif
 
 PyObject *
-PySys_GetObject(char *name)
+PySys_GetObject28(char *name)
 {
     PyThreadState *tstate = PyThreadState_GET();
     PyObject *sd = tstate->interp->sysdict;
@@ -55,6 +55,28 @@ PySys_GetObject(char *name)
         return NULL;
     return PyDict_GetItemString(sd, name);
 }
+
+/* sys.version, sys.version_info and sys.hexversion as extension modules
+   built for Python 2.7 see them (see the end of sysmodule.h) */
+static PyObject *compat27_sys_version = NULL;
+static PyObject *compat27_sys_version_info = NULL;
+static PyObject *compat27_sys_hexversion = NULL;
+
+#undef PySys_GetObject
+PyObject *
+PySys_GetObject(char *name)
+{
+    if (compat27_sys_version != NULL) {
+        if (strcmp(name, "version") == 0)
+            return compat27_sys_version;
+        if (strcmp(name, "version_info") == 0)
+            return compat27_sys_version_info;
+        if (strcmp(name, "hexversion") == 0)
+            return compat27_sys_hexversion;
+    }
+    return PySys_GetObject28(name);
+}
+#define PySys_GetObject PySys_GetObject28
 
 FILE *
 PySys_GetFile(char *name, FILE *def)
@@ -1634,6 +1656,24 @@ init_version_types(void)
     return compat27_version == NULL ? -1 : 0;
 }
 
+/* sys.version_info as extension modules built for Python 2.7 see it */
+static PyObject *
+make_compat27_version_info(void)
+{
+    PyObject *version_info;
+    Py_ssize_t i;
+
+    version_info = PyStructSequence_New(&VersionInfoType);
+    if (version_info == NULL)
+        return NULL;
+    for (i = 0; i < PyTuple_GET_SIZE(compat27_version); i++) {
+        PyObject *v = PyTuple_GET_ITEM(compat27_version, i);
+        Py_INCREF(v);
+        PyStructSequence_SET_ITEM(version_info, i, v);
+    }
+    return version_info;
+}
+
 static PyObject *
 make_version_info(void)
 {
@@ -1900,6 +1940,22 @@ _PySys_Init(void)
         return NULL;
     version_info = make_version_info();
     SET_SYS_FROM_STRING("version_info", version_info);
+    /* the same as extension modules built for Python 2.7 see them */
+    if (compat27_sys_version == NULL) {
+#undef Py_GetVersion                    /* that of Python 2.7 */
+        compat27_sys_version = PyString_FromString(Py_GetVersion());
+#define Py_GetVersion Py_GetVersion28
+        compat27_sys_version_info = make_compat27_version_info();
+        compat27_sys_hexversion = PyInt_FromLong(
+            (2 << 24) | (7 << 16) | (PY_COMPAT27_MICRO_VERSION << 8) |
+            (PY_RELEASE_LEVEL_FINAL << 4));
+        if (compat27_sys_version == NULL ||
+            compat27_sys_version_info == NULL ||
+            compat27_sys_hexversion == NULL) {
+            Py_CLEAR(compat27_sys_version);
+            return NULL;
+        }
+    }
     /* implementation info */
     if (ImplementationInfoType.tp_name == 0)
         PyStructSequence_InitType(&ImplementationInfoType, &implementation_info_desc);

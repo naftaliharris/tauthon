@@ -14,6 +14,8 @@ Version checks written for Python 2.7 accept Tauthon: compared with a 2.x
 version other than its own, `sys.version_info` compares as 2.7.18, so that
 `sys.version_info[:2] == (2, 7)` is true, while it shows and compares as
 Tauthon's version otherwise (`sys.version_info >= (2, 8)` is true too).
+Extension modules built for Python 2.7 see version 2.7.18 when they check it
+in C, so that, for example, cffi built for 2.7 loads.
 
 Virtual environments: Tauthon has the `venv` module (see below), and
 [virtualenv-tauthon](https://github.com/stefantalpalaru/virtualenv-tauthon)
