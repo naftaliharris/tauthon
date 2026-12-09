@@ -1,0 +1,4 @@
+:mod:`marshal` reads the code objects of Python 2.7 as they are: Tauthon's own
+code objects, which have the count of keyword-only arguments that those of 2.7
+lack, are written with the type code ``'C'``, and ``'c'`` is read in the layout
+of 2.7.  The magic number of Tauthon's ``.pyc`` files changes to 62291.

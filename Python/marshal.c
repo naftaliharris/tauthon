@@ -43,7 +43,11 @@
 #define TYPE_TUPLE              '('
 #define TYPE_LIST               '['
 #define TYPE_DICT               '{'
+/* 'c' is the code object of Python 2.7, 'C' that of Tauthon, which has
+   the count of keyword-only arguments too, so that Tauthon reads the
+   marshal data of Python 2.7, as in its .pyc files, as it is */
 #define TYPE_CODE               'c'
+#define TYPE_CODE_KWONLY        'C'
 #define TYPE_UNICODE            'u'
 #define TYPE_UNKNOWN            '?'
 #define TYPE_SET                '<'
@@ -427,7 +431,7 @@ w_object(PyObject *v, WFILE *p)
     }
     else if (PyCode_Check(v)) {
         PyCodeObject *co = (PyCodeObject *)v;
-        w_byte(TYPE_CODE, p);
+        w_byte(TYPE_CODE_KWONLY, p);
         w_long(co->co_argcount, p);
         w_long(co->co_kwonlyargcount, p);
         w_long(co->co_nlocals, p);
@@ -995,6 +999,7 @@ r_object(RFILE *p)
         break;
 
     case TYPE_CODE:
+    case TYPE_CODE_KWONLY:
         if (PyEval_GetRestricted()) {
             PyErr_SetString(PyExc_RuntimeError,
                 "cannot unmarshal code objects in "
@@ -1023,7 +1028,7 @@ r_object(RFILE *p)
 
             /* XXX ignore long->int overflows for now */
             argcount = (int)r_long(p);
-            kwonlyargcount = (int)r_long(p);
+            kwonlyargcount = type == TYPE_CODE_KWONLY ? (int)r_long(p) : 0;
             nlocals = (int)r_long(p);
             stacksize = (int)r_long(p);
             flags = (int)r_long(p);

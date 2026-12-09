@@ -1,6 +1,7 @@
 # -*- coding: iso-8859-1 -*-
 
 from test import test_support
+import binascii
 import marshal
 import sys
 import unittest
@@ -153,6 +154,35 @@ class CodeTestCase(unittest.TestCase):
         co = ExceptionTestCase.test_exceptions.func_code
         new = marshal.loads(marshal.dumps(co))
         self.assertEqual(co, new)
+
+    def test_code_kwonly(self):
+        # Tauthon's code objects, with the count of keyword-only arguments,
+        # have a type code of their own
+        co = compile('def f(a, *, b): return a + b', 'kwonly', 'exec')
+        data = marshal.dumps(co)
+        self.assertEqual(data[0], 'C')
+        f = marshal.loads(data).co_consts[0]
+        self.assertEqual(f.co_kwonlyargcount, 1)
+
+    def test_code_python27(self):
+        # Code objects of Python 2.7 are read as they are: CPython 2.7.18's
+        # marshal.dumps(compile('def f(a, b=2):\n    return a + b\n',
+        # 'py27code.py', 'exec'))
+        data = binascii.unhexlify(
+            '630000000000000000020000004000000073100000006400006401008401005a'
+            '0000640200532803000000690200000063020000000200000002000000430000'
+            '0073080000007c00007c0100175328010000004e280000000028020000007401'
+            '0000006174010000006228000000002800000000730b00000070793237636f64'
+            '652e707974010000006601000000730200000000014e28010000005202000000'
+            '280000000028000000002800000000730b00000070793237636f64652e707974'
+            '080000003c6d6f64756c653e010000007400000000')
+        co = marshal.loads(data)
+        self.assertEqual(co.co_filename, 'py27code.py')
+        self.assertEqual(co.co_kwonlyargcount, 0)
+        ns = {}
+        exec co in ns
+        self.assertEqual(ns['f'](1), 3)
+        self.assertEqual(ns['f'].__code__.co_kwonlyargcount, 0)
 
 class ContainerTestCase(unittest.TestCase):
     d = {'astring': 'foo@bar.baz.spam',
