@@ -1462,7 +1462,7 @@ def _sys_version(sys_version=None):
         compiler = ""
 
     else:
-        # Tauthon
+        # CPython, Tauthon among it (sys.implementation.name tells it apart)
         match = _sys_version_parser.match(sys_version)
         if match is None:
             raise ValueError(
@@ -1470,7 +1470,7 @@ def _sys_version(sys_version=None):
                 repr(sys_version))
         version, buildno, builddate, buildtime, compiler = \
               match.groups()
-        name = 'Tauthon'
+        name = 'CPython'
         if builddate is None:
             builddate = ''
         elif buildtime:
@@ -1499,7 +1499,8 @@ def python_implementation():
     """ Returns a string identifying the Python implementation.
 
         Currently, the following implementations are identified:
-          'Tauthon' (CPython fork),
+          'CPython' (C implementation of Python; also Tauthon, which
+                     sys.implementation.name tells apart),
           'IronPython' (.NET implementation of Python),
           'Jython' (Java implementation of Python),
           'PyPy' (Python implementation of Python).
