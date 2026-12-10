@@ -1,0 +1,2 @@
+lib2to3 now reads binary literals with the ``L`` suffix of Python 2,
+such as ``0b101L``.

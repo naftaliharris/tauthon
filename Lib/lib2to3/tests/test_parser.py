@@ -385,6 +385,12 @@ class TestNumericLiterals(GrammarTest):
         self.validate("""0b101010""")
         self.invalid_syntax("""0b0101021""")
 
+    def test_long_suffix(self):
+        # The long integers of Python 2, in every notation
+        for number in ("10", "0", "0777", "0o17", "0x1F", "0b101"):
+            for suffix in ("l", "L"):
+                self.validate(number + suffix)
+
 
 class TestClassDef(GrammarTest):
     def test_new_syntax(self):

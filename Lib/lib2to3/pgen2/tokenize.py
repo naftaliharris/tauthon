@@ -54,7 +54,7 @@ Comment = r'#[^\r\n]*'
 Ignore = Whitespace + any(r'\\\r?\n' + Whitespace) + maybe(Comment)
 Name = r'[a-zA-Z_]\w*'
 
-Binnumber = r'0[bB]_?[01]+(?:_[01]+)*'
+Binnumber = r'0[bB]_?[01]+(?:_[01]+)*[lL]?'
 Hexnumber = r'0[xX]_?[\da-fA-F]+(?:_[\da-fA-F]+)*[lL]?'
 Octnumber = r'0[oO]?_?[0-7]+(?:_[0-7]+)*[lL]?'
 Decnumber = group(r'[1-9]\d*(?:_\d+)*[lL]?', '0[lL]?')
