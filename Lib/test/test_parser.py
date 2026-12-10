@@ -264,6 +264,17 @@ class RoundtripLegalSyntaxTestCase(unittest.TestCase):
         self.check_suite("def f((a, b), *, c: int): pass")
         self.check_suite("lambda (a, b), *, c: c")
 
+        # trailing commas
+        self.check_suite("def f(a,): pass")
+        self.check_suite("def f(*args,): pass")
+        self.check_suite("def f(**kwds,): pass")
+        self.check_suite("def f(a, *args, b = 5, **kwds,): pass")
+        self.check_suite("def f(*, a,): pass")
+        self.check_suite("def f(*, a: int = 5, **kwds: dict,): pass")
+        self.check_suite("def f((a, b), *args,): pass")
+        self.check_suite("lambda a, *args, b, **kwds,: 0")
+        self.check_suite("lambda *, b,: 0")
+
     def test_class_defs(self):
         self.check_suite("class foo():pass")
         self.check_suite("@class_decorator\n"

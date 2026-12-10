@@ -1,0 +1,3 @@
+A trailing comma may follow ``*args``, keyword-only arguments and
+``**kwargs`` in function definitions and lambdas, as in Python 3.6, so
+``def f(*, a=3,): pass`` is now valid.

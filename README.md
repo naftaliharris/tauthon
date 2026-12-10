@@ -51,6 +51,22 @@ What's new in Tauthon
     >>>
     ```
 
+    As in Python 3.6, a trailing comma may also follow `*args`, keyword-only
+    arguments and `**kwargs`, in `def` and in `lambda`:
+
+    ```python
+    >>> def g(
+    ...     a,
+    ...     *args,
+    ...     b=1,
+    ...     **kwargs,
+    ... ):
+    ...     return a, args, b, kwargs
+    ...
+    >>> g(1, 2, b=3, c=4)
+    (1, (2,), 3, {'c': 4})
+    ```
+
     *More info: [PEP 3102](https://www.python.org/dev/peps/pep-3102/)*
 
 
