@@ -11,6 +11,7 @@ from . import support
 from .support import driver, test_dir
 
 # Python imports
+import itertools
 import operator
 import os
 import pickle
@@ -425,6 +426,16 @@ class TestLiterals(GrammarTest):
 
     def validate(self, s):
         driver.parse_string(support.dedent(s) + "\n\n")
+
+    def test_string_prefixes(self):
+        # The prefixes of Python 2.7 and of f-strings, in all combinations
+        # of case, with all four quotes.
+        for prefix in ('', 'u', 'b', 'r', 'ur', 'br', 'f', 'rf', 'fr'):
+            for chars in itertools.product(*[(c, c.upper()) for c in prefix]):
+                for quote in ("'", '"', "'''", '"""'):
+                    s = ''.join(chars) + quote + '{x}' + quote
+                    self.assertEqual(str(driver.parse_string(s + '\n')),
+                                     s + '\n')
 
     def test_multiline_bytes_literals(self):
         s = """
