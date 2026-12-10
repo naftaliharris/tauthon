@@ -586,6 +586,23 @@ if 1:
             code = compile(buffer("$23$", 1, 2), "<dummy>", "eval")
             self.assertEqual(eval(code), 23)
 
+    def test_make_function_errors(self):
+        # MAKE_FUNCTION raises the error of a name that cannot be a key of
+        # the dict of keyword-only defaults or of annotations
+        import types
+        code = compile('def f(*, a=1): pass\ndef g(x: int): pass', 'm', 'exec')
+        for name, bad in [('a', []), (('x',), ([],))]:
+            consts = tuple(bad if type(c) is type(name) and c == name else c
+                           for c in code.co_consts)
+            bad_code = types.CodeType(
+                code.co_argcount, code.co_nlocals, code.co_stacksize,
+                code.co_flags, code.co_code, consts, code.co_names,
+                code.co_varnames, code.co_filename, code.co_name,
+                code.co_firstlineno, code.co_lnotab)
+            with self.assertRaises(TypeError):
+                exec bad_code in {}
+
+
 class TestStackSize(unittest.TestCase):
     # These tests check that the computed stack size for a code object
     # stays within reasonable bounds (see issue #21523 for an example
