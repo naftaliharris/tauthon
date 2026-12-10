@@ -202,8 +202,26 @@ def foo():
             return bar
         """, "<test>", "exec")
 
+class KeywordOnlyDefaultsRefTest(unittest.TestCase):
+
+    def test_cycle_through_defaults(self):
+        # the garbage collector finds a function in a cycle through its
+        # keyword-only defaults
+        import gc, weakref
+        class Obj(object):
+            pass
+        obj = Obj()
+        def f(*, a=obj):
+            pass
+        obj.f = f
+        ref = weakref.ref(obj)
+        del f, obj
+        gc.collect()
+        self.assertIsNone(ref())
+
+
 def test_main():
-    run_unittest(KeywordOnlyArgTestCase)
+    run_unittest(KeywordOnlyArgTestCase, KeywordOnlyDefaultsRefTest)
 
 if __name__ == "__main__":
     test_main()
