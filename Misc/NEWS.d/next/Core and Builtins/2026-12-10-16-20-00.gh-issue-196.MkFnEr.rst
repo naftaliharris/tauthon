@@ -1,0 +1,2 @@
+Defining a function now raises the error when its keyword-only defaults
+or annotations cannot be stored, instead of going on with the error set.

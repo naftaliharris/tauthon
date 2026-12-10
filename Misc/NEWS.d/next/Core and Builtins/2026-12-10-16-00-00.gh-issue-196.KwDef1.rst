@@ -1,0 +1,2 @@
+A function now frees its keyword-only defaults when it is deleted, and the
+garbage collector finds cycles through them.

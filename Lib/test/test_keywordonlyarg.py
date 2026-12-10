@@ -202,8 +202,38 @@ def foo():
             return bar
         """, "<test>", "exec")
 
+class KeywordOnlyDefaultsRefTest(unittest.TestCase):
+
+    def test_no_reference_leak(self):
+        # a function keeps its keyword-only defaults only as long as it
+        # lives
+        import gc, sys
+        default = object()
+        for src in ('def f(*, a=d): pass', 'def f(x, *args, a=d, b=d): pass',
+                    'f = lambda *, a=d: 0'):
+            before = sys.getrefcount(default)
+            exec src in {'d': default}
+            gc.collect()
+            self.assertEqual(sys.getrefcount(default), before, src)
+
+    def test_cycle_through_defaults(self):
+        # the garbage collector finds a function in a cycle through its
+        # keyword-only defaults
+        import gc, weakref
+        class Obj(object):
+            pass
+        obj = Obj()
+        def f(*, a=obj):
+            pass
+        obj.f = f
+        ref = weakref.ref(obj)
+        del f, obj
+        gc.collect()
+        self.assertIsNone(ref())
+
+
 def test_main():
-    run_unittest(KeywordOnlyArgTestCase)
+    run_unittest(KeywordOnlyArgTestCase, KeywordOnlyDefaultsRefTest)
 
 if __name__ == "__main__":
     test_main()

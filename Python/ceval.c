@@ -3868,6 +3868,7 @@ PyEval_EvalFrameEx(PyFrameObject *f, int throwflag)
 		u = POP(); /* names of args with annotations */
 		v = PyDict_New();
 		if (v == NULL) {
+		    Py_DECREF(u);
 		    Py_DECREF(x);
 		    x = NULL;
 		    break;
@@ -3878,9 +3879,17 @@ PyEval_EvalFrameEx(PyFrameObject *f, int throwflag)
 		    --name_ix;
 		    t = PyTuple_GET_ITEM(u, name_ix);
 		    w = POP();
-		    /* XXX(nnorwitz): check for errors */
-		    PyDict_SetItem(v, t, w);
+		    err = PyDict_SetItem(v, t, w);
 		    Py_DECREF(w);
+		    if (err != 0)
+			break;
+		}
+		if (err != 0) {
+		    Py_DECREF(v);
+		    Py_DECREF(u);
+		    Py_DECREF(x);
+		    x = NULL;
+		    break;
 		}
 
 		err = PyFunction_SetAnnotations(x, v);
@@ -3899,8 +3908,17 @@ PyEval_EvalFrameEx(PyFrameObject *f, int throwflag)
                 while (--kwdefaults >= 0) {
                     w = POP(); /* default value */
                     u = POP(); /* kw only arg name */
-		    /* XXX(nnorwitz): check for errors */
-                    PyDict_SetItem(v, u, w);
+                    err = PyDict_SetItem(v, u, w);
+                    Py_DECREF(w);
+                    Py_DECREF(u);
+                    if (err != 0)
+                        break;
+                }
+                if (err != 0) {
+                    Py_DECREF(v);
+                    Py_DECREF(x);
+                    x = NULL;
+                    break;
                 }
                 err = PyFunction_SetKwDefaults(x, v);
                 Py_DECREF(v);
