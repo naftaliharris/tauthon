@@ -1,0 +1,2 @@
+Defining a function with keyword-only defaults no longer leaks a reference
+to each default and its name.
