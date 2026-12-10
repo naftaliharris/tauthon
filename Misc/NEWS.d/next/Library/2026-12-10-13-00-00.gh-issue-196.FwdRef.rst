@@ -1,0 +1,4 @@
+typing evaluates forward references without its own ``unicode_literals``,
+as the annotations of PEP 563 are written to be evaluated. ``print`` in them
+is the function, and ``/`` is true division when their module imports
+``division`` from ``__future__``.

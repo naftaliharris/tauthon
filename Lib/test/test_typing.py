@@ -2017,6 +2017,28 @@ class ForwardRefTests(BaseTestCase):
         with self.assertRaises(SyntaxError):
             Generic['/T']
 
+    def test_forwardref_without_future_features(self):
+        # 'abc' is a byte string, without the unicode_literals of typing.
+        fr = typing._ForwardRef("'abc'")
+        self.assertIs(type(eval(fr.__forward_code__)), str)
+
+    def test_forwardref_module_future_features(self):
+        # print is a name, as an annotation can contain it only with
+        # print_function; division is that of the module, whose import of
+        # the feature binds its name
+        import __builtin__, __future__
+        class Num(object):
+            def __div__(self, other):
+                return str
+            def __truediv__(self, other):
+                return int
+        ns = {'n': Num()}
+        self.assertIs(typing._ForwardRef('print')._eval_type(ns, ns),
+                      getattr(__builtin__, 'print'))
+        self.assertIs(typing._ForwardRef('n / n')._eval_type(ns, ns), str)
+        ns['division'] = __future__.division
+        self.assertIs(typing._ForwardRef('n / n')._eval_type(ns, ns), int)
+
     def test_forwardref_subclass_type_error(self):
         fr = typing._ForwardRef('int')
         with self.assertRaises(TypeError):
