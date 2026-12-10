@@ -10,6 +10,9 @@ PyAPI_FUNC(mod_ty) PyAST_FromNode(const node *, PyCompilerFlags *flags,
 PyAPI_FUNC(mod_ty) PyAST_FromUnicodeNode(const node *, PyCompilerFlags *flags,
 				  const char *, PyArena *);
 
+/* _PyAST_ExprAsString is defined in ast_unparse.c */
+PyAPI_FUNC(PyObject *) _PyAST_ExprAsString(expr_ty e);
+
 #ifdef __cplusplus
 }
 #endif

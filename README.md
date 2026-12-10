@@ -476,6 +476,30 @@ What's new in Tauthon
     *More info: [PEP 526](https://www.python.org/dev/peps/pep-0526/)*
 
 
+* ### Postponed Evaluation of Annotations
+
+    ```python
+    >>> from __future__ import annotations
+    >>> from typing import Optional, get_type_hints
+    >>> class Node:
+    ...     parent: Optional[Node] = None
+    ...     def add(self, child: Node) -> Node:
+    ...         pass
+    ...
+    >>> Node.add.__annotations__
+    {'return': 'Node', 'child': 'Node'}
+    >>> get_type_hints(Node.add)['child'] is Node
+    True
+    ```
+
+    With `from __future__ import annotations`, annotations are stored as
+    strings and not evaluated, so they can name a class before it is
+    defined. The strings are evaluated without the future features of the
+    module, so a unicode string keeps its `u` prefix.
+
+    *More info: [PEP 563](https://www.python.org/dev/peps/pep-0563/)*
+
+
 * ### "concurrent.futures" Module
 
     ```python

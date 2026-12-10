@@ -1,0 +1,3 @@
+Implement PEP 563 -- postponed evaluation of annotations. With ``from
+__future__ import annotations``, the annotations of functions and variables
+are stored as strings.
