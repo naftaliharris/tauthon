@@ -1,0 +1,2 @@
+lib2to3 now reads ``async`` and ``await`` (PEP 492) and asynchronous
+comprehensions (PEP 530).

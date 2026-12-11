@@ -1,0 +1,1 @@
+lib2to3 now reads f-strings (PEP 498), each as one STRING token.

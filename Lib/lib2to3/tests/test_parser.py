@@ -11,6 +11,7 @@ from . import support
 from .support import driver, test_dir
 
 # Python imports
+import itertools
 import operator
 import os
 import pickle
@@ -134,10 +135,80 @@ class TestMatrixMultiplication(GrammarTest):
 
 
 class TestYieldFrom(GrammarTest):
-    def test_matrix_multiplication_operator(self):
+    def test_yield_from(self):
         self.validate("yield from x")
         self.validate("(yield from x) + y")
         self.invalid_syntax("yield from")
+
+
+class TestAsyncAwait(GrammarTest):
+    def test_await_expr(self):
+        self.validate("""async def foo():
+                             await x
+                      """)
+
+        self.validate("""async def foo():
+                             [i async for i in b]
+                      """)
+
+        self.validate("""async def foo():
+                             {i for i in b
+                                async for i in a if await i
+                                  for b in i}
+                      """)
+
+        self.validate("""async def foo():
+                             [await i for i in b if await c]
+                      """)
+
+        self.validate("""async def foo():
+                             [ i for i in b if c]
+                      """)
+
+        self.validate("""async def foo():
+
+            def foo(): pass
+
+            def foo(): pass
+
+            await x
+        """)
+
+        self.validate("""async def foo(): return await a""")
+
+        self.validate("""def foo():
+            def foo(): pass
+            async def foo(): await x
+        """)
+
+        self.invalid_syntax("await x")
+        self.invalid_syntax("""def foo():
+                                   await x""")
+
+        self.invalid_syntax("""def foo():
+            def foo(): pass
+            async def foo(): pass
+            await x
+        """)
+
+    def test_async_var(self):
+        self.validate("""async = 1""")
+        self.validate("""await = 1""")
+        self.validate("""def async(): pass""")
+
+    def test_async_with(self):
+        self.validate("""async def foo():
+                             async for a in b: pass""")
+
+        self.invalid_syntax("""def foo():
+                                   async for a in b: pass""")
+
+    def test_async_for(self):
+        self.validate("""async def foo():
+                             async with a: pass""")
+
+        self.invalid_syntax("""def foo():
+                                   async with a: pass""")
 
 
 class TestRaiseChanges(GrammarTest):
@@ -181,6 +252,13 @@ class TestUnpackingGeneralizations(GrammarTest):
 
     def test_double_star_dict_literal_after_keywords(self):
         self.validate("""func(spam='fried', **{'eggs':'scrambled'})""")
+
+    def test_double_star_expression(self):
+        self.validate("""func(**{'a':2} or {})""")
+        self.validate("""func(**() or {})""")
+
+    def test_star_expression(self):
+        self.validate("""func(*[] or [2])""")
 
     def test_list_display(self):
         self.validate("""[*{2}, 3, *[4]]""")
@@ -307,6 +385,12 @@ class TestNumericLiterals(GrammarTest):
         self.validate("""0b101010""")
         self.invalid_syntax("""0b0101021""")
 
+    def test_long_suffix(self):
+        # The long integers of Python 2, in every notation
+        for number in ("10", "0", "0777", "0o17", "0x1F", "0b101"):
+            for suffix in ("l", "L"):
+                self.validate(number + suffix)
+
 
 class TestClassDef(GrammarTest):
     def test_new_syntax(self):
@@ -348,6 +432,16 @@ class TestLiterals(GrammarTest):
 
     def validate(self, s):
         driver.parse_string(support.dedent(s) + "\n\n")
+
+    def test_string_prefixes(self):
+        # The prefixes of Python 2.7 and of f-strings, in all combinations
+        # of case, with all four quotes.
+        for prefix in ('', 'u', 'b', 'r', 'ur', 'br', 'f', 'rf', 'fr'):
+            for chars in itertools.product(*[(c, c.upper()) for c in prefix]):
+                for quote in ("'", '"', "'''", '"""'):
+                    s = ''.join(chars) + quote + '{x}' + quote
+                    self.assertEqual(str(driver.parse_string(s + '\n')),
+                                     s + '\n')
 
     def test_multiline_bytes_literals(self):
         s = """
