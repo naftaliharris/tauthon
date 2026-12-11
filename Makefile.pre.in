@@ -518,11 +518,23 @@ pybuilddir.txt: $(BUILDTAUTHON)
 Modules/_math.o: Modules/_math.c Modules/_math.h
 	$(CC) -c $(CCSHARED) $(PY_CFLAGS) -o $@ $<
 
+# These are shared by the time, datetime and _socket modules.  Compiled once
+# here, not for each of them into the same object, they give a PGO build one
+# profile (gcc bug 85759).  They are code of extension modules, compiled as
+# makesetup compiles shared modules, without Py_BUILD_CORE.  makesetup names
+# objects after their sources, so a module built in through Modules/Setup
+# does not replace these rules.
+Modules/timemodule_shared.o: Modules/timemodule.c
+	$(CC) -c $(CCSHARED) $(CFLAGS) $(CPPFLAGS) -o $@ $<
+Modules/pytime_shared.o: Modules/pytime.c
+	$(CC) -c $(CCSHARED) $(CFLAGS) $(CPPFLAGS) -o $@ $<
+
 # Build the shared modules
 # Under GNU make, MAKEFLAGS are sorted and normalized; the 's' for
 # -s, --silent or --quiet is always the first char.
 # Under BSD make, MAKEFLAGS might be " -s -v x=y".
-sharedmods: $(BUILDTAUTHON) pybuilddir.txt Modules/_math.o
+sharedmods: $(BUILDTAUTHON) pybuilddir.txt Modules/_math.o \
+		Modules/timemodule_shared.o Modules/pytime_shared.o
 	+@case "$$MAKEFLAGS" in \
 	    *\ -s*|s*) quiet="-q";; \
 	    *) quiet="";; \
@@ -816,6 +828,7 @@ PYTHON_HEADERS= \
 		Include/pyfpe.h \
 		Include/pymath.h \
 		Include/pygetopt.h \
+		Include/pymacconfig.h \
 		Include/pymacro.h \
 		Include/pymem.h \
 		Include/pyport.h \
@@ -824,6 +837,7 @@ PYTHON_HEADERS= \
 		Include/pystrtod.h \
 		Include/pythonrun.h \
 		Include/pythread.h \
+		Include/pytime.h \
 		Include/rangeobject.h \
 		Include/setobject.h \
 		Include/sliceobject.h \
@@ -843,6 +857,7 @@ PYTHON_HEADERS= \
 		$(srcdir)/Include/Python-ast.h
 
 $(LIBRARY_OBJS) $(MODOBJS) Modules/python.o: $(PYTHON_HEADERS)
+Modules/timemodule_shared.o Modules/pytime_shared.o: $(PYTHON_HEADERS)
 
 
 ######################################################################

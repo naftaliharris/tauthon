@@ -1,0 +1,4 @@
+setup.py no longer names ``pytime.h`` in the wrong directory as a
+dependency of the :mod:`time`, :mod:`datetime` and :mod:`socket`
+modules, so that ``make`` takes them for out of date only after a
+change.
