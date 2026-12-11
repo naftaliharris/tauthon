@@ -1,0 +1,2 @@
+A SyntaxError of a ``global`` or ``nonlocal`` statement with a private
+name now points at that statement and not at a later one.
