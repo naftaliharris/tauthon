@@ -22,7 +22,8 @@ class FakeCompiler(object):
     def library_option(self, lib):
         return "-l" + lib
 
-class CCompilerTestCase(support.EnvironGuard, unittest.TestCase):
+class CCompilerTestCase(support.TempdirManager, support.EnvironGuard,
+                        unittest.TestCase):
 
     def test_set_executables(self):
         class MyCCompiler(CCompiler):
@@ -95,6 +96,27 @@ class CCompilerTestCase(support.EnvironGuard, unittest.TestCase):
         comp = compiler()
         customize_compiler(comp)
         self.assertEqual(comp.exes['archiver'], 'my_ar -arflags')
+
+    def test_compile_up_to_date(self):
+        # compile() compiles a source even when its object is newer:
+        # build_ext decides whether an extension is up to date, and the
+        # object may come from other headers, macros or options
+        compiled = []
+        class MyCCompiler(CCompiler):
+            executables = {}
+            src_extensions = ['.c']
+            obj_extension = '.o'
+            def _compile(self, obj, src, *args):
+                compiled.append(src)
+
+        tmpdir = self.mkdtemp()
+        src = os.path.join(tmpdir, 'foo.c')
+        self.write_file(src)
+        compiler = MyCCompiler()
+        obj, = compiler.compile([src], output_dir=tmpdir)
+        self.write_file(obj)
+        compiler.compile([src], output_dir=tmpdir)
+        self.assertEqual(compiled, [src, src])
 
 def test_suite():
     return unittest.makeSuite(CCompilerTestCase)

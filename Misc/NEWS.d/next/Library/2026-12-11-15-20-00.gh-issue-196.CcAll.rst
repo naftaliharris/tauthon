@@ -1,0 +1,5 @@
+:mod:`distutils` compiles every source of an extension module again
+when it builds the module, as in Python 2.7 and 3.  It kept objects that
+were newer than their source, also after a change of a header, with
+``--force`` and when the object was compiled with other macros for
+another extension.
