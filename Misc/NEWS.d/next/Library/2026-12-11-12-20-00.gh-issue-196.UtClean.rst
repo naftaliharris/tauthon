@@ -1,0 +1,4 @@
+:meth:`unittest.TestCase.doCleanups` on a test that was never run, as with
+:meth:`~unittest.TestCase.debug`, no longer raises :exc:`AttributeError`
+when a cleanup fails.  As in Python 3, the error is dropped, the other
+cleanups run, and it returns ``False``.

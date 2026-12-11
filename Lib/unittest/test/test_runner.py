@@ -69,6 +69,21 @@ class TestCleanUp(unittest.TestCase):
         self.assertEqual((test1, Type1, instance1), (test, Exception, exc1))
         self.assertEqual((test2, Type2, instance2), (test, Exception, exc2))
 
+    def testCleanUpWithErrorsWithoutResult(self):
+        # Before run(), as with debug(), there is no result: the errors are
+        # dropped and the other cleanups run, as in Python 3
+        class TestableTest(unittest.TestCase):
+            def testNothing(self):
+                pass
+
+        ordering = []
+        test = TestableTest('testNothing')
+        test.addCleanup(ordering.append, 'cleanup1')
+        test.addCleanup(lambda: 1 // 0)
+
+        self.assertFalse(test.doCleanups())
+        self.assertEqual(ordering, ['cleanup1'])
+
     def testCleanupInRun(self):
         blowUp = False
         ordering = []

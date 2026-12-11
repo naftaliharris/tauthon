@@ -386,7 +386,9 @@ class TestCase(object):
                 raise
             except:
                 ok = False
-                result.addError(self, sys.exc_info())
+                # without a result, as before run(), drop it as Python 3 does
+                if result is not None:
+                    result.addError(self, sys.exc_info())
         return ok
 
     def __call__(self, *args, **kwds):
