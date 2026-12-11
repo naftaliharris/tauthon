@@ -659,10 +659,17 @@ class PyBuildExt(build_ext):
                                libraries=math_libs) )
         # fast string operations implemented in C
         exts.append( Extension('strop', ['stropmodule.c']) )
-        # time operations and variables
-        exts.append( Extension('time', ['timemodule.c', 'pytime.c'],
+        # time operations and variables, which make compiles once for the
+        # time, datetime and _socket modules
+        shared_time = ['Modules/timemodule_shared.o',
+                       'Modules/pytime_shared.o']
+        exts.append( Extension('time', [],
+                               extra_objects=shared_time,
+                               depends=shared_time,
                                libraries=math_libs) )
-        exts.append( Extension('datetime', ['datetimemodule.c', 'timemodule.c', 'pytime.c'],
+        exts.append( Extension('datetime', ['datetimemodule.c'],
+                               extra_objects=shared_time,
+                               depends=shared_time,
                                libraries=math_libs) )
         # fast iterator tools implemented in C
         exts.append( Extension("itertools", ["itertoolsmodule.c"]) )
@@ -867,8 +874,9 @@ class PyBuildExt(build_ext):
         exts.append( Extension('_csv', ['_csv.c']) )
 
         # socket(2)
-        exts.append( Extension('_socket', ['socketmodule.c', 'timemodule.c', 'pytime.c'],
-                               depends=['socketmodule.h'],
+        exts.append( Extension('_socket', ['socketmodule.c'],
+                               extra_objects=shared_time,
+                               depends=['socketmodule.h'] + shared_time,
                                libraries=math_libs) )
         # Detect SSL support for the socket module (via _ssl)
         search_for_ssl_incs_in = [
