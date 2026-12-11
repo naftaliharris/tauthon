@@ -1,0 +1,4 @@
+A ``close()`` of a subclass of :class:`io.FileIO`, of a buffered class
+or of :class:`io.TextIOWrapper` that keeps the object alive no longer
+takes a reference from the subclass each time, which made the
+interpreter crash once the subclass was freed.
