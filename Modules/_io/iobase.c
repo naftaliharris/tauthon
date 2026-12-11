@@ -208,6 +208,9 @@ _PyIOBase_finalize(PyObject *self)
     PyObject *tp, *v, *tb;
     int closed = 1;
     int is_zombie;
+    /* the class at entry, which a heap type's dealloc decrefs on return,
+       even when close() has given the object another one */
+    PyTypeObject *type = Py_TYPE(self);
 
     /* If _PyIOBase_finalize() is called from a destructor, we need to
        resurrect the object as calling close() can invoke arbitrary code. */
@@ -259,6 +262,11 @@ _PyIOBase_finalize(PyObject *self)
             --Py_TYPE(self)->tp_frees;
             --Py_TYPE(self)->tp_allocs;
 #endif
+            /* When called from a heap type's dealloc, the type will be
+               decref'ed on return (see e.g. subtype_dealloc in
+               typeobject.c), so keep the reference of the object. */
+            if (PyType_HasFeature(type, Py_TPFLAGS_HEAPTYPE))
+                Py_INCREF(type);
             return -1;
         }
     }
@@ -291,13 +299,8 @@ iobase_dealloc(iobase *self)
        However, if the derived class declares a __slots__, those slots are
        already gone.
     */
-    if (_PyIOBase_finalize((PyObject *) self) < 0) {
-        /* When called from a heap type's dealloc, the type will be
-           decref'ed on return (see e.g. subtype_dealloc in typeobject.c). */
-        if (PyType_HasFeature(Py_TYPE(self), Py_TPFLAGS_HEAPTYPE))
-            Py_INCREF(Py_TYPE(self));
+    if (_PyIOBase_finalize((PyObject *) self) < 0)
         return;
-    }
     _PyObject_GC_UNTRACK(self);
     if (self->weakreflist != NULL)
         PyObject_ClearWeakRefs((PyObject *) self);

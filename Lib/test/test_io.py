@@ -37,6 +37,7 @@ from itertools import cycle, count
 from collections import deque
 from UserList import UserList
 from test import test_support as support
+from test.script_helper import assert_python_ok
 import contextlib
 
 import codecs
@@ -3150,6 +3151,37 @@ class MiscIOTest(unittest.TestCase):
 class CMiscIOTest(MiscIOTest):
     io = io
     shutdown_error = "RuntimeError: could not find io module state"
+
+    def test_resurrecting_close_keeps_the_class(self):
+        # A close() that keeps the object alive, as one that stores the
+        # sys.exc_info() of an exception it caught does, must not take a
+        # reference from the class of the object, which would be freed
+        # while it is in use.  Nor from the class it had before close()
+        # gave it another one.
+        code = '''if 1:
+            import gc, io, os, sys
+            for base, args in ((io.FileIO, lambda: (os.devnull, 'w')),
+                               (io.BufferedWriter, lambda: (io.BytesIO(),)),
+                               (io.TextIOWrapper, lambda: (io.BytesIO(),))):
+                class Closed(base):
+                    pass
+                class C(base):
+                    def close(self):
+                        self.myself = self
+                        base.close(self)
+                class D(base):
+                    def close(self):
+                        self.__class__ = Closed
+                        self.myself = self
+                        base.close(self)
+                counts = sys.getrefcount(C), sys.getrefcount(D)
+                for i in range(10):
+                    C(*args())
+                    D(*args())
+                gc.collect()
+                assert (sys.getrefcount(C), sys.getrefcount(D)) == counts, base
+            '''
+        assert_python_ok('-c', code)
 
 class PyMiscIOTest(MiscIOTest):
     io = pyio
