@@ -1,0 +1,5 @@
+:mod:`concurrent.futures` keeps the traceback of the exception of a call in
+a :class:`~concurrent.futures.ThreadPoolExecutor`, as the futures backport
+for Python 2 does.  ``result()`` raises the exception with the frames of the
+call, and the new methods ``exception_info()`` and ``set_exception_info()``
+of futures return and set both.  Patch by Alex Grönholm.
