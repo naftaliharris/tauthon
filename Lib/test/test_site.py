@@ -10,6 +10,7 @@ from test.test_support import captured_output
 from test import support
 import __builtin__
 import errno
+import glob
 import os
 import sys
 import re
@@ -183,6 +184,20 @@ class HelperFunctionsTests(unittest.TestCase):
             self.pth_file_tests(pth_file)
         finally:
             pth_file.cleanup()
+
+    def test__getuserbase(self):
+        self.assertEqual(site._getuserbase(), sysconfig._getuserbase())
+
+    def test_get_path(self):
+        if sys.platform == 'darwin' and sys._framework:
+            scheme = 'osx_framework_user'
+        else:
+            scheme = os.name + '_user'
+        # normalized as sysconfig does it, also for an odd user base
+        for userbase in (site._getuserbase(), 'xoxo/', 'a//b/../c'):
+            self.assertEqual(site._get_path(userbase),
+                             sysconfig.get_path('purelib', scheme,
+                                                {'userbase': userbase}))
 
     @unittest.skipUnless(site.ENABLE_USER_SITE, "requires access to PEP 370 "
                           "user-site (site.ENABLE_USER_SITE)")
@@ -443,8 +458,41 @@ class ImportSideEffectTests(unittest.TestCase):
             else:
                 self.fail("sitecustomize not imported automatically")
 
+
+class StartupImportTests(unittest.TestCase):
+
+    def test_startup_imports(self):
+        # -E -s, as Tauthon has no -I.  site still computes the user
+        # site directory then.  bpo-27807: it also executes the .pth
+        # files on sys.path, which may import anything.  Skip the test
+        # if there is one.
+        args = [sys.executable, '-E', '-s', '-c',
+                'import sys; print repr(sys.path)']
+        for path in eval(subprocess.check_output(args)):
+            pth_files = glob.glob(os.path.join(path, "*.pth"))
+            if pth_files:
+                self.skipTest("found %d .pth files in: %s"
+                              % (len(pth_files), path))
+
+        args = [sys.executable, '-E', '-s', '-c',
+                'import sys; print sorted(sys.modules)']
+        modules = eval(subprocess.check_output(args))
+        self.assertIn('site', modules)
+        # site imports traceback only for an error in a .pth file
+        self.assertNotIn('traceback', modules)
+        # site finds the user site directory without sysconfig, and so
+        # without re, which Python 2.7 loaded at every start.  On
+        # Windows, aliasmbcs() still imports locale, which imports re.
+        self.assertNotIn('sysconfig', modules)
+        if sys.platform != 'win32':
+            for name in ('re', '_sre', 'sre_compile', 'sre_constants',
+                         'sre_parse'):
+                self.assertNotIn(name, modules)
+
+
 def test_main():
-    run_unittest(HelperFunctionsTests, ImportSideEffectTests)
+    run_unittest(HelperFunctionsTests, ImportSideEffectTests,
+                 StartupImportTests)
 
 if __name__ == "__main__":
     test_main()

@@ -107,6 +107,13 @@ class TestSysConfig(unittest.TestCase):
         self.assertIsInstance(cvars, dict)
         self.assertTrue(cvars)
 
+    def test_framework_name(self):
+        # pyconfig.h names the framework _PYTHONFRAMEWORK, so that the
+        # quoted string there doesn't replace the PYTHONFRAMEWORK of the
+        # Makefile
+        self.assertEqual(get_config_vars().get('PYTHONFRAMEWORK') or '',
+                         sys._framework)
+
     def test_get_platform(self):
         # windows XP, 32bits
         os.name = 'nt'

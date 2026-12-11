@@ -74,7 +74,6 @@ ImportError exception, it is silently ignored.
 import sys
 import os
 import __builtin__
-import traceback
 import warnings
 
 # Prefixes for site-packages; add additional prefixes like /usr/local here
@@ -173,6 +172,7 @@ def addpackage(sitedir, name, known_paths):
             except Exception as err:
                 print >>sys.stderr, "Error processing line {:d} of {}:\n".format(
                     n+1, fullname)
+                import traceback
                 for record in traceback.format_exception(*sys.exc_info()):
                     for line in record.splitlines():
                         print >>sys.stderr, '  '+line
@@ -232,6 +232,47 @@ def check_enableusersite():
 
     return True
 
+
+# NOTE: sysconfig and it's dependencies are relatively large but site module
+# needs very limited part of them.
+# To speedup startup time, we have copy of them.
+#
+# See https://bugs.python.org/issue29585
+
+# Copy of sysconfig._getuserbase()
+def _getuserbase():
+    env_base = os.environ.get("PYTHONUSERBASE", None)
+    if env_base:
+        return env_base
+
+    def joinuser(*args):
+        return os.path.expanduser(os.path.join(*args))
+
+    if os.name == "nt":
+        base = os.environ.get("APPDATA") or "~"
+        return joinuser(base, "Python")
+
+    if sys.platform == "darwin" and sys._framework:
+        return joinuser("~", "Library", sys._framework,
+                        "%d.%d" % sys.version_info[:2])
+
+    return joinuser("~", ".local")
+
+
+# Same to sysconfig.get_path('purelib', os.name+'_user'), which also
+# normalizes the path
+def _get_path(userbase):
+    version = sys.version_info[:2]
+
+    if os.name == 'nt':
+        path = '%s\\tauthon%d%d\\site-packages' % ((userbase,) + version)
+    elif sys.platform == 'darwin' and sys._framework:
+        path = '%s/lib/tauthon/site-packages' % userbase
+    else:
+        path = '%s/lib/tauthon%d.%d/site-packages' % ((userbase,) + version)
+    return os.path.normpath(path)
+
+
 def getuserbase():
     """Returns the `user base` directory path.
 
@@ -240,11 +281,10 @@ def getuserbase():
     it.
     """
     global USER_BASE
-    if USER_BASE is not None:
-        return USER_BASE
-    from sysconfig import get_config_var
-    USER_BASE = get_config_var('userbase')
+    if USER_BASE is None:
+        USER_BASE = _getuserbase()
     return USER_BASE
+
 
 def getusersitepackages():
     """Returns the user-specific site-packages directory path.
@@ -253,21 +293,11 @@ def getusersitepackages():
     function will also set it.
     """
     global USER_SITE
-    user_base = getuserbase() # this will also set USER_BASE
+    userbase = getuserbase() # this will also set USER_BASE
 
-    if USER_SITE is not None:
-        return USER_SITE
+    if USER_SITE is None:
+        USER_SITE = _get_path(userbase)
 
-    from sysconfig import get_path
-    import os
-
-    if sys.platform == 'darwin':
-        from sysconfig import get_config_var
-        if get_config_var('PYTHONFRAMEWORK'):
-            USER_SITE = get_path('purelib', 'osx_framework_user')
-            return USER_SITE
-
-    USER_SITE = get_path('purelib', '%s_user' % os.name)
     return USER_SITE
 
 def addusersitepackages(known_paths):
