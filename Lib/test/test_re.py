@@ -569,6 +569,13 @@ class ReTests(unittest.TestCase):
             self.assertTrue(re.match(ur's', u(r'\u017f'), re.U | re.I))
             self.assertTrue(re.match(u(r'\u017f'), u'S', re.U | re.I))
             self.assertTrue(re.match(u(r'\u017f'), u's', re.U | re.I))
+            assert u(r'\u0432').upper() == u(r'\u1c80').upper() == u(r'\u0412') # 'в', 'ᲀ', 'В'
+            self.assertTrue(re.match(u(r'\u0412'), u(r'\u0432'), re.U | re.I))
+            self.assertTrue(re.match(u(r'\u0412'), u(r'\u1c80'), re.U | re.I))
+            self.assertTrue(re.match(u(r'\u0432'), u(r'\u0412'), re.U | re.I))
+            self.assertTrue(re.match(u(r'\u0432'), u(r'\u1c80'), re.U | re.I))
+            self.assertTrue(re.match(u(r'\u1c80'), u(r'\u0412'), re.U | re.I))
+            self.assertTrue(re.match(u(r'\u1c80'), u(r'\u0432'), re.U | re.I))
 
     def test_ignore_case_set(self):
         self.assertTrue(re.match(r'[19A]', 'A', re.I))
@@ -590,6 +597,13 @@ class ReTests(unittest.TestCase):
             self.assertTrue(re.match(ur'[19s]', u(r'\u017f'), re.U | re.I))
             self.assertTrue(re.match(u(r'[19\u017f]'), u'S', re.U | re.I))
             self.assertTrue(re.match(u(r'[19\u017f]'), u's', re.U | re.I))
+            assert u(r'\u0432').upper() == u(r'\u1c80').upper() == u(r'\u0412') # 'в', 'ᲀ', 'В'
+            self.assertTrue(re.match(u(r'[19\u0412]'), u(r'\u0432'), re.U | re.I))
+            self.assertTrue(re.match(u(r'[19\u0412]'), u(r'\u1c80'), re.U | re.I))
+            self.assertTrue(re.match(u(r'[19\u0432]'), u(r'\u0412'), re.U | re.I))
+            self.assertTrue(re.match(u(r'[19\u0432]'), u(r'\u1c80'), re.U | re.I))
+            self.assertTrue(re.match(u(r'[19\u1c80]'), u(r'\u0412'), re.U | re.I))
+            self.assertTrue(re.match(u(r'[19\u1c80]'), u(r'\u0432'), re.U | re.I))
 
     def test_ignore_case_range(self):
         # Issues #3511, #17381.
@@ -638,6 +652,13 @@ class ReTests(unittest.TestCase):
             self.assertTrue(re.match(ur'[r-t]', u(r'\u017f'), re.U | re.I))
             self.assertTrue(re.match(u(r'[\u017e-\u0180]'), u'S', re.U | re.I))
             self.assertTrue(re.match(u(r'[\u017e-\u0180]'), u's', re.U | re.I))
+            assert u(r'\u0432').upper() == u(r'\u1c80').upper() == u(r'\u0412') # 'в', 'ᲀ', 'В'
+            self.assertTrue(re.match(u(r'[\u0411-\u0413]'), u(r'\u0432'), re.U | re.I))
+            self.assertTrue(re.match(u(r'[\u0411-\u0413]'), u(r'\u1c80'), re.U | re.I))
+            self.assertTrue(re.match(u(r'[\u0431-\u0433]'), u(r'\u0412'), re.U | re.I))
+            self.assertTrue(re.match(u(r'[\u0431-\u0433]'), u(r'\u1c80'), re.U | re.I))
+            self.assertTrue(re.match(u(r'[\u1c80-\u1c82]'), u(r'\u0412'), re.U | re.I))
+            self.assertTrue(re.match(u(r'[\u1c80-\u1c82]'), u(r'\u0432'), re.U | re.I))
 
     def test_category(self):
         self.assertEqual(re.match(r"(\s)", " ").group(1), " ")

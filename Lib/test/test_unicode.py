@@ -295,8 +295,8 @@ class UnicodeTest(
         self.checkequal(u'\u2160\u2171\u2172',
                         u'\u2170\u2171\u2172', 'capitalize')
         # check with Ll chars with no upper - nothing changes here
-        self.checkequal(u'\u019b\u1d00\u1d86\u0221\u1fb7',
-                        u'\u019b\u1d00\u1d86\u0221\u1fb7', 'capitalize')
+        self.checkequal(u'\u1d00\u1d86\u0221\u1fb7',
+                        u'\u1d00\u1d86\u0221\u1fb7', 'capitalize')
 
     def test_islower(self):
         string_tests.MixinStrUnicodeUserStringTest.test_islower(self)

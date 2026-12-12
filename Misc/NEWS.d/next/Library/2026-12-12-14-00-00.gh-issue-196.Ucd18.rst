@@ -1,0 +1,2 @@
+Update the :mod:`unicodedata` database, which the :class:`unicode` methods
+also use, from Unicode 5.2.0 to 18.0.0.

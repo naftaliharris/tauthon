@@ -97,6 +97,13 @@ class UnicodeNamesTest(unittest.TestCase):
         self.checkletter("CJK UNIFIED IDEOGRAPH-9FA5", u"\u9fa5")
         self.checkletter("CJK UNIFIED IDEOGRAPH-20000", u"\U00020000")
         self.checkletter("CJK UNIFIED IDEOGRAPH-2A6D6", u"\U0002a6d6")
+        # The first and the last character of each range of Unicode 18.0
+        for code in (0x3400, 0x4DBF, 0x4E00, 0x9FFF, 0x20000, 0x2A6DF,
+                     0x2A700, 0x2B73F, 0x2B740, 0x2B81E, 0x2B820, 0x2CEAD,
+                     0x2CEB0, 0x2EBE0, 0x2EBF0, 0x2EE5D, 0x30000, 0x3134A,
+                     0x31350, 0x323AF, 0x323B0, 0x33479):
+            self.checkletter("CJK UNIFIED IDEOGRAPH-%X" % code,
+                             ('\\U%08x' % code).decode('unicode-escape'))
 
     def test_bmp_characters(self):
         import unicodedata

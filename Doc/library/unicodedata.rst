@@ -16,11 +16,11 @@
 
 This module provides access to the Unicode Character Database which defines
 character properties for all Unicode characters. The data in this database is
-based on the :file:`UnicodeData.txt` file version 5.2.0 which is publicly
-available from ftp://ftp.unicode.org/.
+based on the :file:`UnicodeData.txt` file version 18.0.0 which is publicly
+available from https://www.unicode.org/Public/18.0.0/ucd/.
 
 The module uses the same names and symbols as defined by the UnicodeData File
-Format 5.2.0 (see https://www.unicode.org/reports/tr44/).
+Format 18.0.0 (see https://www.unicode.org/reports/tr44/).
 It defines the following functions:
 
 

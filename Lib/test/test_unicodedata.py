@@ -20,7 +20,7 @@ encoding = 'utf-8'
 class UnicodeMethodsTest(unittest.TestCase):
 
     # update this, if the database changes
-    expectedchecksum = '4504dffd035baea02c5b9de82bebc3d65e0e0baf'
+    expectedchecksum = '7041319d1c29ee76c8cb92043207537fd9f7f727'
 
     def test_method_checksum(self):
         h = hashlib.sha1()
@@ -80,7 +80,7 @@ class UnicodeFunctionsTest(UnicodeDatabaseTest):
     old = False
 
     # update this, if the database changes
-    expectedchecksum = '6ccf1b1a36460d2694f9b0b0f0324942fe70ede6'
+    expectedchecksum = 'b7eb1a3a75a567cdd295ed219c1b9fba5d02c1cd'
 
     def test_function_checksum(self):
         data = []
@@ -183,6 +183,9 @@ class UnicodeFunctionsTest(UnicodeDatabaseTest):
         self.assertEqual(self.db.bidirectional(u' '), 'WS')
         self.assertEqual(self.db.bidirectional(u'A'), 'L')
         self.assertEqual(self.db.bidirectional(u'\U00020000'), 'L')
+        # New in 6.3.0
+        self.assertEqual(self.db.bidirectional(u'\u2066'),
+                         '' if self.old else 'LRI')
 
         self.assertRaises(TypeError, self.db.bidirectional)
         self.assertRaises(TypeError, self.db.bidirectional, u'xx')
@@ -194,7 +197,7 @@ class UnicodeFunctionsTest(UnicodeDatabaseTest):
         self.assertEqual(self.db.bidirectional(u'\u0590'), '')
         self.assertEqual(self.db.bidirectional(u'\uFFFF'), '')
         self.assertEqual(self.db.bidirectional(u'\U0001FFFE'), '')
-        self.assertEqual(self.db.bidirectional(u'\U00010D01'), '')
+        self.assertEqual(self.db.bidirectional(u'\U00010D01'), '' if self.old else 'AL')
 
     def test_decomposition(self):
         self.assertEqual(self.db.decomposition(u'\uFFFE'),'')
@@ -299,6 +302,10 @@ class UnicodeFunctionsTest(UnicodeDatabaseTest):
         self.assertEqual(eaw(u'\uFF1F'), 'F')
         self.assertEqual(eaw(u'\u2010'), 'A')
         self.assertEqual(eaw(u'\U00020000'), 'W')
+
+    def test_east_asian_width_9_0_changes(self):
+        self.assertEqual(self.db.east_asian_width(u'\u231a'),
+                         'N' if self.old else 'W')
 
 
 class Unicode_3_2_0_FunctionsTest(UnicodeFunctionsTest):

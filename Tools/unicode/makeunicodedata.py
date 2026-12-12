@@ -36,7 +36,7 @@ VERSION = "2.6"
 DATA_DIR = os.path.join('Tools', 'unicode', 'data')
 
 # The Unicode Database
-UNIDATA_VERSION = "5.2.0"
+UNIDATA_VERSION = "18.0.0"
 UNICODE_DATA = "UnicodeData%s.txt"
 COMPOSITION_EXCLUSIONS = "CompositionExclusions%s.txt"
 EASTASIAN_WIDTH = "EastAsianWidth%s.txt"
@@ -73,10 +73,17 @@ NUMERIC_MASK = 0x200
 
 # these ranges need to match unicodedata.c:is_unified_ideograph
 cjk_ranges = [
-    ('3400', '4DB5'),    # CJK Ideograph Extension A
-    ('4E00', '9FCB'),    # CJK Ideograph
-    ('20000', '2A6D6'),  # CJK Ideograph Extension B
-    ('2A700', '2B734'),  # CJK Ideograph Extension C
+    ('3400', '4DBF'),    # CJK Ideograph Extension A
+    ('4E00', '9FFF'),    # CJK Ideograph
+    ('20000', '2A6DF'),  # CJK Ideograph Extension B
+    ('2A700', '2B73F'),  # CJK Ideograph Extension C
+    ('2B740', '2B81E'),  # CJK Ideograph Extension D
+    ('2B820', '2CEAD'),  # CJK Ideograph Extension E
+    ('2CEB0', '2EBE0'),  # CJK Ideograph Extension F
+    ('2EBF0', '2EE5D'),  # CJK Ideograph Extension I
+    ('30000', '3134A'),  # CJK Ideograph Extension G
+    ('31350', '323AF'),  # CJK Ideograph Extension H
+    ('323B0', '33479'),  # CJK Ideograph Extension J
 ]
 
 def maketables(trace=0):
@@ -1129,12 +1136,12 @@ class Array:
             for item in self.data:
                 i = str(item) + ", "
                 if len(s) + len(i) > 78:
-                    file.write(s + "\n")
+                    file.write(s.rstrip() + "\n")
                     s = "    " + i
                 else:
                     s = s + i
             if s.strip():
-                file.write(s + "\n")
+                file.write(s.rstrip() + "\n")
         file.write("};\n\n")
 
 def getsize(data):
