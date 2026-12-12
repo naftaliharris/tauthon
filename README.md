@@ -340,6 +340,9 @@ What's new in Tauthon
     'foo'
     ```
 
+    `inspect.getfullargspec()` gives a `FullArgSpec`, which also has the
+    attribute `keywords` of Python 2's `ArgSpec`.
+
     *More info: [PEP 362](https://www.python.org/dev/peps/pep-0362/),
                 [API Docs](https://docs.python.org/3/library/inspect.html#introspecting-callables-with-the-signature-object)*
 

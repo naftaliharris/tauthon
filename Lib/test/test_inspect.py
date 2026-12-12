@@ -637,6 +637,20 @@ class TestClassesAndFunctions(unittest.TestCase):
         self.assertIsNone(spec.varargs)
         self.assertEqual(tuple(spec)[0], spec.args)
 
+    def test_getfullargspec_keywords(self):
+        # ArgSpec's name for varkw, which Python 2 code reads from either
+        # result (Automat 20.2.0).
+        def f(a, b=1, *args, **kw): pass
+        spec = inspect.getfullargspec(f)
+        self.assertEqual(spec.keywords, 'kw')
+        self.assertEqual(spec.keywords, inspect.getargspec(f).keywords)
+        self.assertIsNone(inspect.getfullargspec(mod.eggs).keywords)
+        with self.assertRaises(AttributeError):
+            spec.keywords = 'x'
+        for proto in range(pickle.HIGHEST_PROTOCOL + 1):
+            self.assertEqual(pickle.loads(pickle.dumps(spec, proto)).keywords,
+                             'kw')
+
     def test_getargspec_method(self):
         class A(object):
             def m(self):
