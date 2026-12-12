@@ -629,6 +629,32 @@ always available.
    .. versionadded:: 1.5.2
 
 
+.. data:: implementation
+
+   An object containing information about the implementation of the
+   currently running Python interpreter (:pep:`421`).  The following
+   attributes exist in all Python implementations that have it.
+
+   *name* is the implementation's identifier, ``'tauthon'`` for Tauthon.
+   It is guaranteed to be lower case.
+
+   *version* is a named tuple, in the same format as
+   :data:`sys.version_info`.  It represents the version of the Python
+   *implementation*.  This has a distinct meaning from the specific version
+   of the Python *language* to which the currently running interpreter
+   conforms, which ``sys.version_info`` represents.  Tauthon's version names
+   its installation, as in :file:`lib/tauthon2.8`.
+
+   *hexversion* is the implementation version in hexadecimal format, like
+   :data:`sys.hexversion`.  C code gets it as ``TAUTHON_VERSION_HEX``.
+
+   *cache_tag* is ``'tauthon-28'`` for Tauthon 2.8, the tag :pep:`3147`
+   gives the names of cached modules.  Tauthon itself writes its ``.pyc``
+   files next to the source, as Python 2.7 does.
+
+   .. versionadded:: 2.8
+
+
 .. data:: long_info
 
    A struct sequence that holds information about Python's

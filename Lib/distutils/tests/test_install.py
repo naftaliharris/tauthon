@@ -122,6 +122,14 @@ class InstallTestCase(support.TempdirManager,
 
         self.assertIn('userbase', cmd.config_vars)
         self.assertIn('usersite', cmd.config_vars)
+        # Tauthon's version names its installation (lib/tauthon2.8 ...)
+        version = sys.implementation.version
+        self.assertEqual(cmd.config_vars['py_version'],
+                         '%d.%d.%d' % version[:3])
+        self.assertEqual(cmd.config_vars['py_version_short'],
+                         '%d.%d' % version[:2])
+        self.assertEqual(cmd.config_vars['py_version_nodot'],
+                         '%d%d' % version[:2])
 
     def test_handle_extra_path(self):
         dist = Distribution({'name': 'xx', 'extra_path': 'path,dirs'})

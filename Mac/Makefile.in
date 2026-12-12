@@ -215,9 +215,9 @@ install_Python:
 		done; \
 	done
 	$(INSTALL_PROGRAM) $(STRIPFLAG) $(BUILDPYTHON) "$(DESTDIR)$(APPINSTALLDIR)/Contents/MacOS/$(PYTHONFRAMEWORK)"
+	version=`$(RUNSHARED) $(BUILDPYTHON) -c "import sys; print '%d.%d.%d' % sys.implementation.version[:3]"`; \
 	sed -e "s!%bundleid%!$(PYTHONFRAMEWORKIDENTIFIER)!g" \
-		-e "s!%version%!`$(RUNSHARED) $(BUILDPYTHON) \
-		-c 'import platform; print(platform.python_version())'`!g" \
+		-e "s!%version%!$$version!g" \
 		< "$(DESTDIR)$(APPINSTALLDIR)/Contents/Info.plist.in" \
 		> "$(DESTDIR)$(APPINSTALLDIR)/Contents/Info.plist"
 	rm "$(DESTDIR)$(APPINSTALLDIR)/Contents/Info.plist.in"

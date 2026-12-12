@@ -59,7 +59,7 @@ class BaseTest(unittest.TestCase):
             self.include = 'Include'
         else:
             self.bindir = 'bin'
-            self.lib = ('lib', 'tauthon%d.%d' % sys.version_info[:2])
+            self.lib = ('lib', 'tauthon%d.%d' % sys.implementation.version[:2])
             self.include = 'include'
         self.exe = os.path.split(venv._executable())[-1]
 
@@ -161,8 +161,8 @@ class BasicTest(BaseTest):
             ('bin',),
             ('include',),
             ('lib',),
-            ('lib', 'tauthon%d.%d' % sys.version_info[:2]),
-            ('lib', 'tauthon%d.%d' % sys.version_info[:2], 'site-packages'),
+            ('lib', 'tauthon%d.%d' % sys.implementation.version[:2]),
+            ('lib', 'tauthon%d.%d' % sys.implementation.version[:2], 'site-packages'),
         )
 
     def create_contents(self, paths, filename):

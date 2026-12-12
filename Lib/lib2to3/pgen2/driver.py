@@ -111,7 +111,8 @@ def _generate_pickle_name(gt):
     head, tail = os.path.splitext(gt)
     if tail == ".txt":
         tail = ""
-    return head + tail + ".".join(map(str, sys.version_info)) + ".pickle"
+    return (head + tail + ".".join(map(str, sys.implementation.version)) +
+            ".pickle")
 
 
 def load_grammar(gt="Grammar.txt", gp=None,

@@ -427,6 +427,37 @@ class SysModuleTest(unittest.TestCase):
         self.assertIsInstance(sys.float_repr_style, str)
         self.assertIn(sys.float_repr_style, ('short', 'legacy'))
 
+    def test_implementation(self):
+        # This test applies to all implementations equally.
+
+        levels = {'alpha': 0xA, 'beta': 0xB, 'candidate': 0xC, 'final': 0xF}
+
+        self.assertTrue(hasattr(sys.implementation, 'name'))
+        self.assertTrue(hasattr(sys.implementation, 'version'))
+        self.assertTrue(hasattr(sys.implementation, 'hexversion'))
+        self.assertTrue(hasattr(sys.implementation, 'cache_tag'))
+
+        version = sys.implementation.version
+        self.assertEqual(version[:2], (version.major, version.minor))
+
+        hexversion = (version.major << 24 | version.minor << 16 |
+                      version.micro << 8 | levels[version.releaselevel] << 4 |
+                      version.serial << 0)
+        self.assertEqual(sys.implementation.hexversion, hexversion)
+
+        # PEP 421 requires that .name be lower case.
+        self.assertEqual(sys.implementation.name,
+                         sys.implementation.name.lower())
+
+    def test_implementation_tauthon(self):
+        # Tauthon's own version, of the type of sys.version_info, which
+        # names its installation
+        impl = sys.implementation
+        self.assertEqual(impl.name, 'tauthon')
+        self.assertIs(type(impl.version), type(sys.version_info))
+        self.assertIsNot(impl.version, sys.version_info)
+        self.assertEqual(impl.cache_tag, 'tauthon-%d%d' % impl.version[:2])
+
     def test_version_info_compat27(self):
         # Compared with a 2.x version other than Tauthon's own,
         # sys.version_info and the tuples sliced from its start compare as

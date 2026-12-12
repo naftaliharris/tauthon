@@ -107,6 +107,23 @@ class TestSysConfig(unittest.TestCase):
         self.assertIsInstance(cvars, dict)
         self.assertTrue(cvars)
 
+    def test_installation_version(self):
+        # Tauthon's version names its installation (lib/tauthon2.8 ...)
+        short = '%d.%d' % sys.implementation.version[:2]
+        self.assertEqual(sysconfig.get_python_version(), short)
+        self.assertEqual(get_config_var('py_version'),
+                         '%d.%d.%d' % sys.implementation.version[:3])
+        self.assertEqual(get_config_var('py_version_short'), short)
+        self.assertEqual(get_config_var('py_version_nodot'),
+                         short.replace('.', ''))
+        if os.name == 'posix':
+            self.assertEqual(get_config_var('VERSION'), short)
+            for name in ('stdlib', 'purelib', 'platlib'):
+                self.assertIn(os.sep + 'tauthon' + short + os.sep,
+                              get_path(name, 'posix_prefix') + os.sep)
+                self.assertIn(os.sep + 'tauthon' + short + os.sep,
+                              get_path(name, 'posix_user') + os.sep)
+
     def test_framework_name(self):
         # pyconfig.h names the framework _PYTHONFRAMEWORK, so that the
         # quoted string there doesn't replace the PYTHONFRAMEWORK of the

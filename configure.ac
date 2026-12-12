@@ -33,7 +33,7 @@ if test "$cross_compiling" = yes; then
     if test -z "$PYTHON_FOR_BUILD"; then
         for interp in tauthon$PACKAGE_VERSION tauthon python$PACKAGE_VERSION python2 python; do
 	    which $interp >/dev/null 2>&1 || { interp=; continue; }
-	    if $interp -c 'import sys;sys.exit(not (sys.version_info@<:@:2@:>@ >= (2,8) and sys.version_info@<:@0@:>@ < 3))'; then
+	    if $interp -c 'import sys;i=getattr(sys,"implementation",None);sys.exit(not (i and i.name=="tauthon" and i.version@<:@:2@:>@ >= (2,8)))'; then
 	        break
 	    fi
             interp=

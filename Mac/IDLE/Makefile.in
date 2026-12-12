@@ -72,5 +72,6 @@ IDLE.app:  \
 		build
 
 Info.plist: $(srcdir)/Info.plist.in
-	sed 's/%VERSION%/'"`$(RUNSHARED) $(BUILDPYTHON) -c 'import platform; print platform.python_version()'`"'/g' < $(srcdir)/Info.plist.in > Info.plist
+	version=`$(RUNSHARED) $(BUILDPYTHON) -c "import sys; print '%d.%d.%d' % sys.implementation.version[:3]"`; \
+	sed "s/%VERSION%/$$version/g" < $(srcdir)/Info.plist.in > Info.plist
 

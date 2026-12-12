@@ -1674,8 +1674,9 @@ make_compat27_version_info(void)
     return version_info;
 }
 
+/* A version_info of the version in the format of patchlevel.h */
 static PyObject *
-make_version_info(void)
+make_version_info(int major, int minor, int micro, int level, int serial)
 {
     PyObject *version_info;
     char *s;
@@ -1686,30 +1687,30 @@ make_version_info(void)
         return NULL;
     }
 
-    /*
-     * These release level checks are mutually exclusive and cover
-     * the field, so don't get too fancy with the pre-processor!
-     */
-#if PY_RELEASE_LEVEL == PY_RELEASE_LEVEL_ALPHA
-    s = "alpha";
-#elif PY_RELEASE_LEVEL == PY_RELEASE_LEVEL_BETA
-    s = "beta";
-#elif PY_RELEASE_LEVEL == PY_RELEASE_LEVEL_GAMMA
-    s = "candidate";
-#elif PY_RELEASE_LEVEL == PY_RELEASE_LEVEL_FINAL
-    s = "final";
-#endif
+    switch (level) {
+    case PY_RELEASE_LEVEL_ALPHA:
+        s = "alpha";
+        break;
+    case PY_RELEASE_LEVEL_BETA:
+        s = "beta";
+        break;
+    case PY_RELEASE_LEVEL_GAMMA:
+        s = "candidate";
+        break;
+    default:
+        s = "final";
+    }
 
 #define SetIntItem(flag) \
     PyStructSequence_SET_ITEM(version_info, pos++, PyInt_FromLong(flag))
 #define SetStrItem(flag) \
     PyStructSequence_SET_ITEM(version_info, pos++, PyString_FromString(flag))
 
-    SetIntItem(PY_MAJOR_VERSION);
-    SetIntItem(PY_MINOR_VERSION);
-    SetIntItem(PY_MICRO_VERSION);
+    SetIntItem(major);
+    SetIntItem(minor);
+    SetIntItem(micro);
     SetStrItem(s);
-    SetIntItem(PY_RELEASE_SERIAL);
+    SetIntItem(serial);
 #undef SetIntItem
 #undef SetStrItem
 
@@ -1723,8 +1724,8 @@ make_version_info(void)
 /* sys.implementation values */
 #define NAME "tauthon"
 const char *_PySys_ImplName = NAME;
-#define MAJOR Py_STRINGIFY(PY_MAJOR_VERSION)
-#define MINOR Py_STRINGIFY(PY_MINOR_VERSION)
+#define MAJOR Py_STRINGIFY(TAUTHON_MAJOR_VERSION)
+#define MINOR Py_STRINGIFY(TAUTHON_MINOR_VERSION)
 #define TAG NAME "-" MAJOR MINOR
 const char *_PySys_ImplCacheTag = TAG;
 #undef NAME
@@ -1755,7 +1756,7 @@ static PyStructSequence_Desc implementation_info_desc = {
 };
 
 static PyObject *
-make_impl_info(PyObject *version_info)
+make_impl_info(void)
 {
     PyObject *impl_info, *value;
     int pos = 0;
@@ -1778,10 +1779,15 @@ make_impl_info(PyObject *version_info)
     PyStructSequence_SET_ITEM(impl_info, pos++, value);
 
     /* "version" */
-    PyStructSequence_SET_ITEM(impl_info, pos++, version_info);
+    value = make_version_info(TAUTHON_MAJOR_VERSION, TAUTHON_MINOR_VERSION,
+                              TAUTHON_MICRO_VERSION, TAUTHON_RELEASE_LEVEL,
+                              TAUTHON_RELEASE_SERIAL);
+    if (value == NULL)
+        goto error;
+    PyStructSequence_SET_ITEM(impl_info, pos++, value);
 
     /* "hexversion" */
-    value = PyLong_FromLong(PY_VERSION_HEX);
+    value = PyLong_FromLong(TAUTHON_VERSION_HEX);
     if (value == NULL)
         goto error;
     PyStructSequence_SET_ITEM(impl_info, pos++, value);
@@ -1939,7 +1945,9 @@ _PySys_Init(void)
     /* version_info */
     if (VersionInfoType.tp_name == 0 && init_version_types() < 0)
         return NULL;
-    version_info = make_version_info();
+    version_info = make_version_info(PY_MAJOR_VERSION, PY_MINOR_VERSION,
+                                     PY_MICRO_VERSION, PY_RELEASE_LEVEL,
+                                     PY_RELEASE_SERIAL);
     SET_SYS_FROM_STRING("version_info", version_info);
     /* the same as extension modules built for Python 2.7 see them */
     if (compat27_sys_version == NULL) {
@@ -1960,7 +1968,7 @@ _PySys_Init(void)
     /* implementation info */
     if (ImplementationInfoType.tp_name == 0)
         PyStructSequence_InitType(&ImplementationInfoType, &implementation_info_desc);
-    SET_SYS_FROM_STRING("implementation", make_impl_info(version_info));
+    SET_SYS_FROM_STRING("implementation", make_impl_info());
     /* prevent user from creating new instances */
     VersionInfoType.tp_init = NULL;
     VersionInfoType.tp_new = NULL;

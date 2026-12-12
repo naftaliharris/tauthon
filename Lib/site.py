@@ -254,7 +254,7 @@ def _getuserbase():
 
     if sys.platform == "darwin" and sys._framework:
         return joinuser("~", "Library", sys._framework,
-                        "%d.%d" % sys.version_info[:2])
+                        "%d.%d" % sys.implementation.version[:2])
 
     return joinuser("~", ".local")
 
@@ -262,7 +262,7 @@ def _getuserbase():
 # Same to sysconfig.get_path('purelib', os.name+'_user'), which also
 # normalizes the path
 def _get_path(userbase):
-    version = sys.version_info[:2]
+    version = sys.implementation.version[:2]
 
     if os.name == 'nt':
         path = '%s\\tauthon%d%d\\site-packages' % ((userbase,) + version)
@@ -337,7 +337,8 @@ def getsitepackages(prefixes=None):
             sitepackages.append(os.path.join(prefix, "Lib", "site-packages"))
         elif os.sep == '/':
             sitepackages.append(os.path.join(prefix, "lib",
-                                        "tauthon" + sys.version[:3],
+                                        "tauthon%d.%d" %
+                                        sys.implementation.version[:2],
                                         "site-packages"))
             sitepackages.append(os.path.join(prefix, "lib", "site-python"))
         else:

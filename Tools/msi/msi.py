@@ -39,7 +39,7 @@ try:
 except ImportError:
     pass
 
-# Extract current version from Include/patchlevel.h
+# Extract Tauthon's version from Include/patchlevel.h
 lines = open(srcdir + "/Include/patchlevel.h").readlines()
 major = minor = micro = level = serial = None
 levels = {
@@ -55,11 +55,11 @@ for l in lines:
     if len(l) != 3:
         continue
     _, name, value = l
-    if name == 'PY_MAJOR_VERSION': major = value
-    if name == 'PY_MINOR_VERSION': minor = value
-    if name == 'PY_MICRO_VERSION': micro = value
-    if name == 'PY_RELEASE_LEVEL': level = levels[value]
-    if name == 'PY_RELEASE_SERIAL': serial = value
+    if name == 'TAUTHON_MAJOR_VERSION': major = value
+    if name == 'TAUTHON_MINOR_VERSION': minor = value
+    if name == 'TAUTHON_MICRO_VERSION': micro = value
+    if name == 'TAUTHON_RELEASE_LEVEL': level = levels[value]
+    if name == 'TAUTHON_RELEASE_SERIAL': serial = value
 
 short_version = major+"."+minor
 # See PC/make_versioninfo.c
