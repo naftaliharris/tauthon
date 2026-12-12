@@ -90,6 +90,7 @@ static char *usage_3 = "\
 -v     : verbose (trace import statements); also PYTHONVERBOSE=x\n\
          can be supplied multiple times to increase verbosity\n\
 -V     : print the Python version number and exit (also --version)\n\
+         when given twice, print more information about the build\n\
 -W arg : warning control; arg is action:message:category:module:lineno\n\
          also PYTHONWARNINGS=arg\n\
 -x     : skip first line of source, allowing use of non-Unix forms of #!cmd\n\
@@ -474,7 +475,9 @@ Py_Main(int argc, char **argv)
         return usage(0, argv[0]);
 
     if (version) {
-        fprintf(stderr, "Python %s\n", PY_VERSION);
+        /* -VV: the whole version, with Tauthon's, as in Python 3.6 */
+        fprintf(stderr, "Python %s\n",
+                version >= 2 ? Py_GetVersion() : PY_VERSION);
         return 0;
     }
 
@@ -591,7 +594,7 @@ Py_Main(int argc, char **argv)
 
     if (Py_VerboseFlag ||
         (command == NULL && filename == NULL && module == NULL && stdin_is_interactive)) {
-        fprintf(stderr, "Tauthon %s on %s\n",
+        fprintf(stderr, "Python %s on %s\n",
             Py_GetVersion(), Py_GetPlatform());
         if (!Py_NoSiteFlag)
             fprintf(stderr, "%s\n", COPYRIGHT);

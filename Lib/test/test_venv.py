@@ -258,6 +258,18 @@ class BasicTest(BaseTest):
             if usl:
                 self.assertTrue(os.path.islink(fn))
 
+    @unittest.skipIf(os.name == 'nt', 'only POSIX has the version names')
+    def test_executable_names(self):
+        # tauthon names Tauthon's version, as Tauthon's installation does,
+        # python the version of the language, which tools such as tox ask
+        rmtree(self.env_dir)
+        self.run_with_capture(venv.create, self.env_dir)
+        names = os.listdir(os.path.join(self.env_dir, self.bindir))
+        for name in ('tauthon', 'tauthon2',
+                     'tauthon%d.%d' % sys.implementation.version[:2],
+                     'python', 'python2', 'python2.7'):
+            self.assertIn(name, names)
+
     # If a venv is created from a source build and that venv is used to
     # run the test, the pyvenv.cfg in the venv created in the test will
     # point to the venv being used to run the test, and we lose the link

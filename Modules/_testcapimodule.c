@@ -2685,37 +2685,18 @@ read_null(PyObject *self, PyObject *args)
 
 }
 
-
-/* PySys_GetObject() and Py_GetVersion() under their names of Python 2.7,
-   as extension modules built for 2.7 call them (see the end of
-   sysmodule.h); everything above calls those of Tauthon */
-#undef PySys_GetObject
-#undef Py_GetVersion
-
+/* The versions as extension modules see them */
 static PyObject *
-sys_getobject_py27(PyObject *self, PyObject *args)
+get_versions(PyObject *self)
 {
-    char *name;
-    PyObject *v;
-
-    if (!PyArg_ParseTuple(args, "s:sys_getobject_py27", &name))
-        return NULL;
-    v = PySys_GetObject(name);
-    if (v == NULL)
-        Py_RETURN_NONE;
-    Py_INCREF(v);
-    return v;
+    return Py_BuildValue("(sOsksk)", Py_GetVersion(),
+                         PySys_GetObject("version"), PY_VERSION,
+                         (unsigned long)PY_VERSION_HEX, TAUTHON_VERSION,
+                         (unsigned long)TAUTHON_VERSION_HEX);
 }
 
-static PyObject *
-get_version_py27(PyObject *self)
-{
-    return PyString_FromString(Py_GetVersion());
-}
 
 static PyMethodDef TestMethods[] = {
-    {"sys_getobject_py27", sys_getobject_py27, METH_VARARGS},
-    {"get_version_py27", (PyCFunction)get_version_py27, METH_NOARGS},
     {"raise_exception",         raise_exception,                 METH_VARARGS},
     {"set_errno",               set_errno,                       METH_VARARGS},
     {"test_config",             (PyCFunction)test_config,        METH_NOARGS},
@@ -2839,6 +2820,7 @@ static PyMethodDef TestMethods[] = {
     {"W_STOPCODE", py_w_stopcode, METH_VARARGS},
 #endif
     {"_read_null", (PyCFunction)read_null, METH_NOARGS},
+    {"get_versions", (PyCFunction)get_versions, METH_NOARGS},
     {NULL, NULL} /* sentinel */
 };
 

@@ -1,0 +1,17 @@
+Tauthon runs code written for Python 2.7 as Python 2.7.18 does, and now gives
+it that version, as PyPy does: :data:`sys.version_info`, :data:`sys.version`,
+:data:`sys.hexversion`, :func:`platform.python_version` and, for extension
+modules, :c:func:`Py_GetVersion`, :c:func:`PySys_GetObject` and ``PY_VERSION``
+are those of 2.7.18. So version checks written for 2.7 accept Tauthon, also
+those on strings and single fields, such as boto's ``sys.version[:3] in
+('2.6', '2.7')`` and gevent's ``sys.version_info[1] == 7``. Tauthon's own
+version is :data:`sys.implementation.version <sys.implementation>` and
+``TAUTHON_VERSION``, and :data:`sys.version` and the banner of the interactive
+interpreter show it in the brackets of the compiler. ``tauthon -V`` prints
+``Python 2.7.18``, ``tauthon -VV`` the whole :data:`sys.version`, as in Python
+3.6, and a virtual environment gets ``python2.7`` next to ``tauthon2.8``. Code that checks for 2.8, such as ``sys.version_info >= (2,
+8)`` or ``PY_VERSION_HEX >= 0x02080000``, can ask ``sys.implementation.name``
+or ``TAUTHON_VERSION_HEX`` instead. Extension modules built with the headers of
+Tauthon 2.8.5 or earlier that compare the version they run on with the one
+they were built for, as cffi does, have to be built again; pip may keep such
+wheels in its cache.

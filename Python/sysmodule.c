@@ -47,7 +47,7 @@ extern const char *PyWin_DLLVersionString;
 #endif
 
 PyObject *
-PySys_GetObject28(char *name)
+PySys_GetObject(char *name)
 {
     PyThreadState *tstate = PyThreadState_GET();
     PyObject *sd = tstate->interp->sysdict;
@@ -55,28 +55,6 @@ PySys_GetObject28(char *name)
         return NULL;
     return PyDict_GetItemString(sd, name);
 }
-
-/* sys.version, sys.version_info and sys.hexversion as extension modules
-   built for Python 2.7 see them (see the end of sysmodule.h) */
-static PyObject *compat27_sys_version = NULL;
-static PyObject *compat27_sys_version_info = NULL;
-static PyObject *compat27_sys_hexversion = NULL;
-
-#undef PySys_GetObject
-PyObject *
-PySys_GetObject(char *name)
-{
-    if (compat27_sys_version != NULL) {
-        if (strcmp(name, "version") == 0)
-            return compat27_sys_version;
-        if (strcmp(name, "version_info") == 0)
-            return compat27_sys_version_info;
-        if (strcmp(name, "hexversion") == 0)
-            return compat27_sys_hexversion;
-    }
-    return PySys_GetObject28(name);
-}
-#define PySys_GetObject PySys_GetObject28
 
 FILE *
 PySys_GetFile(char *name, FILE *def)
@@ -1482,198 +1460,6 @@ static PyStructSequence_Desc version_info_desc = {
     5
 };
 
-/* Version checks written for Python 2.7 compare sys.version_info with 2.x
-   versions: "== (2, 7)", "!= (2, 7)", "> (2, 7)" for Python 3, ">= (2, 7,
-   9)".  Tauthon runs such code as 2.7 does, but reports its own version, so
-   compared with a 2.x version other than Tauthon's own, sys.version_info
-   and the tuples sliced from its start compare as the release of 2.7 that
-   Tauthon is compatible with.  Compared with Tauthon's version, as code
-   that asks for Tauthon does, and with any other version, they compare as
-   Tauthon's version, which they show. */
-
-static PyObject *compat27_version = NULL;  /* (2, 7, 18, 'final', 0) */
-
-/* Sliced from the start of sys.version_info: a tuple that compares as it */
-static PyTypeObject VersionPrefixType;
-
-static int
-compares_as_compat27(PyObject *other)
-{
-    PyObject *item;
-
-    if (!PyTuple_Check(other) || Py_TYPE(other) == &VersionPrefixType ||
-        PyTuple_GET_SIZE(other) == 0)
-        return 0;
-    item = PyTuple_GET_ITEM(other, 0);
-    if (!PyInt_CheckExact(item) || PyInt_AS_LONG(item) != 2)
-        return 0;
-    if (PyTuple_GET_SIZE(other) == 1)
-        return 1;
-    item = PyTuple_GET_ITEM(other, 1);
-    return PyInt_CheckExact(item) &&
-           PyInt_AS_LONG(item) != PY_MINOR_VERSION;
-}
-
-static PyObject *
-version_richcompare(PyObject *self, PyObject *other, int op)
-{
-    PyObject *version, *result;
-
-    if (compares_as_compat27(other)) {
-        Py_ssize_t n = PyObject_Size(self);
-        if (n < 0)
-            return NULL;
-        version = PyTuple_GetSlice(compat27_version, 0, n);
-    }
-    else
-        version = PySequence_Tuple(self);
-    if (version == NULL)
-        return NULL;
-    result = PyObject_RichCompare(version, other, op);
-    Py_DECREF(version);
-    return result;
-}
-
-/* A VersionPrefixType with the items of the tuple t, which it consumes */
-static PyObject *
-version_prefix(PyObject *t)
-{
-    PyObject *prefix;
-    Py_ssize_t i, n;
-
-    if (t == NULL)
-        return NULL;
-    n = PyTuple_GET_SIZE(t);
-    prefix = VersionPrefixType.tp_alloc(&VersionPrefixType, n);
-    if (prefix != NULL) {
-        for (i = 0; i < n; i++) {
-            PyObject *v = PyTuple_GET_ITEM(t, i);
-            Py_INCREF(v);
-            PyTuple_SET_ITEM(prefix, i, v);
-        }
-    }
-    Py_DECREF(t);
-    return prefix;
-}
-
-/* Slicing of sys.version_info and of its prefixes: a simple slice from
-   the start, as version checks take it, is a prefix again, others are
-   plain tuples. */
-
-static ssizessizeargfunc version_info_base_slice;   /* of struct sequences */
-
-static PyObject *
-version_slice(PyObject *self, Py_ssize_t low, Py_ssize_t high)
-{
-    PyObject *t = (Py_TYPE(self) == &VersionPrefixType ?
-                   PyTuple_Type.tp_as_sequence->sq_slice :
-                   version_info_base_slice)(self, low, high);
-    return t != NULL && low <= 0 && PyTuple_GET_SIZE(t) > 0 ?
-           version_prefix(t) : t;
-}
-
-/* Pickled, copied and deep-copied as a plain tuple */
-static PyObject *
-version_prefix_reduce(PyObject *self)
-{
-    PyObject *t = PySequence_Tuple(self);
-    if (t == NULL)
-        return NULL;
-    return Py_BuildValue("(O(N))", &PyTuple_Type, t);
-}
-
-static PyMethodDef version_prefix_methods[] = {
-    {"__reduce__", (PyCFunction)version_prefix_reduce, METH_NOARGS},
-    {NULL}
-};
-
-static PySequenceMethods version_prefix_as_sequence;
-
-PyDoc_STRVAR(version_prefix__doc__,
-"A tuple sliced from the start of sys.version_info, which compares as it.");
-
-static PyTypeObject VersionPrefixType = {
-    PyVarObject_HEAD_INIT(NULL, 0)
-    "sys.version_info_prefix",                  /* tp_name */
-    0,                                          /* tp_basicsize */
-    0,                                          /* tp_itemsize */
-    0,                                          /* tp_dealloc */
-    0,                                          /* tp_print */
-    0,                                          /* tp_getattr */
-    0,                                          /* tp_setattr */
-    0,                                          /* tp_compare */
-    0,                                          /* tp_repr */
-    0,                                          /* tp_as_number */
-    &version_prefix_as_sequence,                /* tp_as_sequence */
-    0,                                          /* tp_as_mapping */
-    0,                                          /* tp_hash */
-    0,                                          /* tp_call */
-    0,                                          /* tp_str */
-    0,                                          /* tp_getattro */
-    0,                                          /* tp_setattro */
-    0,                                          /* tp_as_buffer */
-    Py_TPFLAGS_DEFAULT,                         /* tp_flags */
-    version_prefix__doc__,                      /* tp_doc */
-    0,                                          /* tp_traverse */
-    0,                                          /* tp_clear */
-    version_richcompare,                        /* tp_richcompare */
-    0,                                          /* tp_weaklistoffset */
-    0,                                          /* tp_iter */
-    0,                                          /* tp_iternext */
-    version_prefix_methods,                     /* tp_methods */
-};
-
-static PySequenceMethods version_info_as_sequence;
-
-/* Ready VersionInfoType and VersionPrefixType with the comparison and
-   slicing above */
-static int
-init_version_types(void)
-{
-    _PyStructSequence_PrepareType(&VersionInfoType, &version_info_desc);
-    if (VersionInfoType.tp_members == NULL)
-        return -1;
-    version_info_as_sequence = *VersionInfoType.tp_as_sequence;
-    version_info_base_slice = version_info_as_sequence.sq_slice;
-    version_info_as_sequence.sq_slice = version_slice;
-    VersionInfoType.tp_as_sequence = &version_info_as_sequence;
-    VersionInfoType.tp_richcompare = version_richcompare;
-    _PyStructSequence_FinishType(&VersionInfoType, &version_info_desc);
-    if (!(VersionInfoType.tp_flags & Py_TPFLAGS_READY))
-        return -1;
-
-    Py_TYPE(&VersionPrefixType) = &PyType_Type;
-    VersionPrefixType.tp_base = &PyTuple_Type;
-    VersionPrefixType.tp_hash = PyTuple_Type.tp_hash;
-    version_prefix_as_sequence = *PyTuple_Type.tp_as_sequence;
-    version_prefix_as_sequence.sq_slice = version_slice;
-    VersionPrefixType.tp_as_mapping = PyTuple_Type.tp_as_mapping;
-    if (PyType_Ready(&VersionPrefixType) < 0)
-        return -1;
-
-    compat27_version = Py_BuildValue("(iiisi)", 2, 7,
-                                     PY_COMPAT27_MICRO_VERSION, "final", 0);
-    return compat27_version == NULL ? -1 : 0;
-}
-
-/* sys.version_info as extension modules built for Python 2.7 see it */
-static PyObject *
-make_compat27_version_info(void)
-{
-    PyObject *version_info;
-    Py_ssize_t i;
-
-    version_info = PyStructSequence_New(&VersionInfoType);
-    if (version_info == NULL)
-        return NULL;
-    for (i = 0; i < PyTuple_GET_SIZE(compat27_version); i++) {
-        PyObject *v = PyTuple_GET_ITEM(compat27_version, i);
-        Py_INCREF(v);
-        PyStructSequence_SET_ITEM(version_info, i, v);
-    }
-    return version_info;
-}
-
 /* A version_info of the version in the format of patchlevel.h */
 static PyObject *
 make_version_info(int major, int minor, int micro, int level, int serial)
@@ -1943,28 +1729,12 @@ _PySys_Init(void)
     }
 
     /* version_info */
-    if (VersionInfoType.tp_name == 0 && init_version_types() < 0)
-        return NULL;
+    if (VersionInfoType.tp_name == 0)
+        PyStructSequence_InitType(&VersionInfoType, &version_info_desc);
     version_info = make_version_info(PY_MAJOR_VERSION, PY_MINOR_VERSION,
                                      PY_MICRO_VERSION, PY_RELEASE_LEVEL,
                                      PY_RELEASE_SERIAL);
     SET_SYS_FROM_STRING("version_info", version_info);
-    /* the same as extension modules built for Python 2.7 see them */
-    if (compat27_sys_version == NULL) {
-#undef Py_GetVersion                    /* that of Python 2.7 */
-        compat27_sys_version = PyString_FromString(Py_GetVersion());
-#define Py_GetVersion Py_GetVersion28
-        compat27_sys_version_info = make_compat27_version_info();
-        compat27_sys_hexversion = PyInt_FromLong(
-            (2 << 24) | (7 << 16) | (PY_COMPAT27_MICRO_VERSION << 8) |
-            (PY_RELEASE_LEVEL_FINAL << 4));
-        if (compat27_sys_version == NULL ||
-            compat27_sys_version_info == NULL ||
-            compat27_sys_hexversion == NULL) {
-            Py_CLEAR(compat27_sys_version);
-            return NULL;
-        }
-    }
     /* implementation info */
     if (ImplementationInfoType.tp_name == 0)
         PyStructSequence_InitType(&ImplementationInfoType, &implementation_info_desc);

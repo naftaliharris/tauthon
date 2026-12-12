@@ -205,7 +205,9 @@ searching for a module.  Also provides information on module cleanup
 at exit.
 .TP
 .B \-V ", " \-\-version
-Prints the Tauthon version number of the executable and exits.
+Prints the Python version number of the executable and exits.
+When given twice, prints more information about the build, with the
+version of Tauthon.
 .TP
 .BI "\-W " argument
 Warning control.  Tauthon sometimes prints warning message to

@@ -83,6 +83,14 @@ class PlatformTest(unittest.TestCase):
              ('CPython', '2.4.3', '', '', 'truncation', '', 'GCC')),
             ('2.4.3 (truncation) \n[GCC]',
              ('CPython', '2.4.3', '', '', 'truncation', '', 'GCC')),
+            ('2.7.18 (default, Dec 12 2026, 12:00:00) \n'
+             '[Tauthon 2.8.5+ with GCC 14.2.0]',
+             ('CPython', '2.7.18', '', '', 'default', 'Dec 12 2026 12:00:00',
+              'GCC 14.2.0')),
+            ('2.7.18 (default, Dec 12 2026, 12:00:00) '
+             '[Tauthon 2.8.5 with MSC v.1929 64 bit (AMD64)]',
+             ('CPython', '2.7.18', '', '', 'default', 'Dec 12 2026 12:00:00',
+              'MSC v.1929 64 bit (AMD64)')),
             ):
             # branch and revision are not "parsed", but fetched
             # from sys.subversion.  Ignore them

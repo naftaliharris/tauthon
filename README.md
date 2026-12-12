@@ -10,12 +10,21 @@ Tauthon and produce the same output. [But with Tauthon, that code can now use
 some of the new features from Python
 3.x.](https://www.naftaliharris.com/blog/why-making-python-2.8/)
 
-Version checks written for Python 2.7 accept Tauthon: compared with a 2.x
-version other than its own, `sys.version_info` compares as 2.7.18, so that
-`sys.version_info[:2] == (2, 7)` is true, while it shows and compares as
-Tauthon's version otherwise (`sys.version_info >= (2, 8)` is true too).
-Extension modules built for Python 2.7 see version 2.7.18 when they check it
-in C, so that, for example, cffi built for 2.7 loads.
+Tauthon runs code written for Python 2.7 as Python 2.7.18, and tells it so,
+as PyPy does: `sys.version_info`, `sys.version`, `platform.python_version()`
+and, for extension modules, `Py_GetVersion()` and `PY_VERSION` give 2.7.18. So
+every version check written for Python 2.7 accepts Tauthon. Tauthon's own
+version is `sys.implementation.version` (`sys.implementation.name` is
+`'tauthon'`), C code has it as `TAUTHON_VERSION_HEX`, and `sys.version`, the
+interactive banner and `tauthon -VV` show it after the language version:
+
+```
+Python 2.7.18 (default, Dec 12 2026, 12:00:00)
+[Tauthon 2.8.5 with GCC 14.2.0] on linux2
+```
+
+Tauthon's installation is still named by Tauthon's version: `lib/tauthon2.8`,
+`tauthon2.8-config`, `libtauthon2.8.so`.
 
 Virtual environments: Tauthon has the `venv` module (see below), and
 [virtualenv-tauthon](https://github.com/stefantalpalaru/virtualenv-tauthon)
