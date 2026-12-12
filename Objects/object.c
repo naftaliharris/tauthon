@@ -1842,7 +1842,8 @@ _specialized_dir_module(PyObject *obj)
     if (dict != NULL) {
         if (PyDict_Check(dict)) {
             PyObject *dirfunc = PyDict_GetItemString(dict, "__dir__");
-            if (dirfunc) {
+            /* None at shutdown, see module_getattro() */
+            if (dirfunc && dirfunc != Py_None) {
                 PyObject *names;
                 /* the call may remove __dir__ from the module */
                 Py_INCREF(dirfunc);

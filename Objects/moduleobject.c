@@ -220,7 +220,8 @@ module_getattro(PyModuleObject *m, PyObject *name)
             return NULL;
     }
     getattr = PyDict_GetItem(m->md_dict, getattr_str);
-    if (getattr == NULL)
+    /* at shutdown, _PyModule_Clear() sets the module's names to None */
+    if (getattr == NULL || getattr == Py_None)
         return NULL;
     /* clearing the error and the call may remove __getattr__ */
     Py_INCREF(getattr);

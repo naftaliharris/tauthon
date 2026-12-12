@@ -119,6 +119,14 @@ a = A()"""
         if 'test.bad_getattr2' in sys.modules:
             del sys.modules['test.bad_getattr2']
 
+    def test_module_getattr_none(self):
+        # Python 2 sets the names of a module to None when it clears it at
+        # shutdown, after which a missing name raises AttributeError
+        m = ModuleType("m")
+        m.__getattr__ = m.__dir__ = None
+        self.assertEqual(getattr(m, 'x', 'default'), 'default')
+        self.assertIn('__getattr__', dir(m))
+
     def test_module_getattr_tricky(self):
         from test import bad_getattr3
         # these lookups should not crash
