@@ -703,7 +703,9 @@ class PyBuildExt(build_ext):
         exts.append( Extension('_lsprof', ['_lsprof.c', 'rotatingtree.c']) )
         # static Unicode character database
         if have_unicode:
-            exts.append( Extension('unicodedata', ['unicodedata.c']) )
+            exts.append( Extension('unicodedata', ['unicodedata.c'],
+                                   depends=['unicodedata_db.h',
+                                            'unicodename_db.h']) )
         else:
             missing.append('unicodedata')
         # access to ISO C locale support

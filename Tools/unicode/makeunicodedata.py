@@ -53,7 +53,7 @@ CATEGORY_NAMES = [ "Cn", "Lu", "Ll", "Lt", "Mn", "Mc", "Me", "Nd",
 
 BIDIRECTIONAL_NAMES = [ "", "L", "LRE", "LRO", "R", "AL", "RLE", "RLO",
     "PDF", "EN", "ES", "ET", "AN", "CS", "NSM", "BN", "B", "S", "WS",
-    "ON" ]
+    "ON", "LRI", "RLI", "FSI", "PDI" ]
 
 EASTASIANWIDTH_NAMES = [ "F", "H", "W", "Na", "A", "N" ]
 
@@ -71,6 +71,14 @@ UPPER_MASK = 0x80
 NODELTA_MASK = 0x100
 NUMERIC_MASK = 0x200
 
+# these ranges need to match unicodedata.c:is_unified_ideograph
+cjk_ranges = [
+    ('3400', '4DB5'),    # CJK Ideograph Extension A
+    ('4E00', '9FCB'),    # CJK Ideograph
+    ('20000', '2A6D6'),  # CJK Ideograph Extension B
+    ('2A700', '2B734'),  # CJK Ideograph Extension C
+]
+
 def maketables(trace=0):
 
     print "--- Reading", UNICODE_DATA % "", "..."
@@ -81,7 +89,7 @@ def maketables(trace=0):
 
     for version in old_versions:
         print "--- Reading", UNICODE_DATA % ("-"+version), "..."
-        old_unicode = UnicodeData(version)
+        old_unicode = UnicodeData(version, cjk_check=False)
         print len(filter(None, old_unicode.table)), "characters"
         merge_old_version(version, unicode, old_unicode)
 
@@ -756,6 +764,7 @@ def merge_old_version(version, new, old):
     category_changes = [0xFF]*0x110000
     decimal_changes = [0xFF]*0x110000
     mirrored_changes = [0xFF]*0x110000
+    east_asian_width_changes = [0xFF]*0x110000
     # In numeric data, 0 means "no change",
     # -1 means "did not have a numeric value
     numeric_changes = [0] * 0x110000
@@ -818,6 +827,9 @@ def merge_old_version(version, new, old):
                     elif k == 14:
                         # change to simple titlecase mapping; ignore
                         pass
+                    elif k == 15:
+                        # change to east asian width
+                        east_asian_width_changes[i] = EASTASIANWIDTH_NAMES.index(value)
                     elif k == 16:
                         # change to properties; not yet
                         pass
@@ -830,6 +842,7 @@ def merge_old_version(version, new, old):
                         raise Difference, (hex(i), k, old.table[i], new.table[i])
     new.changed.append((version, zip(bidir_changes, category_changes,
                                      decimal_changes, mirrored_changes,
+                                     east_asian_width_changes,
                                      numeric_changes),
                         normalization_changes))
 
@@ -868,7 +881,7 @@ class UnicodeData:
     #  ISO-comment, uppercase, lowercase, titlecase, ea-width, (16)
     #  properties] (17)
 
-    def __init__(self, version, expand=1):
+    def __init__(self, version, expand=1, cjk_check=True):
         self.changed = []
         file = open_data(UNICODE_DATA, version)
         table = [None] * 0x110000
@@ -880,6 +893,8 @@ class UnicodeData:
             char = int(s[0], 16)
             table[char] = s
 
+        cjk_ranges_found = []
+
         # expand first-last ranges
         if expand:
             field = None
@@ -890,12 +905,17 @@ class UnicodeData:
                         s[1] = ""
                         field = s
                     elif s[1][-5:] == "Last>":
+                        if s[1].startswith("<CJK Ideograph"):
+                            cjk_ranges_found.append((field[0],
+                                                     s[0]))
                         s[1] = ""
                         field = None
                 elif field:
                     f2 = field[:]
                     f2[0] = "%X" % i
                     table[i] = f2
+            if cjk_check and cjk_ranges != cjk_ranges_found:
+                raise ValueError("CJK ranges deviate: have %r" % cjk_ranges_found)
 
         # public attributes
         self.table = table
@@ -919,7 +939,7 @@ class UnicodeData:
                 continue
             if s[0] == '#':
                 continue
-            s = s.split()[0].split(';')
+            s = [i.strip() for i in s.partition('#')[0].split(';')]
             if '..' in s[0]:
                 first, last = [int(c, 16) for c in s[0].split('..')]
                 chars = range(first, last+1)
