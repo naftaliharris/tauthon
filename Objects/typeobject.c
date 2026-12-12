@@ -5751,6 +5751,19 @@ slot_tp_getattr_hook(PyObject *self, PyObject *name)
          ((PyWrapperDescrObject *)getattribute)->d_wrapped ==
          (void *)PyObject_GenericGetAttr))
         res = PyObject_GenericGetAttr(self, name);
+    /* the same for another slot wrapper that calls its function with self
+       and the name, such as the __getattribute__ of modules and of type:
+       call the function as the wrapper would, if self is an instance of the
+       type of the wrapper or, with that type as its direct base, has its
+       layout */
+    else if (Py_TYPE(getattribute) == &PyWrapperDescr_Type &&
+             ((PyWrapperDescrObject *)getattribute)->d_base->wrapper ==
+             (wrapperfunc)wrap_binaryfunc &&
+             (tp->tp_base == ((PyDescrObject *)getattribute)->d_type ||
+              PyObject_TypeCheck(self,
+                                 ((PyDescrObject *)getattribute)->d_type)))
+        res = ((getattrofunc)((PyWrapperDescrObject *)getattribute)->
+               d_wrapped)(self, name);
     else {
         Py_INCREF(getattribute);
         res = call_attribute(self, getattribute, name);

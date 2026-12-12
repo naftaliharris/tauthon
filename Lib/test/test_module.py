@@ -127,6 +127,66 @@ a = A()"""
         self.assertEqual(getattr(m, 'x', 'default'), 'default')
         self.assertIn('__getattr__', dir(m))
 
+    def test_module_getattr_names(self):
+        # every kind of name that a module and its type do not have goes
+        # to __getattr__, and the attributes of the type stay as they are
+        class Sub(ModuleType):
+            prop = property(lambda self: 'prop')
+        for m in ModuleType("m"), Sub("s"):
+            m.__getattr__ = lambda name: 'lazy ' + name
+            for name in 'x', '_x', '__x__', u'y':
+                self.assertEqual(getattr(m, name), 'lazy ' + name)
+                self.assertEqual(ModuleType.__getattribute__(m, name),
+                                 'lazy ' + name)
+            self.assertIs(m.__dict__, vars(m))
+            self.assertIs(m.__class__, type(m))
+            del m.__getattr__
+            with self.assertRaisesRegexp(AttributeError,
+                                         "^'%s' object has no attribute 'x'$"
+                                         % type(m).__name__):
+                m.x
+        self.assertEqual(Sub("s").prop, 'prop')
+
+    def test_module_getattr_descriptors(self):
+        # as in the generic lookup, data descriptors of the type come before
+        # the dict and the dict before the other attributes of the type, and
+        # an AttributeError of a descriptor goes to __getattr__
+        class Sub(ModuleType):
+            def meth(self):
+                return 'meth'
+            @property
+            def prop(self):
+                raise AttributeError('prop')
+        s = Sub("s")
+        s.__dict__['__class__'] = 'dict'
+        self.assertIs(s.__class__, Sub)
+        self.assertEqual(s.meth(), 'meth')
+        s.meth = lambda: 'dict'
+        self.assertEqual(s.meth(), 'dict')
+        self.assertRaises(AttributeError, getattr, s, 'prop')
+        s.__getattr__ = None
+        self.assertRaisesRegexp(AttributeError, '^prop$', getattr, s, 'prop')
+        s.__getattr__ = lambda name: 'lazy ' + name
+        self.assertEqual(s.prop, 'lazy prop')
+        Sub.prop = property(lambda self: 1 // 0)
+        self.assertRaises(ZeroDivisionError, getattr, s, 'prop')
+        self.assertRaises(TypeError, ModuleType.__getattribute__, s, 1)
+        m = ModuleType("m")
+        del m.__doc__
+        self.assertEqual(m.__doc__, ModuleType.__doc__)
+
+    def test_module_subclass_getattr(self):
+        # a module subclass with __getattr__ of its own asks the module's
+        # __getattr__ first, as in Python 3
+        class Sub(ModuleType):
+            def __getattr__(self, name):
+                return 'class ' + name
+        s = Sub("s")
+        s.y = 1
+        self.assertEqual((s.y, s.x), (1, 'class x'))
+        s.__getattr__ = lambda name: 'module ' + name
+        self.assertEqual(s.x, 'module x')
+
     def test_module_getattr_tricky(self):
         from test import bad_getattr3
         # these lookups should not crash
