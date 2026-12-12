@@ -65,6 +65,7 @@ PCbuild/win32/
 PCbuild/.vs/
 Parser/pgen
 Parser/pgen.stamp
+Tools/unicode/data/
 autom4te.cache
 build/
 config.cache
