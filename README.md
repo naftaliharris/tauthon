@@ -617,6 +617,9 @@ What's new in Tauthon
     KeyError: 'id'
     ```
 
+    `types.CodeType()` also takes its arguments in the order of Python 3.0
+    to 3.7, with `kwonlyargcount` second.
+
     *More info: [API Docs](https://docs.python.org/3/library/types.html#types.CodeType.replace)*
 
 * ### Python 3 Names in "unittest"

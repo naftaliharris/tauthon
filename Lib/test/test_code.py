@@ -175,6 +175,32 @@ class CodeTest(unittest.TestCase):
         self.assertEqual(func.__code__.co_kwonlyargcount, 1)
         self.assertEqual(func(1, b=2), (1, 2))
 
+    def test_constructor_python3_order(self):
+        # Automat 20.2.0 and dill 0.3.4 find co_kwonlyargcount and pass
+        # it second, as code() of Python 3.0-3.7 takes it.
+        def func(a, *, b=2):
+            return a + b
+        co = func.__code__
+        CodeType = type(co)
+        head = (co.co_argcount, co.co_kwonlyargcount, co.co_nlocals,
+                co.co_stacksize)
+        tail = (co.co_code, co.co_consts, co.co_names, co.co_varnames,
+                co.co_filename, "renamed", co.co_firstlineno, co.co_lnotab)
+        for flags in co.co_flags, long(co.co_flags):
+            for rest in (), (co.co_freevars, co.co_cellvars):
+                new = CodeType(*(head + (flags,) + tail + rest))
+                self.assertEqual(new.co_kwonlyargcount, 1)
+                self.assertEqual(new.co_nlocals, co.co_nlocals)
+                self.assertEqual(new.co_name, "renamed")
+                func.__code__ = new
+                self.assertEqual(func(1, b=3), 4)
+                self.assertEqual(func(1), 3)
+        # an integer in place of the code string stays an error
+        self.assertRaises(TypeError, CodeType,
+                          *(head[:1] + head[2:] + (co.co_flags, 0) + tail[1:]))
+        self.assertRaises(TypeError, CodeType,
+                          *(head + (co.co_flags, 0) + tail[1:]))
+
     def test_replace_errors(self):
         code = (lambda: None).__code__
         self.assertRaises(TypeError, code.replace, 0)

@@ -1,0 +1,5 @@
+types.CodeType() also takes its arguments in the order of Python 3.0-3.7,
+with ``kwonlyargcount`` second.
+
+Problem observed with Twisted 20.3.0 (Automat 20.2.0) and dill 0.3.4, which
+pass ``kwonlyargcount`` second when code objects have ``co_kwonlyargcount``.
