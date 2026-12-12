@@ -179,7 +179,10 @@ unicodedata_digit(PyObject *self, PyObject *args)
     c = getuchar(v);
     if (c == (Py_UCS4)-1)
         return NULL;
-    rc = Py_UNICODE_TODIGIT(c);
+    if (self && get_old_record(self, c)->category_changed == 0)
+        rc = -1; /* unassigned */
+    else
+        rc = Py_UNICODE_TODIGIT(c);
     if (rc < 0) {
         if (defobj == NULL) {
             PyErr_SetString(PyExc_ValueError, "not a digit");
@@ -1155,6 +1158,8 @@ _getcode(PyObject* self, const char* name, int namelen, Py_UCS4* code)
         }
         if (!is_unified_ideograph(v))
             return 0;
+        if (self && get_old_record(self, v)->category_changed == 0)
+            return 0; /* unassigned */
         *code = v;
         return 1;
     }

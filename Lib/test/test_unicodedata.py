@@ -110,6 +110,9 @@ class UnicodeFunctionsTest(UnicodeDatabaseTest):
         self.assertEqual(self.db.digit(u'\u215b', None), None)
         self.assertEqual(self.db.digit(u'\u2468'), 9)
         self.assertEqual(self.db.digit(u'\U00020000', None), None)
+        # New in 5.0.0
+        self.assertEqual(self.db.digit(u'\u07c0', None),
+                         None if self.old else 0)
 
         self.assertRaises(TypeError, self.db.digit)
         self.assertRaises(TypeError, self.db.digit, u'xx')
@@ -139,6 +142,19 @@ class UnicodeFunctionsTest(UnicodeDatabaseTest):
         self.assertRaises(TypeError, self.db.numeric)
         self.assertRaises(TypeError, self.db.numeric, u'xx')
         self.assertRaises(ValueError, self.db.numeric, u'x')
+
+    def test_cjk_unified_ideograph(self):
+        self.assertEqual(self.db.lookup('CJK UNIFIED IDEOGRAPH-4E00'),
+                         u'\u4e00')
+        # New in 4.1.0
+        self.assertEqual(self.db.name(u'\u9fa6', None),
+                         None if self.old else 'CJK UNIFIED IDEOGRAPH-9FA6')
+        if self.old:
+            self.assertRaises(KeyError, self.db.lookup,
+                              'CJK UNIFIED IDEOGRAPH-9FA6')
+        else:
+            self.assertEqual(self.db.lookup('CJK UNIFIED IDEOGRAPH-9FA6'),
+                             u'\u9fa6')
 
     def test_decimal(self):
         self.assertEqual(self.db.decimal(u'A',None), None)

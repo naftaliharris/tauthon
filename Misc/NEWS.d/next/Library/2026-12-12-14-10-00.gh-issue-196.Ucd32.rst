@@ -1,0 +1,3 @@
+:meth:`!unicodedata.ucd_3_2_0.digit` and :meth:`!unicodedata.ucd_3_2_0.lookup`
+of a CJK unified ideograph treat characters that Unicode 3.2.0 did not
+have as unassigned.
