@@ -1,0 +1,2 @@
+The rules for ``Modules/timemodule_shared.o`` and ``Modules/pytime_shared.o``
+name their sources instead of using ``$<``, so BSD make builds Tauthon again.
