@@ -1,0 +1,2 @@
+Issue #19736: Add module-level statvfs constants defined for GNU/glibc
+based systems.
