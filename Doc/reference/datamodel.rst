@@ -1575,6 +1575,9 @@ function overrides the standard :func:`dir` search on a module.
    by code within the module, or via a reference to the module's globals
    dictionary) is unaffected.
 
+.. versionadded:: 2.8
+   See :pep:`562`.
+
 
 .. _descriptors:
 

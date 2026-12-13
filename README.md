@@ -411,6 +411,29 @@ What's new in Tauthon
     *More info: [PEP 515](https://www.python.org/dev/peps/pep-0515/)*
 
 
+* ### Module "__getattr__" and "__dir__"
+
+    ```python
+    >>> import types
+    >>> config = types.ModuleType('config')
+    >>> config.timeout = 30
+    >>> def __getattr__(name):
+    ...     if name == 'TIMEOUT':  # the old name
+    ...         return config.timeout
+    ...     raise AttributeError(name)
+    ...
+    >>> config.__getattr__ = __getattr__
+    >>> config.TIMEOUT
+    30
+    ```
+
+    A module can define `__getattr__` for the names it does not have, for
+    example for old names or for values that are expensive to create, and
+    `__dir__` for what `dir()` shows.
+
+    *More info: [PEP 562](https://www.python.org/dev/peps/pep-0562/)*
+
+
 * ### Formatted String Literals
 
     ```python

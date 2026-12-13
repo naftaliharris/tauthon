@@ -336,6 +336,29 @@ Summary -- Release highlights
 
    *More info:*\ `PEP 515`_
 
+-  .. rubric:: Module “__getattr__” and “__dir__”
+      :name: module-getattr-and-dir
+
+   .. code:: python
+
+      >>> import types
+      >>> config = types.ModuleType('config')
+      >>> config.timeout = 30
+      >>> def __getattr__(name):
+      ...     if name == 'TIMEOUT':  # the old name
+      ...         return config.timeout
+      ...     raise AttributeError(name)
+      ...
+      >>> config.__getattr__ = __getattr__
+      >>> config.TIMEOUT
+      30
+
+   A module can define ``__getattr__`` for the names it does not have, for
+   example for old names or for values that are expensive to create, and
+   ``__dir__`` for what :func:`dir` shows.
+
+   *More info:*\ `PEP 562`_
+
 -  .. rubric:: “concurrent.futures” Module
       :name: concurrent.futures-module
 
@@ -425,6 +448,7 @@ Summary -- Release highlights
 .. _PEP 3151: https://www.python.org/dev/peps/pep-3151/
 .. _API Docs oserrors: https://docs.python.org/3/library/exceptions.html#os-exceptions
 .. _PEP 515: https://www.python.org/dev/peps/pep-0515/
+.. _PEP 562: https://www.python.org/dev/peps/pep-0562/
 .. _PEP 3148: https://www.python.org/dev/peps/pep-3148/
 .. _PEP 3104: https://www.python.org/dev/peps/pep-3104/
 .. _API Docs nonlocal: https://docs.python.org/3/reference/simple_stmts.html#nonlocal
