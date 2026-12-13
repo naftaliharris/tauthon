@@ -524,10 +524,10 @@ Modules/_math.o: Modules/_math.c Modules/_math.h
 # makesetup compiles shared modules, without Py_BUILD_CORE.  makesetup names
 # objects after their sources, so a module built in through Modules/Setup
 # does not replace these rules.
-Modules/timemodule_shared.o: Modules/timemodule.c
-	$(CC) -c $(CCSHARED) $(CFLAGS) $(CPPFLAGS) -o $@ $<
-Modules/pytime_shared.o: Modules/pytime.c
-	$(CC) -c $(CCSHARED) $(CFLAGS) $(CPPFLAGS) -o $@ $<
+Modules/timemodule_shared.o: $(srcdir)/Modules/timemodule.c
+	$(CC) -c $(CCSHARED) $(CFLAGS) $(CPPFLAGS) -o $@ $(srcdir)/Modules/timemodule.c
+Modules/pytime_shared.o: $(srcdir)/Modules/pytime.c
+	$(CC) -c $(CCSHARED) $(CFLAGS) $(CPPFLAGS) -o $@ $(srcdir)/Modules/pytime.c
 
 # Build the shared modules
 # Under GNU make, MAKEFLAGS are sorted and normalized; the 's' for
