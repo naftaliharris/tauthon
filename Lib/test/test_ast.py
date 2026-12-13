@@ -50,6 +50,10 @@ exec_tests = [
     "v = 1",
     # AugAssign
     "v += 1",
+    # Variable annotations (PEP 526)
+    "x: int = 1",
+    "(y): str",
+    "a.b: c = d, *e",
     # Print
     "print >>f, 1, ",
     # For
@@ -717,6 +721,9 @@ exec_results = [
 ('Module', [('Delete', (1, 0), [('Name', (1, 4), 'v', ('Del',))])]),
 ('Module', [('Assign', (1, 0), [('Name', (1, 0), 'v', ('Store',))], ('Num', (1, 4), 1))]),
 ('Module', [('AugAssign', (1, 0), ('Name', (1, 0), 'v', ('Store',)), ('Add',), ('Num', (1, 5), 1))]),
+('Module', [('AnnAssign', (1, 0), ('Name', (1, 0), 'x', ('Store',)), ('Name', (1, 3), 'int', ('Load',)), ('Num', (1, 9), 1), 1)]),
+('Module', [('AnnAssign', (1, 0), ('Name', (1, 1), 'y', ('Store',)), ('Name', (1, 5), 'str', ('Load',)), None, 0)]),
+('Module', [('AnnAssign', (1, 0), ('Attribute', (1, 0), ('Name', (1, 0), 'a', ('Load',)), 'b', ('Store',)), ('Name', (1, 5), 'c', ('Load',)), ('Tuple', (1, 9), [('Name', (1, 9), 'd', ('Load',)), ('Starred', (1, 12), ('Name', (1, 13), 'e', ('Load',)), ('Load',))], ('Load',)), 0)]),
 ('Module', [('Print', (1, 0), ('Name', (1, 8), 'f', ('Load',)), [('Num', (1, 11), 1)], False)]),
 ('Module', [('For', (1, 0), ('Name', (1, 4), 'v', ('Store',)), ('Name', (1, 9), 'v', ('Load',)), [('Pass', (1, 11))], [])]),
 ('Module', [('While', (1, 0), ('Name', (1, 6), 'v', ('Load',)), [('Pass', (1, 8))], [])]),

@@ -1241,7 +1241,7 @@ symtable_visit_stmt(struct symtable *st, stmt_ty s)
                              PyString_AS_STRING(e_name->v.Name.id));
                 PyErr_SyntaxLocationEx(st->st_filename,
                                        s->lineno,
-                                       s->col_offset);
+                                       s->col_offset + 1);
                 return 0;
             }
             if (s->v.AnnAssign.simple &&
@@ -1359,7 +1359,7 @@ symtable_visit_stmt(struct symtable *st, stmt_ty s)
                 PyErr_Format(PyExc_SyntaxError, GLOBAL_ANNOT, c_name);
                 PyErr_SyntaxLocationEx(st->st_filename,
                                        s->lineno,
-                                       s->col_offset);
+                                       s->col_offset + 1);
                 return 0;
             }
             if (cur & (DEF_LOCAL | USE)) {
@@ -1395,7 +1395,7 @@ symtable_visit_stmt(struct symtable *st, stmt_ty s)
                 PyErr_Format(PyExc_SyntaxError, NONLOCAL_ANNOT, c_name);
                 PyErr_SyntaxLocationEx(st->st_filename,
                                        s->lineno,
-                                       s->col_offset);
+                                       s->col_offset + 1);
                 return 0;
             }
             if (cur & (DEF_LOCAL | USE)) {

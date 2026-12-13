@@ -1323,17 +1323,15 @@ compiler_body(struct compiler *c, asdl_seq *stmts)
     int i = 0;
     stmt_ty st;
 
-    /* Set current line number to the line number of first statement.
-       This way line number for SETUP_ANNOTATIONS will always
-       coincide with the line number of first "real" statement in module.
-       If body is empy, then lineno will be set later in assemble. */
-    if (c->u->u_scope_type == COMPILER_SCOPE_MODULE &&
-        !c->u->u_lineno && asdl_seq_LEN(stmts)) {
-        st = (stmt_ty)asdl_seq_GET(stmts, 0);
-        c->u->u_lineno = st->lineno;
-    }
     /* Every annotated class and module should have __annotations__. */
     if (find_ann(stmts)) {
+        /* Give SETUP_ANNOTATIONS the line number of the first statement
+           of a module. */
+        if (c->u->u_scope_type == COMPILER_SCOPE_MODULE &&
+            !c->u->u_lineno) {
+            st = (stmt_ty)asdl_seq_GET(stmts, 0);
+            c->u->u_lineno = st->lineno;
+        }
         ADDOP(c, SETUP_ANNOTATIONS);
     }
     if (!asdl_seq_LEN(stmts))
@@ -4339,6 +4337,9 @@ static int
 check_ann_slice(struct compiler *c, slice_ty sl)
 {
     switch(sl->kind) {
+    case Ellipsis_kind:
+        /* the ... of a Python 2 slice, with nothing to evaluate */
+        break;
     case Index_kind:
         return check_ann_expr(c, sl->v.Index.value);
     case Slice_kind:
@@ -4367,6 +4368,7 @@ check_ann_subscr(struct compiler *c, slice_ty sl)
     Py_ssize_t i, n;
 
     switch (sl->kind) {
+    case Ellipsis_kind:
     case Index_kind:
     case Slice_kind:
         if (!check_ann_slice(c, sl)) {
@@ -4378,6 +4380,7 @@ check_ann_subscr(struct compiler *c, slice_ty sl)
         for (i = 0; i < n; i++) {
             slice_ty subsl = (slice_ty)asdl_seq_GET(sl->v.ExtSlice.dims, i);
             switch (subsl->kind) {
+            case Ellipsis_kind:
             case Index_kind:
             case Slice_kind:
                 if (!check_ann_slice(c, subsl)) {
@@ -4419,14 +4422,12 @@ compiler_annassign(struct compiler *c, stmt_ty s)
         if (s->v.AnnAssign.simple &&
             (c->u->u_scope_type == COMPILER_SCOPE_MODULE ||
              c->u->u_scope_type == COMPILER_SCOPE_CLASS)) {
-            mangled = _Py_Mangle(c->u->u_private, targ->v.Name.id);
-            if (!mangled) {
-                return 0;
-            }
             VISIT(c, expr, s->v.AnnAssign.annotation);
             ADDOP_NAME(c, LOAD_NAME, __annotations__, names);
-            ADDOP_O(c, LOAD_CONST, mangled, consts);
-            Py_DECREF(mangled);
+            mangled = _Py_Mangle(c->u->u_private, targ->v.Name.id);
+            if (!mangled)
+                return 0;
+            ADDOP_N(c, LOAD_CONST, mangled, consts);
             ADDOP(c, STORE_SUBSCR);
         }
         break;

@@ -763,6 +763,28 @@ check_keyword_unpacking(PyObject *sum, PyObject *arg, PyObject *func)
     return -1;
 }
 
+/* PEP 526 stores variable annotations in an ordered mapping, which dict
+   is not in Python 2. */
+static PyObject *
+annotations_new(void)
+{
+    PyObject *collections, *ordered_dict, *res;
+
+    /* not through __import__, which an exec with restricted __builtins__
+       may not have */
+    collections = PyImport_ImportModuleLevel("collections", NULL, NULL,
+                                             NULL, 0);
+    if (collections == NULL)
+        return NULL;
+    ordered_dict = PyObject_GetAttrString(collections, "OrderedDict");
+    Py_DECREF(collections);
+    if (ordered_dict == NULL)
+        return NULL;
+    res = PyObject_CallObject(ordered_dict, NULL);
+    Py_DECREF(ordered_dict);
+    return res;
+}
+
 PyObject *
 PyEval_EvalFrameEx(PyFrameObject *f, int throwflag)
 {
@@ -2502,7 +2524,7 @@ PyEval_EvalFrameEx(PyFrameObject *f, int throwflag)
                 ann_dict = PyDict_GetItem(f->f_locals, __annotations__);
                 if (ann_dict == NULL) {
                     /* ...if not, create a new one */
-                    ann_dict = PyDict_New();
+                    ann_dict = annotations_new();
                     if (ann_dict == NULL) {
                         why = WHY_EXCEPTION;
                         break;
@@ -2524,7 +2546,7 @@ PyEval_EvalFrameEx(PyFrameObject *f, int throwflag)
                         break;
                     }
                     PyErr_Clear();
-                    ann_dict = PyDict_New();
+                    ann_dict = annotations_new();
                     if (ann_dict == NULL) {
                         why = WHY_EXCEPTION;
                         break;

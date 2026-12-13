@@ -424,6 +424,39 @@ class GrammarTests(unittest.TestCase):
         exec('x: Tuple[int, ...] = a,*b,c', ns)
         self.assertEqual(ns['x'], (1, 2, 3, 4, 5))
 
+    def test_var_annot_ellipsis_subscript(self):
+        # the ... of a Python 2 subscript is a slice kind of its own
+        class M(object):
+            def __setitem__(self, key, value):
+                pass
+        for target in ('x[...]', 'x[..., 1]', 'x[1:2, ...]'):
+            for template in ('{0}: int\n', '{0}: int = 5\n',
+                             'class C:\n    {0}: int\n',
+                             'def f():\n    {0}: int\n'):
+                exec(template.format(target), {'x': M()})
+
+    def test_var_annot_ordered(self):
+        # PEP 526 asks for an ordered mapping, which dict is not in Python 2.
+        ns = {}
+        exec('z: int\nb: str = "b"\na: float\n', ns)
+        self.assertEqual(list(ns['__annotations__']), ['z', 'b', 'a'])
+        class C:
+            z: int
+            b: str = "b"
+            a: float
+        self.assertEqual(list(C.__annotations__), ['z', 'b', 'a'])
+
+    def test_var_annot_python2(self):
+        # Valid Python 2 code is not affected. It gets no __annotations__
+        # without annotations, and a colon still means what it meant.
+        ns = {}
+        exec('x = {1: 2}\nclass C: pass\nif x: y = x[1]\n'
+             'l = lambda a: a\n', ns)
+        self.assertNotIn('__annotations__', ns)
+        self.assertNotIn('__annotations__', ns['C'].__dict__)
+        self.assertEqual(ns['y'], 2)
+        self.assertEqual(ns['l'](3), 3)
+
     def test_funcdef(self):
         ### 'def' NAME parameters ['->' test] ':' suite
         ### parameters: '(' [typedargslist] ')'

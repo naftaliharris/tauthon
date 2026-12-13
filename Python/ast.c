@@ -2742,7 +2742,7 @@ ast_for_expr_stmt(struct compiling *c, const node *n)
     REQ(n, expr_stmt);
     /* expr_stmt: testlist_star_expr (annassign | augassign (yield_expr|testlist) |
                             ('=' (yield_expr|testlist_star_expr))*)
-       annassign: ':' test ['=' test]
+       annassign: ':' test ['=' (yield_expr|testlist_star_expr)]
        testlist_star_expr: (test|star_expr) (',' test|star_expr)* [',']
        augassign: '+=' | '-=' | '*=' | '@=' | '/=' | '%=' | '&=' | '|=' | '^='
                 | '<<=' | '>>=' | '**=' | '//='

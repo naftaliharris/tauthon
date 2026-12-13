@@ -373,6 +373,12 @@ class TestVarAnnotations(GrammarTest):
     def test_6(self):
         self.validate("lst: List[int] = []")
 
+    def test_7(self):
+        # The right-hand sides of normal assignments, as in Tauthon.
+        self.validate("t: Tuple[int, ...] = 1, 2, *rest")
+        self.validate("def g():\n"
+                      "    x: int = yield\n")
+
 class TestExcept(GrammarTest):
     def test_new(self):
         s = """

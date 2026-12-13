@@ -1,8 +1,9 @@
 # Python test set -- part 2, opcodes
 
 from test.test_support import run_unittest, check_py3k_warnings
+import ast
 import unittest
-from test import ann_module
+from test import ann_module, support
 
 class OpcodeTest(unittest.TestCase):
 
@@ -24,11 +25,14 @@ class OpcodeTest(unittest.TestCase):
 
     def test_setup_annotations_line(self):
         # check that SETUP_ANNOTATIONS does not create spurious line numbers
+        # Python 2 gives a multi-line string the line where it ends, so
+        # compare with the line of the docstring.
         try:
             with open(ann_module.__file__.rstrip('co')) as f:
                 txt = f.read()
             co = compile(txt, ann_module.__file__, 'exec')
-            self.assertEqual(co.co_firstlineno, 6)
+            self.assertEqual(co.co_firstlineno,
+                             ast.parse(txt).body[0].lineno)
         except (IOError, OSError):
             pass
 
@@ -42,11 +46,21 @@ class OpcodeTest(unittest.TestCase):
         exec('x: int', ns)
         self.assertEqual(ns['__annotations__'], {'x': int, 1: 2})
 
+    def test_annotations_without_builtins(self):
+        # the OrderedDict does not come through __import__. In restricted
+        # execution it works once collections has been imported, as here.
+        ns = {'__builtins__': {}}
+        exec("x: 'int' = 1", ns)
+        self.assertEqual(ns['__annotations__'], {'x': 'int'})
+
     def test_do_not_recreate_annotations(self):
-        class C:
-            del __annotations__
-            with self.assertRaises(NameError):
-                x: int
+        # Don't rely on the existence of the '__annotations__' global.
+        with support.swap_item(globals(), '__annotations__', {}):
+            del globals()['__annotations__']
+            class C:
+                del __annotations__
+                with self.assertRaises(NameError):
+                    x: int
 
     def test_raise_class_exceptions(self):
 

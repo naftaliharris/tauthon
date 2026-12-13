@@ -96,6 +96,11 @@ class UnparseTestCase(ASTTestCase):
         self.check_roundtrip(r"""f'{f"{y}"*3}'""")
         self.check_roundtrip(r"""f'a{b!r:>{c}}d' 'e'""")
 
+    def test_variable_annotation(self):
+        self.check_roundtrip("x: int = 1")
+        self.check_roundtrip("(y): str")
+        self.check_roundtrip("a.b[c]: d = e, f")
+
     def test_del_statement(self):
         self.check_roundtrip("del x, y, z")
 
