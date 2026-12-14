@@ -163,3 +163,36 @@ jobs:
           .\tauthon.bat -m test.pythoninfo
           .\PCbuild\rt.bat -p x64 -q -uall -u-cpu -u-largefile -rwW --slowest -j2 -x test_concurrent_futures -x test_list -x test_tuple
 
+
+  openbsd:
+    timeout-minutes: 20
+    name: 'openbsd-amd64'
+    # GitHub has no OpenBSD runners, so OpenBSD runs in a VM on a Linux
+    # runner, and the steps with "shell: openbsd {0}" run inside it
+    runs-on: ubuntu-latest
+    env:
+      CFLAGS: -O3 -march=native -pipe
+    steps:
+      - name: Git checkout
+        uses: actions/checkout@v6
+
+      - name: Start OpenBSD and install build dependencies
+        uses: vmactions/openbsd-vm@v1
+        with:
+          release: '8'
+          envs: CFLAGS
+          usesh: true
+          prepare: pkg_add -I bzip2 gdbm libffi sqlite3 xz
+
+      - name: Run tests (OpenBSD)
+        shell: openbsd {0}
+        run: |
+          # BSD make, LibreSSL, and only the system's libraries
+          ncpu="$(sysctl -n hw.ncpu)"
+          ./configure --with-system-ffi --with-system-expat CPPFLAGS=-I/usr/local/include LDFLAGS=-L/usr/local/lib
+          make -j${ncpu}
+          make pythoninfo
+          make smelly
+          LC_CTYPE=en_US.UTF-8 make -j${ncpu} buildbottest EXTRATESTOPTS="-j${ncpu} -uall,-cpu"
+          # Needs to run sequentially.
+          make buildbottest EXTRATESTOPTS="test_curses"
