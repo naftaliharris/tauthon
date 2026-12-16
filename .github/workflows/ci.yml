@@ -18,6 +18,8 @@ jobs:
             cpu: amd64
           - os: linux
             cpu: i386
+          - os: linux
+            cpu: arm64
           - os: macos
             cpu: arm64
           - os: windows
@@ -26,6 +28,10 @@ jobs:
           - target:
               os: linux
             builder: ubuntu-26.04 # with custom config to enable TLS 1.0/1.1 (which we need): https://bugs.python.org/msg376705
+          - target:
+              os: linux
+              cpu: arm64
+            builder: ubuntu-26.04-arm
           - target:
               os: macos
             builder: macos-latest
@@ -80,8 +86,8 @@ jobs:
           chmod 755 external/bin/gcc external/bin/g++
           echo "${{ github.workspace }}/external/bin" >> $GITHUB_PATH
 
-      - name: Install build dependencies (Linux AMD64)
-        if: runner.os == 'Linux' && matrix.target.cpu == 'amd64'
+      - name: Install build dependencies (Linux AMD64 and ARM64)
+        if: runner.os == 'Linux' && matrix.target.cpu != 'i386'
         run: |
           sudo -E apt-get update -qq
           sudo -E apt-get install --no-install-recommends -yq \
