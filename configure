@@ -16611,6 +16611,15 @@ if test "$with_readline" != no; then
 
 printf "%s\n" "#define WITH_EDITLINE 1" >>confdefs.h
 
+    # NetBSD installs the readline interface of its libedit as
+    # readline/readline.h only
+    ac_fn_c_check_header_compile "$LINENO" "editline/readline.h" "ac_cv_header_editline_readline_h" "$ac_includes_default"
+if test "x$ac_cv_header_editline_readline_h" = xyes
+then :
+  printf "%s\n" "#define HAVE_EDITLINE_READLINE_H 1" >>confdefs.h
+
+fi
+
     ;;
   yes|readline)
     LIBREADLINE=readline
@@ -16736,7 +16745,7 @@ fi
   # check for readline 2.2
   ac_fn_check_decl "$LINENO" "rl_completion_append_character" "ac_cv_have_decl_rl_completion_append_character" "
 #include <stdio.h> /* Must be first for Gnu Readline */
-#ifdef WITH_EDITLINE
+#if defined(WITH_EDITLINE) && defined(HAVE_EDITLINE_READLINE_H)
 # include <editline/readline.h>
 #else
 # include <readline/readline.h>
@@ -16751,7 +16760,7 @@ printf "%s\n" "#define HAVE_RL_COMPLETION_APPEND_CHARACTER 1" >>confdefs.h
 fi
   ac_fn_check_decl "$LINENO" "rl_completion_suppress_append" "ac_cv_have_decl_rl_completion_suppress_append" "
 #include <stdio.h> /* Must be first for Gnu Readline */
-#ifdef WITH_EDITLINE
+#if defined(WITH_EDITLINE) && defined(HAVE_EDITLINE_READLINE_H)
 # include <editline/readline.h>
 #else
 # include <readline/readline.h>
@@ -16984,7 +16993,7 @@ fi
   # also in readline 4.2
   ac_fn_check_decl "$LINENO" "rl_catch_signals" "ac_cv_have_decl_rl_catch_signals" "
 #include <stdio.h> /* Must be first for Gnu Readline */
-#ifdef WITH_EDITLINE
+#if defined(WITH_EDITLINE) && defined(HAVE_EDITLINE_READLINE_H)
 # include <editline/readline.h>
 #else
 # include <readline/readline.h>
@@ -17001,7 +17010,7 @@ fi
   # in readline as well as newer editline (April 2023)
   ac_fn_c_check_type "$LINENO" "rl_compdisp_func_t" "ac_cv_type_rl_compdisp_func_t" "
 #include <stdio.h> /* Must be first for Gnu Readline */
-#ifdef WITH_EDITLINE
+#if defined(WITH_EDITLINE) && defined(HAVE_EDITLINE_READLINE_H)
 # include <editline/readline.h>
 #else
 # include <readline/readline.h>
