@@ -163,3 +163,253 @@ jobs:
           .\tauthon.bat -m test.pythoninfo
           .\PCbuild\rt.bat -p x64 -q -uall -u-cpu -u-largefile -rwW --slowest -j2 -x test_concurrent_futures -x test_list -x test_tuple
 
+  build-openbsd:
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - os: openbsd
+            cpu: amd64
+        include:
+          - target:
+              os: openbsd
+            builder: ubuntu-latest # GitHub has no OpenBSD runners, so OpenBSD runs in a VM on Linux
+    name: '${{ matrix.target.os }}-${{ matrix.target.cpu }}'
+    runs-on: ${{ matrix.builder }}
+    steps:
+      - name: Git checkout
+        uses: actions/checkout@v6
+
+      - name: Environment variables
+        # the CFLAGS of OpenBSD's ports
+        shell: bash
+        run: |
+          echo "CFLAGS=-O2 -pipe" >> $GITHUB_ENV
+          ncpu="$(nproc)"
+          [[ -z "${ncpu}" || ${ncpu} -le 0 ]] && ncpu="1"
+          echo "ncpu=${ncpu}" >> $GITHUB_ENV
+
+      - name: Install build dependencies (OpenBSD)
+        uses: vmactions/openbsd-vm@v1
+        with:
+          release: '8'
+          cpu: ${{ env.ncpu }}
+          envs: 'CFLAGS ncpu'
+          usesh: true
+          # db%v4 is Berkeley DB 4.6, which the lang/python/2.7 port uses; plain db also matches 3.1
+          prepare: pkg_add -I bzip2 db%v4 gdbm gettext-runtime libffi sqlite3 tk%8.6
+
+      - name: Run tests (OpenBSD)
+        # runs inside the VM, with BSD make, LibreSSL and the configuration of the lang/python/2.7 port
+        shell: openbsd {0}
+        run: |
+          set -e
+          export LC_CTYPE=en_US.UTF-8
+          ./configure --enable-shared --enable-ipv6 --with-system-expat --with-system-ffi \
+            --with-fpectl --with-threads --with-ensurepip=no ac_cv_opt_olimit_ok=no \
+            --with-tcltk-includes="-I/usr/local/include/tcl8.6 -I/usr/local/include/tk8.6 -I/usr/X11R6/include" \
+            --with-tcltk-libs="-L/usr/X11R6/lib -ltcl86 -ltk86" \
+            OPT="${CFLAGS} -fPIC" CPPFLAGS=-I/usr/local/include LDFLAGS=-L/usr/local/lib
+          make -j${ncpu}
+          # every module the system can build, with the gettext functions of the locale module
+          LD_LIBRARY_PATH=. ./tauthon -E -c 'import locale; locale.bindtextdomain; import _bsddb, _ctypes, _curses, _curses_panel, _elementtree, _hashlib, _multiprocessing, _sqlite3, _ssl, _tkinter, bz2, crypt, dbm, gdbm, nis, pyexpat, readline, zlib'
+          make pythoninfo
+          make smelly
+          # for the Tk tests
+          /usr/X11R6/bin/Xvfb :99 -nolisten tcp >/dev/null 2>&1 &
+          export DISPLAY=:99
+          # -j for regrtest, as on macOS.
+          make -j${ncpu} buildbottest EXTRATESTOPTS="-j${ncpu} -uall,-cpu"
+          # Needs to run sequentially.
+          make buildbottest EXTRATESTOPTS="test_curses"
+
+  build-freebsd:
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - os: freebsd
+            cpu: amd64
+        include:
+          - target:
+              os: freebsd
+            builder: ubuntu-latest # GitHub has no FreeBSD runners, so FreeBSD runs in a VM on Linux
+    name: '${{ matrix.target.os }}-${{ matrix.target.cpu }}'
+    runs-on: ${{ matrix.builder }}
+    steps:
+      - name: Git checkout
+        uses: actions/checkout@v6
+
+      - name: Environment variables
+        # the CFLAGS of FreeBSD's ports
+        shell: bash
+        run: |
+          echo "CFLAGS=-O2 -pipe -fstack-protector-strong -fno-strict-aliasing" >> $GITHUB_ENV
+          ncpu="$(nproc)"
+          [[ -z "${ncpu}" || ${ncpu} -le 0 ]] && ncpu="1"
+          echo "ncpu=${ncpu}" >> $GITHUB_ENV
+
+      - name: X server for the Tk tests (FreeBSD)
+        # FreeBSD has no X server in its base system, and each X server package
+        # pulls in Mesa and LLVM, hundreds of MB.  The VM reaches the Xvfb of
+        # the runner through QEMU's user network, whose gateway is the runner.
+        run: |
+          sudo -E apt-get update -qq
+          sudo -E apt-get install --no-install-recommends -yq xvfb
+          Xvfb :99 -listen tcp -nolisten unix >/dev/null 2>&1 &
+
+      - name: Install build dependencies (FreeBSD)
+        uses: vmactions/freebsd-vm@v1
+        with:
+          release: '15'
+          cpu: ${{ env.ncpu }}
+          envs: 'CFLAGS ncpu'
+          usesh: true
+          # dejavu, as the image has no fonts for Tk
+          prepare: pkg install -y db5 dejavu gdbm gettext-runtime libedit libffi sqlite3 tk86
+
+      - name: Run tests (FreeBSD)
+        # runs inside the VM, with BSD make and the configuration of the lang/tauthon port
+        shell: freebsd {0}
+        run: |
+          set -e
+          export LC_CTYPE=en_US.UTF-8
+          ./configure --enable-shared --enable-ipv6 --with-threads --with-pymalloc \
+            --enable-unicode=ucs4 --with-system-ffi --with-readline=editline ac_cv_opt_olimit_ok=no OPT="" \
+            CPPFLAGS=-I/usr/local/include LDFLAGS="-L/usr/local/lib -lpthread" LIBS=-lintl
+          make -j${ncpu}
+          # every module the system can build, with the gettext functions of the locale module
+          LD_LIBRARY_PATH=. ./tauthon -E -c 'import locale; locale.bindtextdomain; import _bsddb, _ctypes, _curses, _curses_panel, _elementtree, _hashlib, _multiprocessing, _sqlite3, _ssl, _tkinter, bz2, crypt, dbm, gdbm, nis, pyexpat, readline, zlib, ossaudiodev'
+          make pythoninfo
+          make smelly
+          # for the Tk tests, which skip when Tk finds no display
+          export DISPLAY=$(route -n get default | awk '/gateway:/ {print $2}'):99
+          LD_LIBRARY_PATH=. ./tauthon -E -c 'import Tkinter; Tkinter.Tk().destroy()'
+          # -j for regrtest, as on macOS.
+          make -j${ncpu} buildbottest EXTRATESTOPTS="-j${ncpu} -uall,-cpu"
+          # Needs to run sequentially.
+          make buildbottest EXTRATESTOPTS="test_curses"
+
+  build-netbsd:
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - os: netbsd
+            cpu: amd64
+        include:
+          - target:
+              os: netbsd
+            builder: ubuntu-latest # GitHub has no NetBSD runners, so NetBSD runs in a VM on Linux
+    name: '${{ matrix.target.os }}-${{ matrix.target.cpu }}'
+    runs-on: ${{ matrix.builder }}
+    steps:
+      - name: Git checkout
+        uses: actions/checkout@v6
+
+      - name: Environment variables
+        # the CFLAGS of NetBSD's pkgsrc
+        shell: bash
+        run: |
+          echo "CFLAGS=-O2" >> $GITHUB_ENV
+          ncpu="$(nproc)"
+          [[ -z "${ncpu}" || ${ncpu} -le 0 ]] && ncpu="1"
+          echo "ncpu=${ncpu}" >> $GITHUB_ENV
+
+      - name: Install build dependencies (NetBSD)
+        uses: vmactions/netbsd-vm@v1
+        with:
+          release: '11.1'
+          cpu: ${{ env.ncpu }}
+          envs: 'CFLAGS ncpu'
+          usesh: true
+          # the image lacks the X sets of the base system, which Tk and Xvfb need.
+          # libedit comes from pkgsrc's editline: gdbm brings GNU readline, whose
+          # readline/readline.h in /usr/pkg/include hides the one of the base libedit.
+          prepare: |
+            for set in xbase xcomp xetc xfont xserver; do
+              ftp -V -o - https://cdn.NetBSD.org/pub/NetBSD/NetBSD-$(uname -r)/$(uname -m)/binary/sets/${set}.tar.xz | tar -xpJf - -C /
+            done
+            # with a trailing slash: without it, cdn.NetBSD.org redirects the listing
+            # to its backend port 4443, which the runners cannot reach
+            PKG_PATH=https://cdn.NetBSD.org/pub/pkgsrc/packages/NetBSD/$(uname -p)/$(uname -r)/All/ \
+              /usr/sbin/pkg_add -u db5 editline gdbm libffi sqlite3 tk
+
+      - name: Run tests (NetBSD)
+        # runs inside the VM, with BSD make and the configuration of pkgsrc's lang/python27
+        shell: netbsd {0}
+        run: |
+          set -e
+          export LC_CTYPE=en_US.UTF-8
+          # gdbm after ndbm:bdb builds the gdbm module, which pkgsrc has in py27-gdbm
+          ./configure --enable-shared --with-dbmliborder=ndbm:bdb:gdbm --with-system-expat \
+            --with-system-ffi --with-readline=editline --with-threads ac_cv_func_bind_textdomain_codeset=yes \
+            OPT="${CFLAGS}" CPPFLAGS=-I/usr/pkg/include \
+            LDFLAGS="-L/usr/pkg/lib -Wl,-R/usr/pkg/lib"
+          make -j${ncpu}
+          # every module the system can build, with the gettext functions of the locale module
+          LD_LIBRARY_PATH=. ./tauthon -E -c 'import locale; locale.bindtextdomain; import _bsddb, _ctypes, _curses, _curses_panel, _elementtree, _hashlib, _multiprocessing, _sqlite3, _ssl, _tkinter, bz2, crypt, dbm, gdbm, nis, pyexpat, readline, zlib, ossaudiodev'
+          make pythoninfo
+          make smelly
+          # for the Tk tests
+          /usr/X11R7/bin/Xvfb :99 -nolisten tcp >/dev/null 2>&1 &
+          export DISPLAY=:99
+          # -j for regrtest, as on macOS.
+          make -j${ncpu} buildbottest EXTRATESTOPTS="-j${ncpu} -uall,-cpu"
+          # Needs to run sequentially.
+          make buildbottest EXTRATESTOPTS="test_curses"
+
+  build-linux-musl:
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - os: linux-musl
+            cpu: amd64
+        include:
+          - target:
+              os: linux-musl
+            builder: ubuntu-latest # musl in an Alpine container on the Linux runner
+    name: '${{ matrix.target.os }}-${{ matrix.target.cpu }}'
+    runs-on: ${{ matrix.builder }}
+    container: alpine:3.25
+    steps:
+      - name: Install build dependencies (Alpine)
+        # first, as the other steps need bash and git, which Alpine lacks
+        run: |
+          apk add --no-cache bash git build-base linux-headers bzip2-dev db-dev expat-dev \
+            gdbm-dev libffi-dev libnsl-dev libtirpc-dev musl-libintl ncurses-dev openssl-dev \
+            readline-dev sqlite-dev zlib-dev tk-dev xvfb-run font-dejavu
+
+      - name: Git checkout
+        uses: actions/checkout@v6
+
+      - name: Environment variables
+        # the CFLAGS and LDFLAGS of Alpine's abuild on x86_64
+        shell: bash
+        run: |
+          echo "CFLAGS=-Os -fstack-clash-protection -Wformat -Werror=format-security -fno-plt" >> $GITHUB_ENV
+          echo "LDFLAGS=-Wl,--as-needed,-O1,--sort-common -Wl,-z,pack-relative-relocs" >> $GITHUB_ENV
+          ncpu="$(nproc)"
+          [[ -z "${ncpu}" || ${ncpu} -le 0 ]] && ncpu="1"
+          echo "ncpu=${ncpu}" >> $GITHUB_ENV
+
+      - name: Run tests (Alpine)
+        # with the configuration of Alpine's last python2 package
+        shell: bash
+        run: |
+          ./configure --enable-ipv6 --enable-optimizations --enable-shared \
+            --enable-unicode=ucs4 --with-system-expat --with-system-ffi \
+            --with-threads OPT="${CFLAGS} -DTHREAD_STACK_SIZE=0x100000"
+          make -j${ncpu}
+          # every module the system can build, with the gettext functions of the locale module
+          LD_LIBRARY_PATH=. ./tauthon -E -c 'import locale; locale.bindtextdomain; import _bsddb, _ctypes, _curses, _curses_panel, _elementtree, _hashlib, _multiprocessing, _sqlite3, _ssl, _tkinter, bz2, crypt, dbm, gdbm, nis, pyexpat, readline, zlib, linuxaudiodev, ossaudiodev, spwd'
+          make pythoninfo
+          make smelly
+          xvfb-run make -j${ncpu} buildbottest EXTRATESTOPTS="-uall,-cpu"
+          # Needs to run sequentially.
+          make buildbottest EXTRATESTOPTS="test_curses"
