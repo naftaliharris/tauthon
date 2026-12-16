@@ -26,10 +26,10 @@
 #  define RESTORE_LOCALE(sl)
 #endif
 
-#ifdef WITH_EDITLINE
+#if defined(WITH_EDITLINE) && defined(HAVE_EDITLINE_READLINE_H)
 #  include <editline/readline.h>
 #else
-/* GNU readline definitions */
+/* GNU readline definitions, or those of libedit under the same names */
 #  undef HAVE_CONFIG_H /* Else readline/chardefs.h includes strings.h */
 #  include <readline/readline.h>
 #  include <readline/history.h>

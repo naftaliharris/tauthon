@@ -4273,6 +4273,9 @@ if test "$with_readline" != no; then
     LIBREADLINE=edit
     AC_DEFINE(WITH_EDITLINE, 1,
       [Define to build the readline module against Editline.])
+    # NetBSD installs the readline interface of its libedit as
+    # readline/readline.h only
+    AC_CHECK_HEADERS([editline/readline.h])
     ;;
   yes|readline)
     LIBREADLINE=readline
@@ -4324,7 +4327,7 @@ if test "$py_cv_lib_readline" = yes; then
       [Define if you have readline 2.2]),,
     [
 #include <stdio.h> /* Must be first for Gnu Readline */
-#ifdef WITH_EDITLINE
+#if defined(WITH_EDITLINE) && defined(HAVE_EDITLINE_READLINE_H)
 # include <editline/readline.h>
 #else
 # include <readline/readline.h>
@@ -4335,7 +4338,7 @@ if test "$py_cv_lib_readline" = yes; then
       [Define if you have rl_completion_suppress_append]),,
     [
 #include <stdio.h> /* Must be first for Gnu Readline */
-#ifdef WITH_EDITLINE
+#if defined(WITH_EDITLINE) && defined(HAVE_EDITLINE_READLINE_H)
 # include <editline/readline.h>
 #else
 # include <readline/readline.h>
@@ -4368,7 +4371,7 @@ if test "$py_cv_lib_readline" = yes; then
       [Define if you can turn off readline's signal handling.]),,
     [
 #include <stdio.h> /* Must be first for Gnu Readline */
-#ifdef WITH_EDITLINE
+#if defined(WITH_EDITLINE) && defined(HAVE_EDITLINE_READLINE_H)
 # include <editline/readline.h>
 #else
 # include <readline/readline.h>
@@ -4382,7 +4385,7 @@ if test "$py_cv_lib_readline" = yes; then
     [],
     [
 #include <stdio.h> /* Must be first for Gnu Readline */
-#ifdef WITH_EDITLINE
+#if defined(WITH_EDITLINE) && defined(HAVE_EDITLINE_READLINE_H)
 # include <editline/readline.h>
 #else
 # include <readline/readline.h>
