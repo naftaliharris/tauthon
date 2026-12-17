@@ -12182,9 +12182,10 @@ unicode_splitlines(PyObject *self, PyObject *args, PyObject *kwds)
 }
 
 static
+/* Python 2: str(u) encodes with the default encoding */
 PyObject *unicode_str(PyObject *self)
 {
-    return unicode_result_unchanged(self);
+    return PyUnicode_AsEncodedString(self, NULL, NULL);
 }
 
 PyDoc_STRVAR(swapcase__doc__,
@@ -12858,6 +12859,7 @@ static PyNumberMethods unicode_as_number = {
     0,              /*nb_add*/
     0,              /*nb_subtract*/
     0,              /*nb_multiply*/
+    0,              /*nb_divide*/
     unicode_mod,            /*nb_remainder*/
 };
 
@@ -13862,19 +13864,19 @@ static PyObject *
 unicode_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
 {
     PyObject *x = NULL;
-    static char *kwlist[] = {"object", "encoding", "errors", 0};
+    static char *kwlist[] = {"string", "encoding", "errors", 0};
     char *encoding = NULL;
     char *errors = NULL;
 
     if (type != &PyUnicode_Type)
         return unicode_subtype_new(type, args, kwds);
-    if (!PyArg_ParseTupleAndKeywords(args, kwds, "|Oss:str",
+    if (!PyArg_ParseTupleAndKeywords(args, kwds, "|Oss:unicode",
                                      kwlist, &x, &encoding, &errors))
         return NULL;
     if (x == NULL)
         _Py_RETURN_UNICODE_EMPTY();
     if (encoding == NULL && errors == NULL)
-        return PyObject_Str(x);
+        return PyObject_Unicode(x);
     else
         return PyUnicode_FromEncodedObject(x, encoding, errors);
 }
@@ -13980,21 +13982,17 @@ onError:
 }
 
 PyDoc_STRVAR(unicode_doc,
-"str(object='') -> str\n\
-str(bytes_or_buffer[, encoding[, errors]]) -> str\n\
+             "unicode(object='') -> unicode object\n\
+unicode(string[, encoding[, errors]]) -> unicode object\n\
 \n\
-Create a new string object from the given object. If encoding or\n\
-errors is specified, then the object must expose a data buffer\n\
-that will be decoded using the given encoding and error handler.\n\
-Otherwise, returns the result of object.__str__() (if defined)\n\
-or repr(object).\n\
-encoding defaults to sys.getdefaultencoding().\n\
-errors defaults to 'strict'.");
+Create a new Unicode object from the given encoded string.\n\
+encoding defaults to the current default string encoding.\n\
+errors can be 'strict', 'replace' or 'ignore' and defaults to 'strict'.");
 
 
 PyTypeObject PyUnicode_Type = {
     PyVarObject_HEAD_INIT(&PyType_Type, 0)
-    "str",              /* tp_name */
+    "unicode",              /* tp_name */
     sizeof(PyUnicodeObject),        /* tp_size */
     0,                  /* tp_itemsize */
     /* Slots */
@@ -14002,7 +14000,7 @@ PyTypeObject PyUnicode_Type = {
     0,                  /* tp_print */
     0,                  /* tp_getattr */
     0,                  /* tp_setattr */
-    0,                  /* tp_reserved */
+    0,                  /* tp_compare */
     unicode_repr,           /* tp_repr */
     &unicode_as_number,         /* tp_as_number */
     &unicode_as_sequence,       /* tp_as_sequence */
@@ -14013,8 +14011,8 @@ PyTypeObject PyUnicode_Type = {
     PyObject_GenericGetAttr,        /* tp_getattro */
     0,                  /* tp_setattro */
     0,                  /* tp_as_buffer */
-    Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE |
-    Py_TPFLAGS_UNICODE_SUBCLASS,    /* tp_flags */
+    Py_TPFLAGS_DEFAULT | Py_TPFLAGS_CHECKTYPES |
+    Py_TPFLAGS_BASETYPE | Py_TPFLAGS_UNICODE_SUBCLASS,  /* tp_flags */
     unicode_doc,            /* tp_doc */
     0,                  /* tp_traverse */
     0,                  /* tp_clear */
@@ -14025,7 +14023,7 @@ PyTypeObject PyUnicode_Type = {
     unicode_methods,            /* tp_methods */
     0,                  /* tp_members */
     0,                  /* tp_getset */
-    &PyBaseObject_Type,         /* tp_base */
+    &PyBaseString_Type,         /* tp_base */
     0,                  /* tp_dict */
     0,                  /* tp_descr_get */
     0,                  /* tp_descr_set */
