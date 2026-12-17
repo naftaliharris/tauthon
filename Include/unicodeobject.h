@@ -195,9 +195,9 @@ typedef unsigned char Py_UCS1;
    valid, and the substring must not be empty. */
 
 #define Py_UNICODE_MATCH(string, offset, substring) \
-    ((*((string)->wstr + (offset)) == *((substring)->wstr)) && \
-     ((*((string)->wstr + (offset) + (substring)->wstr_length-1) == *((substring)->wstr + (substring)->wstr_length-1))) && \
-     !memcmp((string)->wstr + (offset), (substring)->wstr, (substring)->wstr_length*sizeof(Py_UNICODE)))
+    ((*(PyUnicode_AS_UNICODE(string) + (offset)) == *PyUnicode_AS_UNICODE(substring)) && \
+     ((*(PyUnicode_AS_UNICODE(string) + (offset) + PyUnicode_GET_SIZE(substring)-1) == *(PyUnicode_AS_UNICODE(substring) + PyUnicode_GET_SIZE(substring)-1))) && \
+     !memcmp(PyUnicode_AS_UNICODE(string) + (offset), PyUnicode_AS_UNICODE(substring), PyUnicode_GET_SIZE(substring)*sizeof(Py_UNICODE)))
 
 #endif /* Py_LIMITED_API */
 
@@ -249,7 +249,7 @@ typedef struct {
 
          * structure = PyUnicodeObject
          * test: kind == PyUnicode_WCHAR_KIND
-         * length = 0 (use wstr_length)
+         * length = length of wstr (Python 2: as in Python 2.7)
          * hash = -1
          * kind = PyUnicode_WCHAR_KIND
          * compact = 0
@@ -257,9 +257,6 @@ typedef struct {
          * ready = 0
          * interned = SSTATE_NOT_INTERNED
          * wstr is not NULL
-         * data.any is NULL
-         * utf8 is NULL
-         * utf8_length = 0
 
        - legacy string, ready:
 
@@ -269,26 +266,38 @@ typedef struct {
            PyUnicode_4BYTE_KIND
          * compact = 0
          * ready = 1
-         * data.any is not NULL
-         * utf8 is shared and utf8_length = length with data.any if ascii = 1
-         * utf8_length = 0 if utf8 is NULL
-         * wstr is shared with data.any and wstr_length = length
+         * the characters are in the member wstr (Python 2: it is the
+           data.any of CPython)
+         * utf8 is shared with the characters if ascii = 1, otherwise it
+           is in the extras of unicodeobject.c
+         * wstr is the wchar_t representation too
            if kind=PyUnicode_2BYTE_KIND and sizeof(wchar_t)=2
-           or if kind=PyUnicode_4BYTE_KIND and sizeof(wchar_4)=4
-         * wstr_length = 0 if wstr is NULL
+           or if kind=PyUnicode_4BYTE_KIND and sizeof(wchar_t)=4,
+           otherwise the wchar_t representation is in the extras
 
        Compact strings use only one memory block (structure + characters),
        whereas legacy strings use one block for the structure and one block
        for characters.
 
        Legacy strings are created by PyUnicode_FromUnicode() and
-       PyUnicode_FromStringAndSize(NULL, size) functions. They become ready
-       when PyUnicode_READY() is called.
+       PyUnicode_FromStringAndSize(NULL, size) functions, and they are the
+       instances of subclasses.  They become ready when PyUnicode_READY()
+       is called.
+
+       Python 2: legacy strings have only the members of PyASCIIObject,
+       48 bytes on 64-bit systems like the PyUnicodeObject of Python 2.7,
+       because compiled extensions such as numpy allocate their subclass
+       instances with this size and fill in str, length, hash and defenc.
+       length, wstr and hash are at the places of length, str and hash of
+       Python 2.7, and state is at the place of defenc: a state of 0 is a
+       legacy string that is not ready.  What CPython keeps in further
+       members is in the extras of unicodeobject.c.
 
        See also _PyUnicode_CheckConsistency().
     */
     PyObject_HEAD
     Py_ssize_t length;          /* Number of code points in the string */
+    wchar_t *wstr;              /* wchar_t representation (null-terminated) */
     Py_hash_t hash;             /* Hash value; -1 if not set */
     struct {
         /*
@@ -349,7 +358,6 @@ typedef struct {
            4 bytes (see issue #19537 on m68k). */
         unsigned int :23;
     } state;
-    wchar_t *wstr;              /* wchar_t representation (null-terminated) */
 } PyASCIIObject;
 
 /* Non-ASCII strings allocated through PyUnicode_New use the
@@ -364,17 +372,17 @@ typedef struct {
                                  * surrogates count as two code points. */
 } PyCompactUnicodeObject;
 
-/* Strings allocated through PyUnicode_FromUnicode(NULL, len) use the
-   PyUnicodeObject structure. The actual string data is initially in the wstr
-   block, and copied into the data block using _PyUnicode_Ready. */
+/* Strings allocated through PyUnicode_FromUnicode(NULL, len) and the
+   instances of subclasses use the PyUnicodeObject structure: the
+   structure of Python 2.7 with its member names, the same bytes as
+   PyASCIIObject.  str is wstr of PyASCIIObject, and defenc holds the
+   state of PyASCIIObject (see there). */
 typedef struct {
-    PyCompactUnicodeObject _base;
-    union {
-        void *any;
-        Py_UCS1 *latin1;
-        Py_UCS2 *ucs2;
-        Py_UCS4 *ucs4;
-    } data;                     /* Canonical, smallest-form Unicode buffer */
+    PyObject_HEAD
+    Py_ssize_t length;          /* Length of raw Unicode data in buffer */
+    Py_UNICODE *str;            /* Raw Unicode buffer */
+    long hash;                  /* Hash value; -1 if not set */
+    PyObject *defenc;           /* The state; NULL: not ready */
 } PyUnicodeObject;
 #endif
 
@@ -387,10 +395,26 @@ PyAPI_DATA(PyTypeObject) PyUnicode_Type;
 /* Fast access macros */
 #ifndef Py_LIMITED_API
 
+/* Python 2: true if the member wstr holds the wchar_t representation.  A
+   ready legacy string keeps its characters there (see PyASCIIObject). */
+#define _PyUnicode_HAS_WSTR(op)                                 \
+    (((PyASCIIObject*)(op))->wstr != NULL &&                    \
+     (PyUnicode_IS_COMPACT(op) ||                               \
+      !PyUnicode_IS_READY(op) ||                                \
+      ((PyASCIIObject*)(op))->state.kind == sizeof(wchar_t)))
+
+/* Python 2: the length of the wchar_t representation of a ready legacy
+   string that keeps it in the extras, or 0 */
+PyAPI_FUNC(Py_ssize_t) _PyUnicode_LegacyWstrLength(PyObject *unicode);
+
 #define PyUnicode_WSTR_LENGTH(op) \
     (PyUnicode_IS_COMPACT_ASCII(op) ?                  \
      ((PyASCIIObject*)op)->length :                    \
-     ((PyCompactUnicodeObject*)op)->wstr_length)
+     PyUnicode_IS_COMPACT(op) ?                        \
+     ((PyCompactUnicodeObject*)op)->wstr_length :      \
+     _PyUnicode_HAS_WSTR(op) ?                         \
+     ((PyASCIIObject*)op)->length :                    \
+     _PyUnicode_LegacyWstrLength((PyObject *)(op)))
 
 /* Returns the deprecated Py_UNICODE representation's size in code units
    (this includes surrogate pairs as 2 units).
@@ -399,10 +423,9 @@ PyAPI_DATA(PyTypeObject) PyUnicode_Type;
 
 #define PyUnicode_GET_SIZE(op)                       \
     (assert(PyUnicode_Check(op)),                    \
-     (((PyASCIIObject *)(op))->wstr) ?               \
+     _PyUnicode_HAS_WSTR(op) ?                       \
       PyUnicode_WSTR_LENGTH(op) :                    \
       ((void)PyUnicode_AsUnicode((PyObject *)(op)),  \
-       assert(((PyASCIIObject *)(op))->wstr),        \
        PyUnicode_WSTR_LENGTH(op)))
 
 #define PyUnicode_GET_DATA_SIZE(op) \
@@ -415,7 +438,7 @@ PyAPI_DATA(PyTypeObject) PyUnicode_Type;
 
 #define PyUnicode_AS_UNICODE(op) \
     (assert(PyUnicode_Check(op)), \
-     (((PyASCIIObject *)(op))->wstr) ? (((PyASCIIObject *)(op))->wstr) : \
+     _PyUnicode_HAS_WSTR(op) ? (((PyASCIIObject *)(op))->wstr) : \
       PyUnicode_AsUnicode((PyObject *)(op)))
 
 #define PyUnicode_AS_DATA(op) \
@@ -482,8 +505,8 @@ enum PyUnicode_Kind {
      ((void*)((PyCompactUnicodeObject*)(op) + 1)))
 
 #define _PyUnicode_NONCOMPACT_DATA(op)                  \
-    (assert(((PyUnicodeObject*)(op))->data.any),        \
-     ((((PyUnicodeObject *)(op))->data.any)))
+    (assert(((PyASCIIObject*)(op))->wstr),              \
+     ((void *)((PyASCIIObject*)(op))->wstr))
 
 #define PyUnicode_DATA(op) \
     (assert(PyUnicode_Check(op)), \
@@ -554,8 +577,7 @@ enum PyUnicode_Kind {
      ((PyASCIIObject *)(op))->length)
 
 
-/* Fast check to determine whether an object is ready. Equivalent to
-   PyUnicode_IS_COMPACT(op) || ((PyUnicodeObject*)(op))->data.any) */
+/* Fast check to determine whether an object is ready. */
 
 #define PyUnicode_IS_READY(op) (((PyASCIIObject*)op)->state.ready)
 

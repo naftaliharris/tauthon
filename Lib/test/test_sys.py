@@ -835,12 +835,27 @@ class SizeofTest(unittest.TestCase):
         import types
         check(types.NotImplementedType, s)
         # unicode
-        usize = len(u'\0'.encode('unicode-internal'))
-        samples = [u'', u'1'*100]
-        # we need to test for both sizes, because we don't know if the string
-        # has been cached
+        # each tuple contains a string and its expected character size
+        # don't put any static strings here, as they may contain
+        # wchar_t or UTF-8 representations
+        samples = [u'1'*100, u'\xff'*50,
+                   u'\u0100'*40, u'\uffff'*100,
+                   u'\U00010000'*30, u'\U0010ffff'*100]
+        # Python 2: length, str, hash and the state at the place of defenc;
+        # struct has no "n", P has the size of Py_ssize_t
+        asciifields = "PPli"
+        compactfields = asciifields + "PPP"
         for s in samples:
-            check(s, size('PPlP') + usize * (len(s) + 1))
+            maxchar = ord(max(s))
+            if maxchar < 128:
+                L = size(asciifields) + len(s) + 1
+            elif maxchar < 256:
+                L = size(compactfields) + len(s) + 1
+            elif maxchar < 65536:
+                L = size(compactfields) + 2*(len(s) + 1)
+            else:
+                L = size(compactfields) + 4*(len(s) + 1)
+            check(s, L)
         # weakref
         import weakref
         check(weakref.ref(int), size('2Pl2P'))
