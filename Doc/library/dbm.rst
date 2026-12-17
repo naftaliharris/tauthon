@@ -23,10 +23,14 @@ to simplify building this module.
 
 .. warning::
 
-   The ndbm library shipped as part of macOS has an undocumented limitation on the
-   size of values, which can result in corrupted database files
-   when storing values larger than this limit. Reading such corrupted files can
-   result in a hard crash (segmentation fault).
+   The ndbm library shipped as part of macOS, FreeBSD, NetBSD and OpenBSD has an
+   undocumented limitation on the size of values, which can result in corrupted
+   database files when storing values larger than this limit. Reading such
+   corrupted files can result in a hard crash (segmentation fault).
+   All of them use the hash access method of Berkeley DB 1.85 with buckets of
+   4096 bytes: listing the keys of values larger than that can fail or skip
+   keys, and many values of a few kilobytes can use up its overflow pages, so
+   that storing more raises :exc:`error`.
 
 The module defines the following:
 
