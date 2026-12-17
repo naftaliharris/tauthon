@@ -131,7 +131,7 @@ STRINGLIB(utf8_decode)(const char **inptr, const char *end,
                     break;
                 ch2 = (unsigned char)s[1];
                 if (!IS_CONTINUATION_BYTE(ch2) ||
-                    (ch2 < 0xA0 ? ch == 0xE0 : ch == 0xED))
+                    (ch2 < 0xA0 && ch == 0xE0))
                     /* for clarification see comments below */
                     goto InvalidContinuation1;
                 break;
@@ -147,14 +147,9 @@ STRINGLIB(utf8_decode)(const char **inptr, const char *end,
                     /* invalid sequence
                        \xE0\x80\x80-\xE0\x9F\xBF -- fake 0000-0800 */
                     goto InvalidContinuation1;
-            } else if (ch == 0xED && ch2 >= 0xA0) {
-                /* Decoding UTF-8 sequences in range \xED\xA0\x80-\xED\xBF\xBF
-                   will result in surrogates in range D800-DFFF. Surrogates are
-                   not valid UTF-8 so they are rejected.
-                   See http://www.unicode.org/versions/Unicode5.2.0/ch03.pdf
-                   (table 3-7) and http://www.rfc-editor.org/rfc/rfc3629.txt */
-                goto InvalidContinuation1;
             }
+            /* Python 2: \xED\xA0\x80-\xED\xBF\xBF decode to the surrogates
+               D800-DFFF, as in Python 2.7 (CPython 3 rejects them) */
             if (!IS_CONTINUATION_BYTE(ch3)) {
                 /* invalid continuation byte */
                 goto InvalidContinuation2;
@@ -267,11 +262,6 @@ STRINGLIB(utf8_encoder)(PyObject *unicode,
     char *p;                     /* next free byte in output buffer */
     Py_ssize_t nallocated;      /* number of result bytes allocated */
     Py_ssize_t nneeded;            /* number of result bytes needed */
-#if STRINGLIB_SIZEOF_CHAR > 1
-    PyObject *errorHandler = NULL;
-    PyObject *exc = NULL;
-    PyObject *rep = NULL;
-#endif
 #if STRINGLIB_SIZEOF_CHAR == 1
     const Py_ssize_t max_char_size = 2;
     char stackbuf[MAX_SHORT_UNICHARS * 2];
@@ -326,72 +316,23 @@ STRINGLIB(utf8_encoder)(PyObject *unicode,
         }
 #if STRINGLIB_SIZEOF_CHAR > 1
         else if (Py_UNICODE_IS_SURROGATE(ch)) {
-            Py_ssize_t newpos;
-            Py_ssize_t repsize, k, startpos;
-            startpos = i-1;
-            rep = unicode_encode_call_errorhandler(
-                  errors, &errorHandler, "utf-8", "surrogates not allowed",
-                  unicode, &exc, startpos, startpos+1, &newpos);
-            if (!rep)
-                goto error;
-
-            if (PyBytes_Check(rep))
-                repsize = PyBytes_GET_SIZE(rep);
-            else
-                repsize = PyUnicode_GET_LENGTH(rep);
-
-            if (repsize > max_char_size) {
-                Py_ssize_t offset;
-
-                if (result == NULL)
-                    offset = p - stackbuf;
-                else
-                    offset = p - PyBytes_AS_STRING(result);
-
-                if (nallocated > PY_SSIZE_T_MAX - repsize + max_char_size) {
-                    /* integer overflow */
-                    PyErr_NoMemory();
-                    goto error;
-                }
-                nallocated += repsize - max_char_size;
-                if (result != NULL) {
-                    if (_PyBytes_Resize(&result, nallocated) < 0)
-                        goto error;
-                } else {
-                    result = PyBytes_FromStringAndSize(NULL, nallocated);
-                    if (result == NULL)
-                        goto error;
-                    Py_MEMCPY(PyBytes_AS_STRING(result), stackbuf, offset);
-                }
-                p = PyBytes_AS_STRING(result) + offset;
+            /* Python 2: a pair of surrogates is encoded as the character
+               it stands for, a lone surrogate as it is (CPython 3 calls
+               the error handler instead) */
+            if (Py_UNICODE_IS_HIGH_SURROGATE(ch) && i < size &&
+                Py_UNICODE_IS_LOW_SURROGATE(data[i])) {
+                ch = Py_UNICODE_JOIN_SURROGATES(ch, data[i]);
+                i++;
+                *p++ = (char)(0xf0 | (ch >> 18));
+                *p++ = (char)(0x80 | ((ch >> 12) & 0x3f));
+                *p++ = (char)(0x80 | ((ch >> 6) & 0x3f));
+                *p++ = (char)(0x80 | (ch & 0x3f));
             }
-
-            if (PyBytes_Check(rep)) {
-                char *prep = PyBytes_AS_STRING(rep);
-                for(k = repsize; k > 0; k--)
-                    *p++ = *prep++;
-            } else /* rep is unicode */ {
-                enum PyUnicode_Kind repkind;
-                void *repdata;
-
-                if (PyUnicode_READY(rep) < 0)
-                    goto error;
-                repkind = PyUnicode_KIND(rep);
-                repdata = PyUnicode_DATA(rep);
-
-                for(k=0; k<repsize; k++) {
-                    Py_UCS4 c = PyUnicode_READ(repkind, repdata, k);
-                    if (0x80 <= c) {
-                        raise_encode_exception(&exc, "utf-8",
-                                               unicode,
-                                               i-1, i,
-                                               "surrogates not allowed");
-                        goto error;
-                    }
-                    *p++ = (char)c;
-                }
+            else {
+                *p++ = (char)(0xe0 | (ch >> 12));
+                *p++ = (char)(0x80 | ((ch >> 6) & 0x3f));
+                *p++ = (char)(0x80 | (ch & 0x3f));
             }
-            Py_CLEAR(rep);
         }
         else
 #if STRINGLIB_SIZEOF_CHAR > 2
@@ -429,20 +370,7 @@ STRINGLIB(utf8_encoder)(PyObject *unicode,
         _PyBytes_Resize(&result, nneeded);
     }
 
-#if STRINGLIB_SIZEOF_CHAR > 1
-    Py_XDECREF(errorHandler);
-    Py_XDECREF(exc);
-#endif
     return result;
-
-#if STRINGLIB_SIZEOF_CHAR > 1
- error:
-    Py_XDECREF(rep);
-    Py_XDECREF(errorHandler);
-    Py_XDECREF(exc);
-    Py_XDECREF(result);
-    return NULL;
-#endif
 
 #undef MAX_SHORT_UNICHARS
 }
@@ -659,9 +587,6 @@ STRINGLIB(utf16_encode)(const STRINGLIB_CHAR *in,
             ch = *in++;
             if (ch < 0xd800)
                 *out++ = ch;
-            else if (ch < 0xe000)
-                /* reject surrogate characters (U+D800-U+DFFF) */
-                goto fail;
 #if STRINGLIB_MAX_CHAR >= 0x10000
             else if (ch >= 0x10000) {
                 out[0] = Py_UNICODE_HIGH_SURROGATE(ch);
@@ -694,9 +619,6 @@ STRINGLIB(utf16_encode)(const STRINGLIB_CHAR *in,
             Py_UCS4 ch = *in++;
             if (ch < 0xd800)
                 *out++ = SWAB2((Py_UCS2)ch);
-            else if (ch < 0xe000)
-                /* reject surrogate characters (U+D800-U+DFFF) */
-                goto fail;
 #if STRINGLIB_MAX_CHAR >= 0x10000
             else if (ch >= 0x10000) {
                 Py_UCS2 ch1 = Py_UNICODE_HIGH_SURROGATE(ch);
@@ -713,9 +635,6 @@ STRINGLIB(utf16_encode)(const STRINGLIB_CHAR *in,
     }
     *outptr = out;
     return len;
-  fail:
-    *outptr = out;
-    return len - (end - in + 1);
 #endif
 }
 #endif
