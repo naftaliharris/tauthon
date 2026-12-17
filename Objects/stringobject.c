@@ -856,8 +856,34 @@ PyString_AsStringAndSize(register PyObject *obj,
 #include "stringlib/partition.h"
 #include "stringlib/split.h"
 
-#define _Py_InsertThousandsGrouping _PyString_InsertThousandsGrouping
 #include "stringlib/localeutil.h"
+
+/* The thousands grouping of str.__format__().  The localeutil.h of
+   CPython 3.4 is a template that takes the separator with its length. */
+Py_ssize_t
+_PyString_InsertThousandsGrouping(char *buffer, Py_ssize_t n_buffer,
+                                  char *digits, Py_ssize_t n_digits,
+                                  Py_ssize_t min_width,
+                                  const char *grouping,
+                                  const char *thousands_sep)
+{
+    return stringlib_InsertThousandsGrouping(buffer, n_buffer,
+                                             digits, n_digits, min_width,
+                                             grouping, (char *)thousands_sep,
+                                             strlen(thousands_sep));
+}
+
+Py_ssize_t
+_PyString_InsertThousandsGroupingLocale(char *buffer, Py_ssize_t n_buffer,
+                                        char *digits, Py_ssize_t n_digits,
+                                        Py_ssize_t min_width)
+{
+    struct lconv *locale_data = localeconv();
+    return _PyString_InsertThousandsGrouping(buffer, n_buffer,
+                                             digits, n_digits, min_width,
+                                             locale_data->grouping,
+                                             locale_data->thousands_sep);
+}
 
 
 
