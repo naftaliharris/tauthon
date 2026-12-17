@@ -999,6 +999,12 @@ PyAPI_FUNC(int) _PyUnicode_FormatAdvancedWriter(
     PyObject *format_spec,
     Py_ssize_t start,
     Py_ssize_t end);
+
+/* Python 2.7: the same, but takes a Py_UNICODE buffer and returns the
+   result. */
+PyAPI_FUNC(PyObject *) _PyUnicode_FormatAdvanced(PyObject *obj,
+                                                 Py_UNICODE *format_spec,
+                                                 Py_ssize_t format_spec_len);
 #endif
 
 PyAPI_FUNC(void) PyUnicode_InternInPlace(PyObject **);

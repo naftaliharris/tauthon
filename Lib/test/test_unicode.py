@@ -1832,6 +1832,8 @@ class CAPITest(unittest.TestCase):
                      b'%+i', c_int(10))
         check_format(u'%s',
                      b'%.%s', b'abc')
+        check_format(u'%s',
+                     b'%.3%s', b'abc')
 
         # Issue #33817: empty strings
         check_format(u'',
