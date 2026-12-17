@@ -404,6 +404,18 @@ class SSLContext(_SSLContext):
             self.load_verify_locations(cadata=certs)
         return certs
 
+    if OPENSSL_VERSION.startswith('LibreSSL'):
+        def set_default_verify_paths(self):
+            # OpenSSL takes the paths from SSL_CERT_FILE and SSL_CERT_DIR
+            # when they are set, LibreSSL does not: load them here, as
+            # get_default_verify_paths() reports them
+            paths = get_default_verify_paths()
+            if (paths.openssl_cafile_env not in os.environ and
+                    paths.openssl_capath_env not in os.environ):
+                return _SSLContext.set_default_verify_paths(self)
+            if paths.cafile or paths.capath:
+                self.load_verify_locations(paths.cafile, paths.capath)
+
     def load_default_certs(self, purpose=Purpose.SERVER_AUTH):
         if not isinstance(purpose, _ASN1Object):
             raise TypeError(purpose)

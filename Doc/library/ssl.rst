@@ -1181,6 +1181,13 @@ to speed up repeated connections from the same clients.
    provided as part of the operating system, though, it is likely to be
    configured properly.
 
+   The environment variables :envvar:`SSL_CERT_FILE` and :envvar:`SSL_CERT_DIR`
+   replace these paths, as :func:`get_default_verify_paths` reports.  OpenSSL
+   reads them itself; with LibreSSL, which does not, this method reads them.
+
+   .. versionchanged:: 2.8
+      :envvar:`SSL_CERT_FILE` and :envvar:`SSL_CERT_DIR` with LibreSSL.
+
 .. method:: SSLContext.set_ciphers(ciphers)
 
    Set the available ciphers for sockets created with this context.
