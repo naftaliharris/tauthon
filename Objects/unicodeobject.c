@@ -47,11 +47,6 @@ OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 #include <windows.h>
 #endif
 
-/*[clinic input]
-class str "PyUnicodeObject *" "&PyUnicode_Type"
-[clinic start generated code]*/
-/*[clinic end generated code: output=da39a3ee5e6b4b0d input=604e916854800fa8]*/
-
 /* --- Globals ------------------------------------------------------------
 
 NOTE: In the interpreter's initialization phase, some globals are currently
@@ -5358,7 +5353,7 @@ PyUnicode_DecodeUnicodeEscape(const char *s,
                     s++;
                     if (s - start - 1 <= INT_MAX &&
                         ucnhash_CAPI->getcode(NULL, start, (int)(s-start-1),
-                                              &chr, 0))
+                                              &chr))
                         goto store;
                 }
             }
@@ -9090,23 +9085,6 @@ do_lower(int kind, void *data, Py_ssize_t length, Py_UCS4 *res, Py_UCS4 *maxchar
 }
 
 static Py_ssize_t
-do_casefold(int kind, void *data, Py_ssize_t length, Py_UCS4 *res, Py_UCS4 *maxchar)
-{
-    Py_ssize_t i, k = 0;
-
-    for (i = 0; i < length; i++) {
-        Py_UCS4 c = PyUnicode_READ(kind, data, i);
-        Py_UCS4 mapped[3];
-        int j, n_res = _PyUnicode_ToFoldedFull(c, mapped);
-        for (j = 0; j < n_res; j++) {
-            *maxchar = Py_MAX(*maxchar, mapped[j]);
-            res[k++] = mapped[j];
-        }
-    }
-    return k;
-}
-
-static Py_ssize_t
 do_title(int kind, void *data, Py_ssize_t length, Py_UCS4 *res, Py_UCS4 *maxchar)
 {
     Py_ssize_t i, k = 0;
@@ -10066,21 +10044,6 @@ unicode_capitalize(PyObject *self)
     return case_operation(self, do_capitalize);
 }
 
-PyDoc_STRVAR(casefold__doc__,
-             "S.casefold() -> str\n\
-\n\
-Return a version of S suitable for caseless comparisons.");
-
-static PyObject *
-unicode_casefold(PyObject *self)
-{
-    if (PyUnicode_READY(self) == -1)
-        return NULL;
-    if (PyUnicode_IS_ASCII(self))
-        return ascii_upper_or_lower(self, 1);
-    return case_operation(self, do_casefold);
-}
-
 
 /* Argument converter.  Coerces to a single unicode character */
 
@@ -10418,12 +10381,10 @@ PyUnicode_Contains(PyObject *container, PyObject *element)
     Py_ssize_t len1, len2;
     int result;
 
-    /* Coerce the two arguments */
+    /* Coerce the two arguments; Python 2 keeps the error of the
+       conversion (a UnicodeDecodeError for a non-ASCII str) */
     sub = PyUnicode_FromObject(element);
     if (!sub) {
-        PyErr_Format(PyExc_TypeError,
-                     "'in <string>' requires string as left operand, not %s",
-                     element->ob_type->tp_name);
         return -1;
     }
 
@@ -11320,90 +11281,6 @@ unicode_isnumeric(PyObject *self)
     return PyBool_FromLong(1);
 }
 
-int
-PyUnicode_IsIdentifier(PyObject *self)
-{
-    int kind;
-    void *data;
-    Py_ssize_t i;
-    Py_UCS4 first;
-
-    if (PyUnicode_READY(self) == -1) {
-        Py_FatalError("identifier not ready");
-        return 0;
-    }
-
-    /* Special case for empty strings */
-    if (PyUnicode_GET_LENGTH(self) == 0)
-        return 0;
-    kind = PyUnicode_KIND(self);
-    data = PyUnicode_DATA(self);
-
-    /* PEP 3131 says that the first character must be in
-       XID_Start and subsequent characters in XID_Continue,
-       and for the ASCII range, the 2.x rules apply (i.e
-       start with letters and underscore, continue with
-       letters, digits, underscore). However, given the current
-       definition of XID_Start and XID_Continue, it is sufficient
-       to check just for these, except that _ must be allowed
-       as starting an identifier.  */
-    first = PyUnicode_READ(kind, data, 0);
-    if (!_PyUnicode_IsXidStart(first) && first != 0x5F /* LOW LINE */)
-        return 0;
-
-    for (i = 1; i < PyUnicode_GET_LENGTH(self); i++)
-        if (!_PyUnicode_IsXidContinue(PyUnicode_READ(kind, data, i)))
-            return 0;
-    return 1;
-}
-
-PyDoc_STRVAR(isidentifier__doc__,
-             "S.isidentifier() -> bool\n\
-\n\
-Return True if S is a valid identifier according\n\
-to the language definition.\n\
-\n\
-Use keyword.iskeyword() to test for reserved identifiers\n\
-such as \"def\" and \"class\".\n");
-
-static PyObject*
-unicode_isidentifier(PyObject *self)
-{
-    return PyBool_FromLong(PyUnicode_IsIdentifier(self));
-}
-
-PyDoc_STRVAR(isprintable__doc__,
-             "S.isprintable() -> bool\n\
-\n\
-Return True if all characters in S are considered\n\
-printable in repr() or S is empty, False otherwise.");
-
-static PyObject*
-unicode_isprintable(PyObject *self)
-{
-    Py_ssize_t i, length;
-    int kind;
-    void *data;
-
-    if (PyUnicode_READY(self) == -1)
-        return NULL;
-    length = PyUnicode_GET_LENGTH(self);
-    kind = PyUnicode_KIND(self);
-    data = PyUnicode_DATA(self);
-
-    /* Shortcut for single character strings */
-    if (length == 1)
-        return PyBool_FromLong(
-            Py_UNICODE_ISPRINTABLE(PyUnicode_READ(kind, data, 0)));
-
-    for (i = 0; i < length; i++) {
-        if (!Py_UNICODE_ISPRINTABLE(PyUnicode_READ(kind, data, i))) {
-            Py_RETURN_FALSE;
-        }
-    }
-    Py_RETURN_TRUE;
-}
-
 PyDoc_STRVAR(join__doc__,
              "S.join(iterable) -> str\n\
 \n\
@@ -11637,9 +11514,19 @@ do_argstrip(PyObject *self, int striptype, PyObject *args)
     if (sep != NULL && sep != Py_None) {
         if (PyUnicode_Check(sep))
             return _PyUnicode_XStrip(self, striptype, sep);
+        else if (PyString_Check(sep)) {
+            /* Python 2: a str is decoded with the default encoding */
+            PyObject *res;
+            sep = PyUnicode_FromObject(sep);
+            if (sep == NULL)
+                return NULL;
+            res = _PyUnicode_XStrip(self, striptype, sep);
+            Py_DECREF(sep);
+            return res;
+        }
         else {
             PyErr_Format(PyExc_TypeError,
-                         "%s arg must be None or str",
+                         "%s arg must be None, unicode or str",
                          STRIPNAME(striptype));
             return NULL;
         }
@@ -12421,174 +12308,6 @@ unicode_swapcase(PyObject *self)
     return case_operation(self, do_swapcase);
 }
 
-/*[clinic input]
-
-@staticmethod
-str.maketrans as unicode_maketrans
-
-  x: object
-
-  y: unicode=NULL
-
-  z: unicode=NULL
-
-  /
-
-Return a translation table usable for str.translate().
-
-If there is only one argument, it must be a dictionary mapping Unicode
-ordinals (integers) or characters to Unicode ordinals, strings or None.
-Character keys will be then converted to ordinals.
-If there are two arguments, they must be strings of equal length, and
-in the resulting dictionary, each character in x will be mapped to the
-character at the same position in y. If there is a third argument, it
-must be a string, whose characters will be mapped to None in the result.
-[clinic start generated code]*/
-
-PyDoc_STRVAR(unicode_maketrans__doc__,
-"maketrans(x, y=None, z=None, /)\n"
-"--\n"
-"\n"
-"Return a translation table usable for str.translate().\n"
-"\n"
-"If there is only one argument, it must be a dictionary mapping Unicode\n"
-"ordinals (integers) or characters to Unicode ordinals, strings or None.\n"
-"Character keys will be then converted to ordinals.\n"
-"If there are two arguments, they must be strings of equal length, and\n"
-"in the resulting dictionary, each character in x will be mapped to the\n"
-"character at the same position in y. If there is a third argument, it\n"
-"must be a string, whose characters will be mapped to None in the result.");
-
-#define UNICODE_MAKETRANS_METHODDEF    \
-    {"maketrans", (PyCFunction)unicode_maketrans, METH_VARARGS|METH_STATIC, unicode_maketrans__doc__},
-
-static PyObject *
-unicode_maketrans_impl(PyObject *x, PyObject *y, PyObject *z);
-
-static PyObject *
-unicode_maketrans(void *null, PyObject *args)
-{
-    PyObject *return_value = NULL;
-    PyObject *x;
-    PyObject *y = NULL;
-    PyObject *z = NULL;
-
-    if (!PyArg_ParseTuple(args,
-        "O|UU:maketrans",
-        &x, &y, &z))
-        goto exit;
-    return_value = unicode_maketrans_impl(x, y, z);
-
-exit:
-    return return_value;
-}
-
-static PyObject *
-unicode_maketrans_impl(PyObject *x, PyObject *y, PyObject *z)
-/*[clinic end generated code: output=566edf630f77436a input=7bfbf529a293c6c5]*/
-{
-    PyObject *new = NULL, *key, *value;
-    Py_ssize_t i = 0;
-    int res;
-
-    new = PyDict_New();
-    if (!new)
-        return NULL;
-    if (y != NULL) {
-        int x_kind, y_kind, z_kind;
-        void *x_data, *y_data, *z_data;
-
-        /* x must be a string too, of equal length */
-        if (!PyUnicode_Check(x)) {
-            PyErr_SetString(PyExc_TypeError, "first maketrans argument must "
-                            "be a string if there is a second argument");
-            goto err;
-        }
-        if (PyUnicode_GET_LENGTH(x) != PyUnicode_GET_LENGTH(y)) {
-            PyErr_SetString(PyExc_ValueError, "the first two maketrans "
-                            "arguments must have equal length");
-            goto err;
-        }
-        /* create entries for translating chars in x to those in y */
-        x_kind = PyUnicode_KIND(x);
-        y_kind = PyUnicode_KIND(y);
-        x_data = PyUnicode_DATA(x);
-        y_data = PyUnicode_DATA(y);
-        for (i = 0; i < PyUnicode_GET_LENGTH(x); i++) {
-            key = PyLong_FromLong(PyUnicode_READ(x_kind, x_data, i));
-            if (!key)
-                goto err;
-            value = PyLong_FromLong(PyUnicode_READ(y_kind, y_data, i));
-            if (!value) {
-                Py_DECREF(key);
-                goto err;
-            }
-            res = PyDict_SetItem(new, key, value);
-            Py_DECREF(key);
-            Py_DECREF(value);
-            if (res < 0)
-                goto err;
-        }
-        /* create entries for deleting chars in z */
-        if (z != NULL) {
-            z_kind = PyUnicode_KIND(z);
-            z_data = PyUnicode_DATA(z);
-            for (i = 0; i < PyUnicode_GET_LENGTH(z); i++) {
-                key = PyLong_FromLong(PyUnicode_READ(z_kind, z_data, i));
-                if (!key)
-                    goto err;
-                res = PyDict_SetItem(new, key, Py_None);
-                Py_DECREF(key);
-                if (res < 0)
-                    goto err;
-            }
-        }
-    } else {
-        int kind;
-        void *data;
-
-        /* x must be a dict */
-        if (!PyDict_CheckExact(x)) {
-            PyErr_SetString(PyExc_TypeError, "if you give only one argument "
-                            "to maketrans it must be a dict");
-            goto err;
-        }
-        /* copy entries into the new dict, converting string keys to int keys */
-        while (PyDict_Next(x, &i, &key, &value)) {
-            if (PyUnicode_Check(key)) {
-                /* convert string keys to integer keys */
-                PyObject *newkey;
-                if (PyUnicode_GET_LENGTH(key) != 1) {
-                    PyErr_SetString(PyExc_ValueError, "string keys in translate "
-                                    "table must be of length 1");
-                    goto err;
-                }
-                kind = PyUnicode_KIND(key);
-                data = PyUnicode_DATA(key);
-                newkey = PyLong_FromLong(PyUnicode_READ(kind, data, 0));
-                if (!newkey)
-                    goto err;
-                res = PyDict_SetItem(new, newkey, value);
-                Py_DECREF(newkey);
-                if (res < 0)
-                    goto err;
-            } else if (PyLong_Check(key)) {
-                /* just keep integer keys */
-                if (PyDict_SetItem(new, key, value) < 0)
-                    goto err;
-            } else {
-                PyErr_SetString(PyExc_TypeError, "keys in translate table must "
-                                "be strings or integers");
-                goto err;
-            }
-        }
-    }
-    return new;
-  err:
-    Py_DECREF(new);
-    return NULL;
-}
-
 PyDoc_STRVAR(translate__doc__,
              "S.translate(table) -> str\n\
 \n\
@@ -12714,8 +12433,8 @@ unicode_startswith(PyObject *self,
     substring = PyUnicode_FromObject(subobj);
     if (substring == NULL) {
         if (PyErr_ExceptionMatches(PyExc_TypeError))
-            PyErr_Format(PyExc_TypeError, "startswith first arg must be str or "
-                         "a tuple of str, not %s", Py_TYPE(subobj)->tp_name);
+            PyErr_Format(PyExc_TypeError, "startswith first arg must be str, "
+                         "unicode, or tuple, not %s", Py_TYPE(subobj)->tp_name);
         return NULL;
     }
     result = tailmatch(self, substring, start, end, -1);
@@ -12766,8 +12485,8 @@ unicode_endswith(PyObject *self,
     substring = PyUnicode_FromObject(subobj);
     if (substring == NULL) {
         if (PyErr_ExceptionMatches(PyExc_TypeError))
-            PyErr_Format(PyExc_TypeError, "endswith first arg must be str or "
-                         "a tuple of str, not %s", Py_TYPE(subobj)->tp_name);
+            PyErr_Format(PyExc_TypeError, "endswith first arg must be str, "
+                         "unicode, or tuple, not %s", Py_TYPE(subobj)->tp_name);
         return NULL;
     }
     result = tailmatch(self, substring, start, end, +1);
@@ -13082,12 +12801,6 @@ PyDoc_STRVAR(format__doc__,
 Return a formatted version of S, using substitutions from args and kwargs.\n\
 The substitutions are identified by braces ('{' and '}').");
 
-PyDoc_STRVAR(format_map__doc__,
-             "S.format_map(mapping) -> str\n\
-\n\
-Return a formatted version of S, using substitutions from mapping.\n\
-The substitutions are identified by braces ('{' and '}').");
-
 static PyObject *
 unicode__format__(PyObject* self, PyObject* args)
 {
@@ -13095,15 +12808,28 @@ unicode__format__(PyObject* self, PyObject* args)
     _PyUnicodeWriter writer;
     int ret;
 
-    if (!PyArg_ParseTuple(args, "U:__format__", &format_spec))
+    if (!PyArg_ParseTuple(args, "O:__format__", &format_spec))
+        return NULL;
+    /* Python 2: the format spec may be str or unicode, as in Python 2.7
+       (u''.__format__('')) */
+    if (!(PyString_Check(format_spec) || PyUnicode_Check(format_spec))) {
+        PyErr_Format(PyExc_TypeError, "__format__ arg must be str "
+                     "or unicode, not %s", Py_TYPE(format_spec)->tp_name);
+        return NULL;
+    }
+    format_spec = PyObject_Unicode(format_spec);
+    if (format_spec == NULL)
         return NULL;
 
-    if (PyUnicode_READY(self) == -1)
+    if (PyUnicode_READY(self) == -1 || PyUnicode_READY(format_spec) == -1) {
+        Py_DECREF(format_spec);
         return NULL;
+    }
     _PyUnicodeWriter_Init(&writer);
     ret = _PyUnicode_FormatAdvancedWriter(&writer,
                                           self, format_spec, 0,
                                           PyUnicode_GET_LENGTH(format_spec));
+    Py_DECREF(format_spec);
     if (ret == -1) {
         _PyUnicodeWriter_Dealloc(&writer);
         return NULL;
@@ -13158,6 +12884,20 @@ unicode_getnewargs(PyObject *v)
     return Py_BuildValue("(N)", copy);
 }
 
+/* Python 2: string.Formatter uses these two methods; CPython 3 moved them
+   into the _string module. */
+static PyObject *
+unicode__formatter_field_name_split(PyObject *self)
+{
+    return formatter_field_name_split(NULL, self);
+}
+
+static PyObject *
+unicode__formatter_parser(PyObject *self)
+{
+    return formatter_parser(NULL, self);
+}
+
 static PyMethodDef unicode_methods[] = {
     {"encode", (PyCFunction) unicode_encode, METH_VARARGS | METH_KEYWORDS, encode__doc__},
     {"replace", (PyCFunction) unicode_replace, METH_VARARGS, replace__doc__},
@@ -13165,7 +12905,6 @@ static PyMethodDef unicode_methods[] = {
     {"rsplit", (PyCFunction) unicode_rsplit, METH_VARARGS | METH_KEYWORDS, rsplit__doc__},
     {"join", (PyCFunction) unicode_join, METH_O, join__doc__},
     {"capitalize", (PyCFunction) unicode_capitalize, METH_NOARGS, capitalize__doc__},
-    {"casefold", (PyCFunction) unicode_casefold, METH_NOARGS, casefold__doc__},
     {"title", (PyCFunction) unicode_title, METH_NOARGS, title__doc__},
     {"center", (PyCFunction) unicode_center, METH_VARARGS, center__doc__},
     {"count", (PyCFunction) unicode_count, METH_VARARGS, count__doc__},
@@ -13199,13 +12938,11 @@ static PyMethodDef unicode_methods[] = {
     {"isnumeric", (PyCFunction) unicode_isnumeric, METH_NOARGS, isnumeric__doc__},
     {"isalpha", (PyCFunction) unicode_isalpha, METH_NOARGS, isalpha__doc__},
     {"isalnum", (PyCFunction) unicode_isalnum, METH_NOARGS, isalnum__doc__},
-    {"isidentifier", (PyCFunction) unicode_isidentifier, METH_NOARGS, isidentifier__doc__},
-    {"isprintable", (PyCFunction) unicode_isprintable, METH_NOARGS, isprintable__doc__},
     {"zfill", (PyCFunction) unicode_zfill, METH_VARARGS, zfill__doc__},
     {"format", (PyCFunction) do_string_format, METH_VARARGS | METH_KEYWORDS, format__doc__},
-    {"format_map", (PyCFunction) do_string_format_map, METH_O, format_map__doc__},
     {"__format__", (PyCFunction) unicode__format__, METH_VARARGS, p_format__doc__},
-    UNICODE_MAKETRANS_METHODDEF
+    {"_formatter_field_name_split", (PyCFunction) unicode__formatter_field_name_split, METH_NOARGS},
+    {"_formatter_parser", (PyCFunction) unicode__formatter_parser, METH_NOARGS},
     {"__sizeof__", (PyCFunction) unicode__sizeof__, METH_NOARGS, sizeof__doc__},
 #if 0
     /* These methods are just used for debugging the implementation. */
@@ -13231,12 +12968,38 @@ static PyNumberMethods unicode_as_number = {
     unicode_mod,            /*nb_remainder*/
 };
 
+/* Python 2: old-style slicing (u[i:j], __getslice__), as in Python 2.7 */
+static PyObject *
+unicode_slice(PyObject *self, Py_ssize_t start, Py_ssize_t end)
+{
+    Py_ssize_t length;
+
+    if (PyUnicode_READY(self) == -1)
+        return NULL;
+    length = PyUnicode_GET_LENGTH(self);
+    /* standard clamping */
+    if (start < 0)
+        start = 0;
+    if (end < 0)
+        end = 0;
+    if (end > length)
+        end = length;
+    if (start == 0 && end == length && PyUnicode_CheckExact(self)) {
+        /* full slice, return original string */
+        Py_INCREF(self);
+        return self;
+    }
+    if (start > end)
+        start = end;
+    return PyUnicode_Substring(self, start, end);
+}
+
 static PySequenceMethods unicode_as_sequence = {
     (lenfunc) unicode_length,       /* sq_length */
     PyUnicode_Concat,           /* sq_concat */
     (ssizeargfunc) unicode_repeat,  /* sq_repeat */
     (ssizeargfunc) unicode_getitem,     /* sq_item */
-    0,                  /* sq_slice */
+    (ssizessizeargfunc) unicode_slice,  /* sq_slice */
     0,                  /* sq_ass_item */
     0,                  /* sq_ass_slice */
     PyUnicode_Contains,         /* sq_contains */
@@ -13262,7 +13025,7 @@ unicode_subscript(PyObject* self, PyObject* item)
         int src_kind, dest_kind;
         Py_UCS4 ch, max_char, kind_limit;
 
-        if (PySlice_GetIndicesEx(item, PyUnicode_GET_LENGTH(self),
+        if (PySlice_GetIndicesEx((PySliceObject *)item, PyUnicode_GET_LENGTH(self),
                                  &start, &stop, &step, &slicelength) < 0) {
             return NULL;
         }
@@ -14429,7 +14192,6 @@ or repr(object).\n\
 encoding defaults to sys.getdefaultencoding().\n\
 errors defaults to 'strict'.");
 
-static PyObject *unicode_iter(PyObject *seq);
 
 PyTypeObject PyUnicode_Type = {
     PyVarObject_HEAD_INIT(&PyType_Type, 0)
@@ -14459,7 +14221,7 @@ PyTypeObject PyUnicode_Type = {
     0,                  /* tp_clear */
     PyUnicode_RichCompare,      /* tp_richcompare */
     0,                  /* tp_weaklistoffset */
-    unicode_iter,           /* tp_iter */
+    0,                      /* tp_iter */
     0,                  /* tp_iternext */
     unicode_methods,            /* tp_methods */
     0,                  /* tp_members */
@@ -14569,13 +14331,7 @@ PyUnicode_InternInPlace(PyObject **p)
             return;
         }
     }
-    /* It might be that the GetItem call fails even
-       though the key is present in the dictionary,
-       namely when this happens during a stack overflow. */
-    Py_ALLOW_RECURSION
     t = PyDict_GetItem(interned, s);
-    Py_END_ALLOW_RECURSION
-
     if (t) {
         Py_INCREF(t);
         Py_DECREF(*p);
@@ -14583,13 +14339,10 @@ PyUnicode_InternInPlace(PyObject **p)
         return;
     }
 
-    PyThreadState_GET()->recursion_critical = 1;
     if (PyDict_SetItem(interned, s, s) < 0) {
         PyErr_Clear();
-        PyThreadState_GET()->recursion_critical = 0;
         return;
     }
-    PyThreadState_GET()->recursion_critical = 0;
     /* The two references in interned are not counted by refcnt.
        The deallocator will take care of this */
     Py_REFCNT(s) -= 2;
@@ -14671,164 +14424,6 @@ _Py_ReleaseInternedUnicodeStrings(void)
     Py_CLEAR(interned);
 }
 
-
-/********************* Unicode Iterator **************************/
-
-typedef struct {
-    PyObject_HEAD
-    Py_ssize_t it_index;
-    PyObject *it_seq;    /* Set to NULL when iterator is exhausted */
-} unicodeiterobject;
-
-static void
-unicodeiter_dealloc(unicodeiterobject *it)
-{
-    _PyObject_GC_UNTRACK(it);
-    Py_XDECREF(it->it_seq);
-    PyObject_GC_Del(it);
-}
-
-static int
-unicodeiter_traverse(unicodeiterobject *it, visitproc visit, void *arg)
-{
-    Py_VISIT(it->it_seq);
-    return 0;
-}
-
-static PyObject *
-unicodeiter_next(unicodeiterobject *it)
-{
-    PyObject *seq, *item;
-
-    assert(it != NULL);
-    seq = it->it_seq;
-    if (seq == NULL)
-        return NULL;
-    assert(_PyUnicode_CHECK(seq));
-
-    if (it->it_index < PyUnicode_GET_LENGTH(seq)) {
-        int kind = PyUnicode_KIND(seq);
-        void *data = PyUnicode_DATA(seq);
-        Py_UCS4 chr = PyUnicode_READ(kind, data, it->it_index);
-        item = PyUnicode_FromOrdinal(chr);
-        if (item != NULL)
-            ++it->it_index;
-        return item;
-    }
-
-    Py_DECREF(seq);
-    it->it_seq = NULL;
-    return NULL;
-}
-
-static PyObject *
-unicodeiter_len(unicodeiterobject *it)
-{
-    Py_ssize_t len = 0;
-    if (it->it_seq)
-        len = PyUnicode_GET_LENGTH(it->it_seq) - it->it_index;
-    return PyLong_FromSsize_t(len);
-}
-
-PyDoc_STRVAR(length_hint_doc, "Private method returning an estimate of len(list(it)).");
-
-static PyObject *
-unicodeiter_reduce(unicodeiterobject *it)
-{
-    if (it->it_seq != NULL) {
-        return Py_BuildValue("N(O)n", _PyObject_GetBuiltin("iter"),
-                             it->it_seq, it->it_index);
-    } else {
-        PyObject *u = PyUnicode_FromUnicode(NULL, 0);
-        if (u == NULL)
-            return NULL;
-        return Py_BuildValue("N(N)", _PyObject_GetBuiltin("iter"), u);
-    }
-}
-
-PyDoc_STRVAR(reduce_doc, "Return state information for pickling.");
-
-static PyObject *
-unicodeiter_setstate(unicodeiterobject *it, PyObject *state)
-{
-    Py_ssize_t index = PyLong_AsSsize_t(state);
-    if (index == -1 && PyErr_Occurred())
-        return NULL;
-    if (it->it_seq != NULL) {
-        if (index < 0)
-            index = 0;
-        else if (index > PyUnicode_GET_LENGTH(it->it_seq))
-            index = PyUnicode_GET_LENGTH(it->it_seq); /* iterator truncated */
-        it->it_index = index;
-    }
-    Py_RETURN_NONE;
-}
-
-PyDoc_STRVAR(setstate_doc, "Set state information for unpickling.");
-
-static PyMethodDef unicodeiter_methods[] = {
-    {"__length_hint__", (PyCFunction)unicodeiter_len, METH_NOARGS,
-     length_hint_doc},
-    {"__reduce__",      (PyCFunction)unicodeiter_reduce, METH_NOARGS,
-     reduce_doc},
-    {"__setstate__",    (PyCFunction)unicodeiter_setstate, METH_O,
-     setstate_doc},
-    {NULL,      NULL}       /* sentinel */
-};
-
-PyTypeObject PyUnicodeIter_Type = {
-    PyVarObject_HEAD_INIT(&PyType_Type, 0)
-    "str_iterator",         /* tp_name */
-    sizeof(unicodeiterobject),      /* tp_basicsize */
-    0,                  /* tp_itemsize */
-    /* methods */
-    (destructor)unicodeiter_dealloc,    /* tp_dealloc */
-    0,                  /* tp_print */
-    0,                  /* tp_getattr */
-    0,                  /* tp_setattr */
-    0,                  /* tp_reserved */
-    0,                  /* tp_repr */
-    0,                  /* tp_as_number */
-    0,                  /* tp_as_sequence */
-    0,                  /* tp_as_mapping */
-    0,                  /* tp_hash */
-    0,                  /* tp_call */
-    0,                  /* tp_str */
-    PyObject_GenericGetAttr,        /* tp_getattro */
-    0,                  /* tp_setattro */
-    0,                  /* tp_as_buffer */
-    Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,/* tp_flags */
-    0,                  /* tp_doc */
-    (traverseproc)unicodeiter_traverse, /* tp_traverse */
-    0,                  /* tp_clear */
-    0,                  /* tp_richcompare */
-    0,                  /* tp_weaklistoffset */
-    PyObject_SelfIter,          /* tp_iter */
-    (iternextfunc)unicodeiter_next,     /* tp_iternext */
-    unicodeiter_methods,            /* tp_methods */
-    0,
-};
-
-static PyObject *
-unicode_iter(PyObject *seq)
-{
-    unicodeiterobject *it;
-
-    if (!PyUnicode_Check(seq)) {
-        PyErr_BadInternalCall();
-        return NULL;
-    }
-    if (PyUnicode_READY(seq) == -1)
-        return NULL;
-    it = PyObject_GC_New(unicodeiterobject, &PyUnicodeIter_Type);
-    if (it == NULL)
-        return NULL;
-    it->it_index = 0;
-    Py_INCREF(seq);
-    it->it_seq = seq;
-    _PyObject_GC_TRACK(it);
-    return (PyObject *)it;
-}
 
 
 size_t
@@ -14948,35 +14543,6 @@ PyUnicode_AsUnicodeCopy(PyObject *unicode)
     }
     memcpy(copy, u, size);
     return copy;
-}
-
-/* A _string module, to export formatter_parser and formatter_field_name_split
-   to the string.Formatter class implemented in Python. */
-
-static PyMethodDef _string_methods[] = {
-    {"formatter_field_name_split", (PyCFunction) formatter_field_name_split,
-     METH_O, PyDoc_STR("split the argument as a field name")},
-    {"formatter_parser", (PyCFunction) formatter_parser,
-     METH_O, PyDoc_STR("parse the argument as a format string")},
-    {NULL, NULL}
-};
-
-static struct PyModuleDef _string_module = {
-    PyModuleDef_HEAD_INIT,
-    "_string",
-    PyDoc_STR("string helper module"),
-    0,
-    _string_methods,
-    NULL,
-    NULL,
-    NULL,
-    NULL
-};
-
-PyMODINIT_FUNC
-PyInit__string(void)
-{
-    return PyModule_Create(&_string_module);
 }
 
 

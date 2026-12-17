@@ -191,6 +191,13 @@ class UnicodeTest(
         self.checkequalnofix([u'a', u'b', u'c', u'd'], 'a//b//c//d', 'split', u'//')
         self.checkequalnofix([u'endcase ', u''], u'endcase test', 'split', 'test')
 
+    def test_keyword_arguments(self):
+        # Tauthon: the keyword arguments of Python 3
+        self.assertEqual(u'a b c'.split(maxsplit=1), [u'a', u'b c'])
+        self.assertEqual(u'a-b-c'.rsplit(sep=u'-', maxsplit=1), [u'a-b', u'c'])
+        self.assertEqual(u'a\nb'.splitlines(keepends=True), [u'a\n', u'b'])
+        self.assertEqual(u'a\tb'.expandtabs(tabsize=2), u'a b')
+
     def test_join(self):
         string_tests.MixinStrUnicodeUserStringTest.test_join(self)
 
