@@ -2415,6 +2415,40 @@ AC_SEARCH_LIBS(crypt, crypt,
 	 fi])
 LIBS="$save_LIBS"
 AC_SUBST(LIBCRYPT)
+
+# libxcrypt, the libcrypt of glibc systems or one installed from packages,
+# knows every hashing method; other C libraries lack some (OpenBSD all but
+# bcrypt, NetBSD SHA-crypt, FreeBSD and musl yescrypt).  Then the crypt
+# module also gets the copy of libxcrypt in Modules/_crypt, for the methods
+# that the C library lacks, unless --with-system-crypt.  The copy is built
+# with hidden symbols, so that the C library's crypt() never calls the
+# copy's crypt_r().  A compiler without -fvisibility=hidden gets no copy.
+AC_MSG_CHECKING(for --with-system-crypt)
+AC_ARG_WITH(system-crypt,
+            AS_HELP_STRING([--with-system-crypt],
+                           [use only the system's crypt(), without the copy of libxcrypt for the hashing methods it lacks]),
+            [],
+            [with_system_crypt=no])
+AC_MSG_RESULT($with_system_crypt)
+if test "$ac_cv_search_crypt" != no; then
+    LIBS="$LIBCRYPT $LIBS"
+    AC_CHECK_FUNC(crypt_ra, [have_libxcrypt=yes], [have_libxcrypt=no])
+    LIBS="$save_LIBS"
+    if test "$have_libxcrypt" = no -a "$with_system_crypt" = no; then
+        AC_CACHE_CHECK([whether $CC accepts -fvisibility=hidden],
+                       [ac_cv_cc_fvisibility_hidden], [
+            ac_save_cflags="$CFLAGS"
+            CFLAGS="$CFLAGS -fvisibility=hidden"
+            AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[]], [[]])],
+                [ac_cv_cc_fvisibility_hidden=yes],
+                [ac_cv_cc_fvisibility_hidden=no])
+            CFLAGS="$ac_save_cflags"])
+        if test "$ac_cv_cc_fvisibility_hidden" = yes; then
+            AC_DEFINE(WITH_LIBXCRYPT_COPY, 1,
+                      [Define if the crypt module uses the copy of libxcrypt for the hashing methods that the C library lacks.])
+        fi
+    fi
+fi
 AC_CHECK_LIB(dld, shl_load)	# Dynamic linking for HP-UX
 
 # only check for sem_init if thread support is requested

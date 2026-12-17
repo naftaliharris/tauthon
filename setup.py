@@ -363,6 +363,8 @@ class PyBuildExt(build_ext):
         if ext.name == '_ctypes':
             if not self.configure_ctypes(ext):
                 return
+        if ext.name == 'crypt' and sysconfig.get_config_var('WITH_LIBXCRYPT_COPY'):
+            self.add_libxcrypt_copy(ext)
 
         try:
             build_ext.build_extension(self, ext)
@@ -2231,6 +2233,30 @@ class PyBuildExt(build_ext):
         except CompileError:
             return False
         return True
+
+    def add_libxcrypt_copy(self, ext):
+        # The copy of libxcrypt, for the hashing methods that the C library
+        # lacks.  Its symbols are hidden, so that the C library's crypt()
+        # never calls the copy's crypt_r() with its own, smaller crypt_data.
+        from distutils.dep_util import newer_group
+        srcdir = sysconfig.get_config_var('srcdir')
+        copy = os.path.join(os.path.abspath(srcdir), 'Modules', '_crypt',
+                            'libxcrypt')
+        lib = os.path.join(copy, 'lib')
+        sources = [os.path.join(lib, f) for f in sorted(os.listdir(lib))
+                   # alg-yescrypt-opt.c includes alg-yescrypt-platform.c
+                   if f.endswith('.c') and f != 'alg-yescrypt-platform.c']
+        headers = [os.path.join(lib, f) for f in os.listdir(lib)
+                   if f.endswith('.h')] + [os.path.join(copy, 'config.h')]
+        ext.depends.extend(sources + headers)
+        ext_path = self.get_ext_fullpath(ext.name)
+        if not (self.force or newer_group(ext.depends + ext.sources, ext_path)):
+            return
+        ext.extra_objects.extend(self.compiler.compile(
+            sources, output_dir=self.build_temp,
+            macros=[('HAVE_CONFIG_H', None), ('IN_LIBCRYPT', None)],
+            include_dirs=[copy, lib], debug=self.debug,
+            extra_postargs=['-fvisibility=hidden']))
 
     def configure_ctypes(self, ext):
         if not self.use_system_libffi:

@@ -268,7 +268,7 @@ jobs:
           envs: 'CFLAGS ncpu'
           usesh: true
           # dejavu, as the image has no fonts for Tk
-          prepare: pkg install -y db5 dejavu gdbm gettext-runtime libedit libffi sqlite3 tk86
+          prepare: pkg install -y db5 dejavu gdbm gettext-runtime libedit libffi libxcrypt sqlite3 tk86
 
       - name: Run tests (FreeBSD)
         # runs inside the VM, with BSD make and the configuration of the lang/tauthon port

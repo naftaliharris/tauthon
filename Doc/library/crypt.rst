@@ -27,6 +27,17 @@ the :manpage:`crypt(3)` routine in the running system.  Therefore, any
 extensions available on the current implementation will also  be available on
 this module.
 
+Where the system's :manpage:`crypt(3)` is not libxcrypt, which knows every
+hashing method (DES, MD5, SHA-256, SHA-512, bcrypt, yescrypt and others), the
+module also has a copy of libxcrypt for the methods the system lacks, so that
+a password hash from one system checks on every other one.  The system's
+:manpage:`crypt(3)` comes first.  A build configured ``--with-system-crypt``,
+or with a compiler that cannot hide the symbols of the copy
+(``-fvisibility=hidden``), has no copy.
+
+.. versionchanged:: 2.8
+   The copy of libxcrypt for the methods the system lacks.
+
 
 .. function:: crypt(word, salt)
 
