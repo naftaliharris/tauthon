@@ -8965,155 +8965,92 @@ ascii_upper_or_lower(PyObject *self, int lower)
     return res;
 }
 
-static Py_UCS4
-handle_capital_sigma(int kind, void *data, Py_ssize_t length, Py_ssize_t i)
-{
-    Py_ssize_t j;
-    int final_sigma;
-    Py_UCS4 c = 0;
-    /* U+03A3 is in the Final_Sigma context when, it is found like this:
+/* Python 2: the simple case mappings of the Unicode database, one
+   character for one, with the rules of Python 2.7 (fixupper(),
+   fixlower(), fixswapcase(), fixcapitalize() and fixtitle()).  CPython 3.3
+   uses the full mappings instead (u'\xdf'.upper() is u'SS' there). */
 
-     \p{cased}\p{case-ignorable}*U+03A3!(\p{case-ignorable}*\p{cased})
-
-    where ! is a negation and \p{xxx} is a character with property xxx.
-    */
-    for (j = i - 1; j >= 0; j--) {
-        c = PyUnicode_READ(kind, data, j);
-        if (!_PyUnicode_IsCaseIgnorable(c))
-            break;
-    }
-    final_sigma = j >= 0 && _PyUnicode_IsCased(c);
-    if (final_sigma) {
-        for (j = i + 1; j < length; j++) {
-            c = PyUnicode_READ(kind, data, j);
-            if (!_PyUnicode_IsCaseIgnorable(c))
-                break;
-        }
-        final_sigma = j == length || !_PyUnicode_IsCased(c);
-    }
-    return (final_sigma) ? 0x3C2 : 0x3C3;
-}
-
-static int
-lower_ucs4(int kind, void *data, Py_ssize_t length, Py_ssize_t i,
-           Py_UCS4 c, Py_UCS4 *mapped)
-{
-    /* Obscure special case. */
-    if (c == 0x3A3) {
-        mapped[0] = handle_capital_sigma(kind, data, length, i);
-        return 1;
-    }
-    return _PyUnicode_ToLowerFull(c, mapped);
-}
+#define CASE_OUT(ch)                                    \
+    do {                                                \
+        Py_UCS4 _ch = (ch);                             \
+        *maxchar = Py_MAX(*maxchar, _ch);               \
+        res[i] = _ch;                                   \
+    } while (0)
 
 static Py_ssize_t
 do_capitalize(int kind, void *data, Py_ssize_t length, Py_UCS4 *res, Py_UCS4 *maxchar)
 {
-    Py_ssize_t i, k = 0;
-    int n_res, j;
-    Py_UCS4 c, mapped[3];
-
-    c = PyUnicode_READ(kind, data, 0);
-    n_res = _PyUnicode_ToUpperFull(c, mapped);
-    for (j = 0; j < n_res; j++) {
-        *maxchar = Py_MAX(*maxchar, mapped[j]);
-        res[k++] = mapped[j];
-    }
-    for (i = 1; i < length; i++) {
-        c = PyUnicode_READ(kind, data, i);
-        n_res = lower_ucs4(kind, data, length, i, c, mapped);
-        for (j = 0; j < n_res; j++) {
-            *maxchar = Py_MAX(*maxchar, mapped[j]);
-            res[k++] = mapped[j];
-        }
-    }
-    return k;
-}
-
-static Py_ssize_t
-do_swapcase(int kind, void *data, Py_ssize_t length, Py_UCS4 *res, Py_UCS4 *maxchar) {
-    Py_ssize_t i, k = 0;
+    Py_ssize_t i;
 
     for (i = 0; i < length; i++) {
-        Py_UCS4 c = PyUnicode_READ(kind, data, i), mapped[3];
-        int n_res, j;
-        if (Py_UNICODE_ISUPPER(c)) {
-            n_res = lower_ucs4(kind, data, length, i, c, mapped);
-        }
-        else if (Py_UNICODE_ISLOWER(c)) {
-            n_res = _PyUnicode_ToUpperFull(c, mapped);
-        }
-        else {
-            n_res = 1;
-            mapped[0] = c;
-        }
-        for (j = 0; j < n_res; j++) {
-            *maxchar = Py_MAX(*maxchar, mapped[j]);
-            res[k++] = mapped[j];
-        }
-    }
-    return k;
-}
-
-static Py_ssize_t
-do_upper_or_lower(int kind, void *data, Py_ssize_t length, Py_UCS4 *res,
-                  Py_UCS4 *maxchar, int lower)
-{
-    Py_ssize_t i, k = 0;
-
-    for (i = 0; i < length; i++) {
-        Py_UCS4 c = PyUnicode_READ(kind, data, i), mapped[3];
-        int n_res, j;
-        if (lower)
-            n_res = lower_ucs4(kind, data, length, i, c, mapped);
+        Py_UCS4 c = PyUnicode_READ(kind, data, i);
+        if (i == 0)
+            CASE_OUT(Py_UNICODE_ISUPPER(c) ? c : Py_UNICODE_TOUPPER(c));
         else
-            n_res = _PyUnicode_ToUpperFull(c, mapped);
-        for (j = 0; j < n_res; j++) {
-            *maxchar = Py_MAX(*maxchar, mapped[j]);
-            res[k++] = mapped[j];
-        }
+            CASE_OUT(Py_UNICODE_ISLOWER(c) ? c : Py_UNICODE_TOLOWER(c));
     }
-    return k;
+    return length;
+}
+
+static Py_ssize_t
+do_swapcase(int kind, void *data, Py_ssize_t length, Py_UCS4 *res, Py_UCS4 *maxchar)
+{
+    Py_ssize_t i;
+
+    for (i = 0; i < length; i++) {
+        Py_UCS4 c = PyUnicode_READ(kind, data, i);
+        if (Py_UNICODE_ISUPPER(c))
+            CASE_OUT(Py_UNICODE_TOLOWER(c));
+        else if (Py_UNICODE_ISLOWER(c))
+            CASE_OUT(Py_UNICODE_TOUPPER(c));
+        else
+            CASE_OUT(c);
+    }
+    return length;
 }
 
 static Py_ssize_t
 do_upper(int kind, void *data, Py_ssize_t length, Py_UCS4 *res, Py_UCS4 *maxchar)
 {
-    return do_upper_or_lower(kind, data, length, res, maxchar, 0);
+    Py_ssize_t i;
+
+    for (i = 0; i < length; i++)
+        CASE_OUT(Py_UNICODE_TOUPPER(PyUnicode_READ(kind, data, i)));
+    return length;
 }
 
 static Py_ssize_t
 do_lower(int kind, void *data, Py_ssize_t length, Py_UCS4 *res, Py_UCS4 *maxchar)
 {
-    return do_upper_or_lower(kind, data, length, res, maxchar, 1);
+    Py_ssize_t i;
+
+    for (i = 0; i < length; i++)
+        CASE_OUT(Py_UNICODE_TOLOWER(PyUnicode_READ(kind, data, i)));
+    return length;
 }
 
 static Py_ssize_t
 do_title(int kind, void *data, Py_ssize_t length, Py_UCS4 *res, Py_UCS4 *maxchar)
 {
-    Py_ssize_t i, k = 0;
-    int previous_is_cased;
+    Py_ssize_t i;
+    int previous_is_cased = 0;
 
-    previous_is_cased = 0;
     for (i = 0; i < length; i++) {
         const Py_UCS4 c = PyUnicode_READ(kind, data, i);
-        Py_UCS4 mapped[3];
-        int n_res, j;
 
         if (previous_is_cased)
-            n_res = lower_ucs4(kind, data, length, i, c, mapped);
+            CASE_OUT(Py_UNICODE_TOLOWER(c));
         else
-            n_res = _PyUnicode_ToTitleFull(c, mapped);
+            CASE_OUT(Py_UNICODE_TOTITLE(c));
 
-        for (j = 0; j < n_res; j++) {
-            *maxchar = Py_MAX(*maxchar, mapped[j]);
-            res[k++] = mapped[j];
-        }
-
-        previous_is_cased = _PyUnicode_IsCased(c);
+        previous_is_cased = (Py_UNICODE_ISLOWER(c) ||
+                             Py_UNICODE_ISUPPER(c) ||
+                             Py_UNICODE_ISTITLE(c));
     }
-    return k;
+    return length;
 }
+
+#undef CASE_OUT
 
 static PyObject *
 case_operation(PyObject *self,
@@ -9130,11 +9067,12 @@ case_operation(PyObject *self,
     kind = PyUnicode_KIND(self);
     data = PyUnicode_DATA(self);
     length = PyUnicode_GET_LENGTH(self);
-    if ((size_t) length > PY_SSIZE_T_MAX / (3 * sizeof(Py_UCS4))) {
+    /* Python 2: simple case mappings, one character for one */
+    if ((size_t) length > PY_SSIZE_T_MAX / sizeof(Py_UCS4)) {
         PyErr_SetString(PyExc_OverflowError, "string is too long");
         return NULL;
     }
-    tmp = PyMem_MALLOC(sizeof(Py_UCS4) * 3 * length);
+    tmp = PyMem_MALLOC(sizeof(Py_UCS4) * length);
     if (tmp == NULL)
         return PyErr_NoMemory();
     newlength = perform(kind, data, length, tmp, &maxchar);
