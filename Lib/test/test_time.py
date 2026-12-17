@@ -121,6 +121,20 @@ class TimeTestCase(unittest.TestCase):
         self.assertEqual(time.strftime('%Z', time.localtime()),
                          time.strftime('%Z'))
 
+    def test_strftime_gnu_extensions(self):
+        # GNU's flags '-', '_' and '0' and %P give the same everywhere; the
+        # BSDs, musl and Windows lack some of them
+        tt = (2026, 3, 5, 7, 8, 9, 3, 64, 0)
+        formats = [('%-d|%-m|%-H|%-j|%-y', '5|3|7|64|26'),
+                   ('%_d|%_m|%_H', ' 5| 3| 7'),
+                   ('%-d.%m. %%-d %-d%%', '5.03. %-d 5%'),
+                   ('%-d %d', '5 05')]
+        if sys.platform != 'win32':     # Windows has no %e
+            formats.append(('%0e|%-e|%_e', '05|5| 5'))
+        for format, expected in formats:
+            self.assertEqual(time.strftime(format, tt), expected, format)
+        self.assertEqual(time.strftime('%P', tt), time.strftime('%p', tt).lower())
+
     def test_strftime(self):
         tt = time.gmtime(self.t)
         for directive in ('a', 'A', 'b', 'B', 'c', 'd', 'H', 'I',
