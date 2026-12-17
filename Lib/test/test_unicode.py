@@ -1687,11 +1687,8 @@ class CAPITest(unittest.TestCase):
             pythonapi, py_object, sizeof,
             c_int, c_long, c_longlong, c_ssize_t,
             c_uint, c_ulong, c_ulonglong, c_size_t, c_void_p)
-        if sys.maxunicode == 0xffff:
-            name = "PyUnicodeUCS2_FromFormat"
-        else:
-            name = "PyUnicodeUCS4_FromFormat"
-        _PyUnicode_FromFormat = getattr(pythonapi, name)
+        # Tauthon: call the function by its own name, as in Python 3
+        _PyUnicode_FromFormat = pythonapi.PyUnicode_FromFormat
         _PyUnicode_FromFormat.argtypes = (c_char_p,)
         _PyUnicode_FromFormat.restype = py_object
 

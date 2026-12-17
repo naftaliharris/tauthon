@@ -1936,7 +1936,7 @@ do_argstrip(PyStringObject *self, int striptype, PyObject *args)
             PyObject *res;
             if (uniself==NULL)
                 return NULL;
-            res = _PyUnicode_XStrip((PyUnicodeObject *)uniself,
+            res = _PyUnicode_XStrip(uniself,
                 striptype, sep);
             Py_DECREF(uniself);
             return res;
