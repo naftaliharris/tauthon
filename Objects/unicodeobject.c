@@ -2375,6 +2375,20 @@ unicode_fromformat_write_cstr(_PyUnicodeWriter *writer, const char *str,
     return res;
 }
 
+/* Python 2: str() and repr() return str objects, which %S and %R write
+   byte by byte as Latin-1, as Python 2.7 did. */
+static PyObject *
+fromformat_str_result(PyObject *res)
+{
+    PyObject *u;
+    if (res == NULL || !PyString_Check(res))
+        return res;
+    u = PyUnicode_DecodeLatin1(PyString_AS_STRING(res),
+                               PyString_GET_SIZE(res), NULL);
+    Py_DECREF(res);
+    return u;
+}
+
 static const char*
 unicode_fromformat_arg(_PyUnicodeWriter *writer,
                        const char *f, va_list *vargs)
@@ -2427,10 +2441,6 @@ unicode_fromformat_arg(_PyUnicodeWriter *writer,
                 precision = (precision * 10) + (*f - '0');
                 f++;
             }
-        }
-        if (*f == '%') {
-            /* "%.3%s" => f points to "3" */
-            f--;
         }
     }
     if (*f == '\0') {
@@ -2609,8 +2619,18 @@ unicode_fromformat_arg(_PyUnicodeWriter *writer,
                 return NULL;
         }
         else {
+            /* Python 2: the C string is Latin-1, as Python 2.7 copied it
+               byte by byte */
+            PyObject *latin1;
+            int res;
             assert(str != NULL);
-            if (unicode_fromformat_write_cstr(writer, str, width, precision) < 0)
+            latin1 = PyUnicode_DecodeLatin1(str, strlen(str), NULL);
+            if (latin1 == NULL)
+                return NULL;
+            res = unicode_fromformat_write_str(writer, latin1, width,
+                                               precision);
+            Py_DECREF(latin1);
+            if (res == -1)
                 return NULL;
         }
         break;
@@ -2621,7 +2641,7 @@ unicode_fromformat_arg(_PyUnicodeWriter *writer,
         PyObject *obj = va_arg(*vargs, PyObject *);
         PyObject *str;
         assert(obj);
-        str = PyObject_Str(obj);
+        str = fromformat_str_result(PyObject_Str(obj));
         if (!str)
             return NULL;
         if (unicode_fromformat_write_str(writer, str, width, precision) == -1) {
@@ -2637,7 +2657,7 @@ unicode_fromformat_arg(_PyUnicodeWriter *writer,
         PyObject *obj = va_arg(*vargs, PyObject *);
         PyObject *repr;
         assert(obj);
-        repr = PyObject_Repr(obj);
+        repr = fromformat_str_result(PyObject_Repr(obj));
         if (!repr)
             return NULL;
         if (unicode_fromformat_write_str(writer, repr, width, precision) == -1) {
@@ -2645,22 +2665,6 @@ unicode_fromformat_arg(_PyUnicodeWriter *writer,
             return NULL;
         }
         Py_DECREF(repr);
-        break;
-    }
-
-    case 'A':
-    {
-        PyObject *obj = va_arg(*vargs, PyObject *);
-        PyObject *ascii;
-        assert(obj);
-        ascii = PyObject_ASCII(obj);
-        if (!ascii)
-            return NULL;
-        if (unicode_fromformat_write_str(writer, ascii, width, precision) == -1) {
-            Py_DECREF(ascii);
-            return NULL;
-        }
-        Py_DECREF(ascii);
         break;
     }
 

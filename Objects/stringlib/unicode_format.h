@@ -498,14 +498,10 @@ render_field(PyObject *fieldobj, SubString *format_spec, _PyUnicodeWriter *write
 
     /* If we know the type exactly, skip the lookup of __format__ and just
        call the formatter directly. */
+    /* Python 2: numbers format through their __format__(), which use the
+       formatters of str (Python/formatter_string.c), as in Python 2.7. */
     if (PyUnicode_CheckExact(fieldobj))
         formatter = _PyUnicode_FormatAdvancedWriter;
-    else if (PyLong_CheckExact(fieldobj))
-        formatter = _PyLong_FormatAdvancedWriter;
-    else if (PyFloat_CheckExact(fieldobj))
-        formatter = _PyFloat_FormatAdvancedWriter;
-    else if (PyComplex_CheckExact(fieldobj))
-        formatter = _PyComplex_FormatAdvancedWriter;
 
     if (formatter) {
         /* we know exactly which formatter will be called when __format__ is
@@ -755,15 +751,21 @@ MarkupIterator_next(MarkupIterator *self, SubString *literal,
 static PyObject *
 do_conversion(PyObject *obj, Py_UCS4 conversion)
 {
-    /* XXX in pre-3.0, do we need to convert this to unicode, since it
-       might have returned a string? */
+    /* Python 2: !s calls unicode(); the str of repr() is decoded with the
+       default encoding, as formatting it with a unicode format spec does
+       in Python 2.7. */
     switch (conversion) {
     case 'r':
-        return PyObject_Repr(obj);
+    {
+        PyObject *repr = PyObject_Repr(obj), *u;
+        if (repr == NULL || !PyString_Check(repr))
+            return repr;
+        u = PyUnicode_FromEncodedObject(repr, NULL, "strict");
+        Py_DECREF(repr);
+        return u;
+    }
     case 's':
-        return PyObject_Str(obj);
-    case 'a':
-        return PyObject_ASCII(obj);
+        return PyObject_Unicode(obj);
     default:
         if (conversion > 32 && conversion < 127) {
                 /* It's the ASCII subrange; casting to char is safe
