@@ -13083,6 +13083,14 @@ static PyMappingMethods unicode_as_mapping = {
 
 /* Helpers for PyUnicode_Format() */
 
+/* The flags of str's formatter (stringobject.c), which formats longs
+   for unicode too (_PyString_FormatLong()). */
+#define F_LJUST (1<<0)
+#define F_SIGN  (1<<1)
+#define F_BLANK (1<<2)
+#define F_ALT   (1<<3)
+#define F_ZERO  (1<<4)
+
 struct unicode_formatter_t {
     PyObject *args;
     int args_owned;
@@ -13167,152 +13175,83 @@ formatfloat(PyObject *v, struct unicode_format_arg_t *arg,
     return 0;
 }
 
-/* formatlong() emulates the format codes d, u, o, x and X, and
- * the F_ALT flag, for Python's long (unbounded) ints.  It's not used for
- * Python's regular ints.
- * Return value:  a new PyUnicodeObject*, or NULL if error.
- *     The output string is of the form
- *         "-"? ("0x" | "0X")? digit+
- *     "0x"/"0X" are present only for x and X conversions, with F_ALT
- *         set in flags.  The case of hex digits will be correct,
- *     There will be at least prec digits, zero-filled on the left if
- *         necessary to get that many.
- * val          object to be converted
- * flags        bitmask of format flags; only F_ALT is looked at
- * prec         minimum number of digits; 0-fill on left if needed
- * type         a character in [duoxX]; u acts the same as d
- *
- * CAUTION:  o, x and X conversions on regular ints can never
- * produce a '-' sign, but can for Python's unbounded ints.
- */
-static PyObject*
+/* Python 2: longs are formatted by str's formatter, as in Python 2.7, so
+   that str and unicode give the same digits for the codes d, i, u, o, x
+   and X and the F_ALT flag.  Return a new unicode object or NULL. */
+static PyObject *
 formatlong(PyObject *val, struct unicode_format_arg_t *arg)
 {
-    PyObject *result = NULL;
     char *buf;
-    Py_ssize_t i;
-    int sign;           /* 1 if '-', else 0 */
-    int len;            /* number of characters */
-    Py_ssize_t llen;
-    int numdigits;      /* len == numnondigits + numdigits */
-    int numnondigits = 0;
-    int prec = arg->prec;
-    int type = arg->ch;
+    int len;
+    PyObject *str, *result;
 
-    /* Avoid exceeding SSIZE_T_MAX */
-    if (prec > INT_MAX-3) {
-        PyErr_SetString(PyExc_OverflowError,
-                        "precision too large");
+    str = _PyString_FormatLong(val, arg->flags, arg->prec, arg->ch,
+                               &buf, &len);
+    if (str == NULL)
         return NULL;
-    }
-
-    assert(PyLong_Check(val));
-
-    switch (type) {
-    default:
-        assert(!"'type' not in [diuoxX]");
-    case 'd':
-    case 'i':
-    case 'u':
-        /* int and int subclasses should print numerically when a numeric */
-        /* format code is used (see issue18780) */
-        result = PyNumber_ToBase(val, 10);
-        break;
-    case 'o':
-        numnondigits = 2;
-        result = PyNumber_ToBase(val, 8);
-        break;
-    case 'x':
-    case 'X':
-        numnondigits = 2;
-        result = PyNumber_ToBase(val, 16);
-        break;
-    }
-    if (!result)
-        return NULL;
-
-    assert(unicode_modifiable(result));
-    assert(PyUnicode_IS_READY(result));
-    assert(PyUnicode_IS_ASCII(result));
-
-    /* To modify the string in-place, there can only be one reference. */
-    if (Py_REFCNT(result) != 1) {
-        Py_DECREF(result);
-        PyErr_BadInternalCall();
-        return NULL;
-    }
-    buf = PyUnicode_DATA(result);
-    llen = PyUnicode_GET_LENGTH(result);
-    if (llen > INT_MAX) {
-        Py_DECREF(result);
-        PyErr_SetString(PyExc_ValueError,
-                        "string too large in _PyBytes_FormatLong");
-        return NULL;
-    }
-    len = (int)llen;
-    sign = buf[0] == '-';
-    numnondigits += sign;
-    numdigits = len - numnondigits;
-    assert(numdigits > 0);
-
-    /* Get rid of base marker unless F_ALT */
-    if (((arg->flags & F_ALT) == 0 &&
-        (type == 'o' || type == 'x' || type == 'X'))) {
-        assert(buf[sign] == '0');
-        assert(buf[sign+1] == 'x' || buf[sign+1] == 'X' ||
-               buf[sign+1] == 'o');
-        numnondigits -= 2;
-        buf += 2;
-        len -= 2;
-        if (sign)
-            buf[0] = '-';
-        assert(len == numnondigits + numdigits);
-        assert(numdigits > 0);
-    }
-
-    /* Fill with leading zeroes to meet minimum width. */
-    if (prec > numdigits) {
-        PyObject *r1 = PyBytes_FromStringAndSize(NULL,
-                                numnondigits + prec);
-        char *b1;
-        if (!r1) {
-            Py_DECREF(result);
-            return NULL;
-        }
-        b1 = PyBytes_AS_STRING(r1);
-        for (i = 0; i < numnondigits; ++i)
-            *b1++ = *buf++;
-        for (i = 0; i < prec - numdigits; i++)
-            *b1++ = '0';
-        for (i = 0; i < numdigits; i++)
-            *b1++ = *buf++;
-        *b1 = '\0';
-        Py_DECREF(result);
-        result = r1;
-        buf = PyBytes_AS_STRING(result);
-        len = numnondigits + prec;
-    }
-
-    /* Fix up case for hex conversions. */
-    if (type == 'X') {
-        /* Need to convert all lower case letters to upper case.
-           and need to convert 0x to 0X (and -0x to -0X). */
-        for (i = 0; i < len; i++)
-            if (buf[i] >= 'a' && buf[i] <= 'x')
-                buf[i] -= 'a'-'A';
-    }
-    if (!PyUnicode_Check(result)
-        || buf != PyUnicode_DATA(result)) {
-        PyObject *unicode;
-        unicode = _PyUnicode_FromASCII(buf, len);
-        Py_DECREF(result);
-        result = unicode;
-    }
-    else if (len != PyUnicode_GET_LENGTH(result)) {
-        if (PyUnicode_Resize(&result, len) < 0)
-            Py_CLEAR(result);
-    }
+    result = PyUnicode_DecodeASCII(buf, len, NULL);
+    Py_DECREF(str);
     return result;
+}
+
+/* Python 2: ints are formatted with the C library, as formatint() of
+   Python 2.7 did.  Return a new unicode object or NULL. */
+static PyObject *
+formatint(PyObject *v, struct unicode_format_arg_t *arg)
+{
+    /* fmt = '%#.' + `prec` + 'l' + `type`
+     * worst case length = 3 + 19 (worst len of INT_MAX on 64-bit machine)
+     *                     + 1 + 1
+     *                   = 24
+     */
+    char fmt[64]; /* plenty big enough! */
+    char buf[120];
+    const char *sign;
+    long x;
+    int prec = arg->prec, type = arg->ch, len;
+
+    x = PyInt_AsLong(v);
+    if (x == -1 && PyErr_Occurred())
+        return NULL;
+    if (x < 0 && type == 'u') {
+        type = 'd';
+    }
+    if (x < 0 && (type == 'x' || type == 'X' || type == 'o'))
+        sign = "-";
+    else
+        sign = "";
+    if (prec < 0)
+        prec = 1;
+
+    /* buf = '+'/'-'/'' + '0'/'0x'/'' + '[0-9]'*max(prec, len(x in octal))
+     * worst case buf = '-0x' + [0-9]*prec, where prec >= 11
+     */
+    if ((size_t)prec + 3 >= sizeof(buf)) {
+        PyErr_SetString(PyExc_OverflowError,
+                        "formatted integer is too long (precision too large?)");
+        return NULL;
+    }
+
+    if ((arg->flags & F_ALT) &&
+        (type == 'x' || type == 'X')) {
+        /* When converting under %#x or %#X, C leaves off the '0x' or '0X'
+         * for 0, and some platforms differ, so insert our own prefix and
+         * use %x/%X, as formatint() in stringobject.c does. */
+        PyOS_snprintf(fmt, sizeof(fmt), "%s0%c%%.%dl%c",
+                      sign, type, prec, type);
+    }
+    else {
+        PyOS_snprintf(fmt, sizeof(fmt), "%s%%%s.%dl%c",
+                      sign, (arg->flags & F_ALT) ? "#" : "",
+                      prec, type);
+    }
+    len = PyOS_snprintf(buf, sizeof(buf), fmt, sign[0] ? -x : x);
+    if (len < 0 || (size_t)len >= sizeof(buf)) {
+        PyErr_SetString(PyExc_OverflowError,
+                        "formatted integer is too long (precision too large?)");
+        return NULL;
+    }
+    return PyUnicode_DecodeASCII(buf, len, NULL);
 }
 
 /* Format an integer or a float as an integer.
@@ -13325,83 +13264,36 @@ mainformatlong(PyObject *v,
                PyObject **p_output,
                _PyUnicodeWriter *writer)
 {
-    PyObject *iobj, *res;
+    /* Python 2.7: ints and longs as they are, other numbers through
+       int(), then long(). */
+    PyObject *iobj = NULL, *res;
     char type = (char)arg->ch;
 
+    if (type == 'i')
+        arg->ch = 'd';
     if (!PyNumber_Check(v))
         goto wrongtype;
-
-    /* make sure number is a type of integer */
-    /* if not, issue deprecation warning for now */
-    if (!PyLong_Check(v)) {
-        if (type == 'o' || type == 'x' || type == 'X') {
-            iobj = PyNumber_Index(v);
-            if (iobj == NULL) {
-                PyErr_Clear();
-                if (PyErr_WarnEx(PyExc_DeprecationWarning,
-                                 "automatic int conversions have been deprecated",
-                                 1)) {
-                    return -1;
-                }
-                iobj = PyNumber_Long(v);
-                if (iobj == NULL ) {
-                    if (PyErr_ExceptionMatches(PyExc_TypeError))
-                        goto wrongtype;
-                    return -1;
-                }
-            }
-        }
-        else {
-            iobj = PyNumber_Long(v);
-            if (iobj == NULL ) {
-                if (PyErr_ExceptionMatches(PyExc_TypeError))
-                    goto wrongtype;
-                return -1;
-            }
-        }
-        assert(PyLong_Check(iobj));
-    }
-    else {
+    if (_PyAnyInt_Check(v)) {
         iobj = v;
         Py_INCREF(iobj);
     }
-
-    if (PyLong_CheckExact(v)
-        && arg->width == -1 && arg->prec == -1
-        && !(arg->flags & (F_SIGN | F_BLANK))
-        && type != 'X')
-    {
-        /* Fast path */
-        int alternate = arg->flags & F_ALT;
-        int base;
-
-        switch(type)
-        {
-            default:
-                assert(0 && "'type' not in [diuoxX]");
-            case 'd':
-            case 'i':
-            case 'u':
-                base = 10;
-                break;
-            case 'o':
-                base = 8;
-                break;
-            case 'x':
-            case 'X':
-                base = 16;
-                break;
+    else {
+        iobj = PyNumber_Int(v);
+        if (iobj == NULL) {
+            PyErr_Clear();
+            iobj = PyNumber_Long(v);
         }
-
-        if (_PyLong_FormatWriter(writer, v, base, alternate) == -1) {
-            Py_DECREF(iobj);
-            return -1;
-        }
-        Py_DECREF(iobj);
-        return 1;
+        if (iobj == NULL)
+            goto wrongtype;
     }
-
-    res = formatlong(iobj, arg);
+    if (PyInt_Check(iobj))
+        res = formatint(iobj, arg);
+    else if (PyLong_Check(iobj))
+        res = formatlong(iobj, arg);
+    else {
+        Py_DECREF(iobj);
+        goto wrongtype;
+    }
     Py_DECREF(iobj);
     if (res == NULL)
         return -1;
@@ -13419,39 +13311,39 @@ wrongtype:
 static Py_UCS4
 formatchar(PyObject *v)
 {
-    /* presume that the buffer is at least 3 characters long */
     if (PyUnicode_Check(v)) {
         if (PyUnicode_GET_LENGTH(v) == 1) {
             return PyUnicode_READ_CHAR(v, 0);
         }
         goto onError;
     }
-    else {
-        PyObject *iobj;
-        long x;
-        /* make sure number is a type of integer */
-        /* if not, issue deprecation warning for now */
-        if (!PyLong_Check(v)) {
-            iobj = PyNumber_Index(v);
-            if (iobj == NULL) {
-                PyErr_Clear();
-                if (PyErr_WarnEx(PyExc_DeprecationWarning,
-                                 "automatic int conversions have been deprecated",
-                                 1)) {
-                    return -1;
-                }
-                iobj = PyNumber_Long(v);
-                if (iobj == NULL ) {
-                    if (PyErr_ExceptionMatches(PyExc_TypeError))
-                        goto onError;
-                    return -1;
-                }
-            }
-            v = iobj;
-            Py_DECREF(iobj);
+    else if (PyString_Check(v)) {
+        /* Python 2: a str of one character; "u'%c' % char" behaves like
+           "u'%s' % char" and decodes it with the default encoding if it is
+           not ASCII (#7649) */
+        PyObject *unistr;
+        Py_UCS4 ch;
+        unsigned char c;
+
+        if (PyString_GET_SIZE(v) != 1)
+            goto onError;
+        c = (unsigned char)PyString_AS_STRING(v)[0];
+        if (c <= 0x7F)
+            return c;
+        unistr = PyUnicode_Decode(PyString_AS_STRING(v), 1, NULL, "strict");
+        if (unistr == NULL)
+            return (Py_UCS4) -1;
+        if (PyUnicode_READY(unistr) == -1 || PyUnicode_GET_LENGTH(unistr) != 1) {
+            Py_DECREF(unistr);
+            goto onError;
         }
+        ch = PyUnicode_READ_CHAR(unistr, 0);
+        Py_DECREF(unistr);
+        return ch;
+    }
+    else {
         /* Integer input truncated to a character */
-        x = PyLong_AsLong(v);
+        long x = PyInt_AsLong(v);
         if (x == -1 && PyErr_Occurred())
             goto onError;
 
@@ -13551,12 +13443,12 @@ unicode_format_arg_parse(struct unicode_formatter_t *ctx,
         v = unicode_format_getnextarg(ctx);
         if (v == NULL)
             return -1;
-        if (!PyLong_Check(v)) {
+        if (!PyInt_Check(v)) {
             PyErr_SetString(PyExc_TypeError,
                             "* wants int");
             return -1;
         }
-        arg->width = PyLong_AsSsize_t(v);
+        arg->width = PyInt_AsSsize_t(v);
         if (arg->width == -1 && PyErr_Occurred())
             return -1;
         if (arg->width < 0) {
@@ -13598,12 +13490,12 @@ unicode_format_arg_parse(struct unicode_formatter_t *ctx,
             v = unicode_format_getnextarg(ctx);
             if (v == NULL)
                 return -1;
-            if (!PyLong_Check(v)) {
+            if (!PyInt_Check(v)) {
                 PyErr_SetString(PyExc_TypeError,
                                 "* wants int");
                 return -1;
             }
-            arg->prec = _PyLong_AsInt(v);
+            arg->prec = _PyInt_AsInt(v);
             if (arg->prec == -1 && PyErr_Occurred())
                 return -1;
             if (arg->prec < 0)
@@ -13688,25 +13580,34 @@ unicode_format_arg_format(struct unicode_formatter_t *ctx,
     switch (arg->ch) {
     case 's':
     case 'r':
-    case 'a':
-        if (PyLong_CheckExact(v) && arg->width == -1 && arg->prec == -1) {
-            /* Fast path */
-            if (_PyLong_FormatWriter(writer, v, 10, arg->flags & F_ALT) == -1)
-                return -1;
-            return 1;
-        }
-
         if (PyUnicode_CheckExact(v) && arg->ch == 's') {
             *p_str = v;
             Py_INCREF(*p_str);
         }
         else {
+            /* Python 2: unicode() for %s, repr() for %r; a str result is
+               decoded with the default encoding */
+            PyObject *temp;
             if (arg->ch == 's')
-                *p_str = PyObject_Str(v);
-            else if (arg->ch == 'r')
-                *p_str = PyObject_Repr(v);
+                temp = PyObject_Unicode(v);
             else
-                *p_str = PyObject_ASCII(v);
+                temp = PyObject_Repr(v);
+            if (temp == NULL)
+                return -1;
+            if (PyUnicode_Check(temp))
+                *p_str = temp;
+            else if (PyString_Check(temp)) {
+                *p_str = PyUnicode_Decode(PyString_AS_STRING(temp),
+                                          PyString_GET_SIZE(temp),
+                                          NULL, "strict");
+                Py_DECREF(temp);
+            }
+            else {
+                Py_DECREF(temp);
+                PyErr_SetString(PyExc_TypeError,
+                                "%s argument has non-string str()");
+                return -1;
+            }
         }
         break;
 
@@ -13870,10 +13771,12 @@ unicode_format_arg_output(struct unicode_formatter_t *ctx,
             arg->width--;
     }
 
-    /* Write the numeric prefix for "x", "X" and "o" formats
+    /* Write the numeric prefix for "x" and "X" formats
        if the alternate form is used.
-       For example, write "0x" for the "%#x" format. */
-    if ((arg->flags & F_ALT) && (arg->ch == 'x' || arg->ch == 'X' || arg->ch == 'o')) {
+       For example, write "0x" for the "%#x" format.  Python 2 writes octal
+       numbers in the alternate form with a single "0" (as part of the
+       digits), not with "0o". */
+    if ((arg->flags & F_ALT) && (arg->ch == 'x' || arg->ch == 'X')) {
         assert(PyUnicode_READ(kind, pbuf, pindex) == '0');
         assert(PyUnicode_READ(kind, pbuf, pindex + 1) == arg->ch);
         if (fill != ' ') {
@@ -13903,7 +13806,7 @@ unicode_format_arg_output(struct unicode_formatter_t *ctx,
             PyUnicode_WRITE(writer->kind, writer->data, writer->pos, signchar);
             writer->pos += 1;
         }
-        if ((arg->flags & F_ALT) && (arg->ch == 'x' || arg->ch == 'X' || arg->ch == 'o')) {
+        if ((arg->flags & F_ALT) && (arg->ch == 'x' || arg->ch == 'X')) {
             assert(PyUnicode_READ(kind, pbuf, pindex) == '0');
             assert(PyUnicode_READ(kind, pbuf, pindex+1) == arg->ch);
             PyUnicode_WRITE(writer->kind, writer->data, writer->pos, '0');
@@ -14003,7 +13906,10 @@ PyUnicode_Format(PyObject *format, PyObject *args)
         ctx.argidx = -2;
     }
     ctx.args_owned = 0;
-    if (PyMapping_Check(args) && !PyTuple_Check(args) && !PyUnicode_Check(args))
+    /* Python 2: any object with __getitem__ that is not a tuple or a
+       string is a mapping (#15801), as in Python 2.7 */
+    if (Py_TYPE(args)->tp_as_mapping && Py_TYPE(args)->tp_as_mapping->mp_subscript &&
+        !PyTuple_Check(args) && !PyObject_TypeCheck(args, &PyBaseString_Type))
         ctx.dict = args;
     else
         ctx.dict = NULL;
