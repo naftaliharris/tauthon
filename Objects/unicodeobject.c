@@ -8367,6 +8367,8 @@ PyUnicode_TransformDecimalToASCII(Py_UNICODE *s,
 }
 /* --- Decimal Encoder ---------------------------------------------------- */
 
+/* Python 2: the error handlers work as in Python 2.7 (CPython 3.3 made
+   every error strict); the characters are code points. */
 int
 PyUnicode_EncodeDecimal(Py_UNICODE *s,
                         Py_ssize_t length,
@@ -8374,9 +8376,17 @@ PyUnicode_EncodeDecimal(Py_UNICODE *s,
                         const char *errors)
 {
     PyObject *unicode;
-    Py_ssize_t i;
+    Py_ssize_t i, collstart, collend, newpos, k, repsize;
     enum PyUnicode_Kind kind;
     void *data;
+    PyObject *errorHandler = NULL;
+    PyObject *exc = NULL;
+    PyObject *rep;
+    const char *encoding = "decimal";
+    const char *reason = "invalid decimal Unicode string";
+    /* the following variable is used for caching string comparisons
+     * -1=not initialized, 0=unknown, 1=strict, 2=replace, 3=ignore, 4=xmlcharrefreplace */
+    int known_errorHandler = -1;
 
     if (output == NULL) {
         PyErr_BadArgument();
@@ -8386,21 +8396,15 @@ PyUnicode_EncodeDecimal(Py_UNICODE *s,
     unicode = PyUnicode_FromUnicode(s, length);
     if (unicode == NULL)
         return -1;
-
-    if (PyUnicode_READY(unicode) == -1) {
-        Py_DECREF(unicode);
-        return -1;
-    }
+    if (PyUnicode_READY(unicode) == -1)
+        goto onError;
     kind = PyUnicode_KIND(unicode);
     data = PyUnicode_DATA(unicode);
+    length = PyUnicode_GET_LENGTH(unicode);
 
-    for (i=0; i < length; ) {
-        PyObject *exc;
-        Py_UCS4 ch;
+    for (i = 0; i < length; ) {
+        Py_UCS4 ch = PyUnicode_READ(kind, data, i);
         int decimal;
-        Py_ssize_t startpos;
-
-        ch = PyUnicode_READ(kind, data, i);
 
         if (Py_UNICODE_ISSPACE(ch)) {
             *output++ = ' ';
@@ -8418,20 +8422,96 @@ PyUnicode_EncodeDecimal(Py_UNICODE *s,
             i++;
             continue;
         }
-
-        startpos = i;
-        exc = NULL;
-        raise_encode_exception(&exc, "decimal", unicode,
-                               startpos, startpos+1,
-                               "invalid decimal Unicode string");
-        Py_XDECREF(exc);
-        Py_DECREF(unicode);
-        return -1;
+        /* All other characters are considered unencodable */
+        collstart = i;
+        for (collend = i+1; collend < length; collend++) {
+            Py_UCS4 c = PyUnicode_READ(kind, data, collend);
+            if ((0 < c && c < 256) ||
+                Py_UNICODE_ISSPACE(c) ||
+                0 <= Py_UNICODE_TODECIMAL(c))
+                break;
+        }
+        /* cache callback name lookup
+         * (if not done yet, i.e. it's the first error) */
+        if (known_errorHandler == -1) {
+            if ((errors == NULL) || (!strcmp(errors, "strict")))
+                known_errorHandler = 1;
+            else if (!strcmp(errors, "replace"))
+                known_errorHandler = 2;
+            else if (!strcmp(errors, "ignore"))
+                known_errorHandler = 3;
+            else if (!strcmp(errors, "xmlcharrefreplace"))
+                known_errorHandler = 4;
+            else
+                known_errorHandler = 0;
+        }
+        switch (known_errorHandler) {
+        case 1: /* strict */
+            raise_encode_exception(&exc, encoding, unicode,
+                                   collstart, collend, reason);
+            goto onError;
+        case 2: /* replace */
+            for (k = collstart; k < collend; ++k)
+                *output++ = '?';
+            /* fall through */
+        case 3: /* ignore */
+            i = collend;
+            break;
+        case 4: /* xmlcharrefreplace */
+            for (k = collstart; k < collend; ++k)
+                output += sprintf(output, "&#%d;",
+                                  (int)PyUnicode_READ(kind, data, k));
+            i = collend;
+            break;
+        default:
+            rep = unicode_encode_call_errorhandler(errors, &errorHandler,
+                                                   encoding, reason, unicode, &exc,
+                                                   collstart, collend, &newpos);
+            if (rep == NULL)
+                goto onError;
+            if (!PyUnicode_Check(rep) || PyUnicode_READY(rep) == -1) {
+                if (!PyErr_Occurred())
+                    raise_encode_exception(&exc, encoding, unicode,
+                                           collstart, collend, reason);
+                Py_DECREF(rep);
+                goto onError;
+            }
+            /* generate replacement */
+            repsize = PyUnicode_GET_LENGTH(rep);
+            for (k = 0; k < repsize; k++) {
+                Py_UCS4 c = PyUnicode_READ_CHAR(rep, k);
+                if (Py_UNICODE_ISSPACE(c))
+                    *output++ = ' ';
+                else {
+                    decimal = Py_UNICODE_TODECIMAL(c);
+                    if (decimal >= 0)
+                        *output++ = '0' + decimal;
+                    else if (0 < c && c < 256)
+                        *output++ = (char)c;
+                    else {
+                        Py_DECREF(rep);
+                        raise_encode_exception(&exc, encoding, unicode,
+                                               collstart, collend, reason);
+                        goto onError;
+                    }
+                }
+            }
+            i = newpos;
+            Py_DECREF(rep);
+        }
     }
     /* 0-terminate the output string */
     *output++ = '\0';
+    Py_XDECREF(exc);
+    Py_XDECREF(errorHandler);
     Py_DECREF(unicode);
     return 0;
+
+  onError:
+    Py_XDECREF(exc);
+    Py_XDECREF(errorHandler);
+    Py_DECREF(unicode);
+    return -1;
 }
 
 /* --- Helpers ------------------------------------------------------------ */
