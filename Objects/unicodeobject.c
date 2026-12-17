@@ -14037,6 +14037,74 @@ PyUnicode_Format(PyObject *format, PyObject *args)
     return NULL;
 }
 
+/* Python 2: the old buffer interface of unicode objects, as in Python 2.7.
+   The read buffer is the Py_UNICODE representation, the character buffer
+   the str in the default encoding. */
+static Py_ssize_t
+unicode_buffer_getreadbuf(PyObject *self, Py_ssize_t index, const void **ptr)
+{
+    Py_UNICODE *str;
+    Py_ssize_t size;
+
+    if (index != 0) {
+        PyErr_SetString(PyExc_SystemError,
+                        "accessing non-existent unicode segment");
+        return -1;
+    }
+    str = PyUnicode_AsUnicodeAndSize(self, &size);
+    if (str == NULL)
+        return -1;
+    *ptr = (void *) str;
+    return size * sizeof(Py_UNICODE);
+}
+
+static Py_ssize_t
+unicode_buffer_getwritebuf(PyObject *self, Py_ssize_t index, const void **ptr)
+{
+    PyErr_SetString(PyExc_TypeError,
+                    "cannot use unicode as modifiable buffer");
+    return -1;
+}
+
+static Py_ssize_t
+unicode_buffer_getsegcount(PyObject *self, Py_ssize_t *lenp)
+{
+    if (lenp) {
+        Py_ssize_t size;
+        if (PyUnicode_AsUnicodeAndSize(self, &size) == NULL) {
+            /* segcountproc cannot fail */
+            PyErr_Clear();
+            size = 0;
+        }
+        *lenp = size * sizeof(Py_UNICODE);
+    }
+    return 1;
+}
+
+static Py_ssize_t
+unicode_buffer_getcharbuf(PyObject *self, Py_ssize_t index, const void **ptr)
+{
+    PyObject *str;
+
+    if (index != 0) {
+        PyErr_SetString(PyExc_SystemError,
+                        "accessing non-existent unicode segment");
+        return -1;
+    }
+    str = _PyUnicode_AsDefaultEncodedString(self, NULL);
+    if (str == NULL)
+        return -1;
+    *ptr = (void *) PyString_AS_STRING(str);
+    return PyString_GET_SIZE(str);
+}
+
+static PyBufferProcs unicode_as_buffer = {
+    (readbufferproc) unicode_buffer_getreadbuf,
+    (writebufferproc) unicode_buffer_getwritebuf,
+    (segcountproc) unicode_buffer_getsegcount,
+    (charbufferproc) unicode_buffer_getcharbuf,
+};
+
 static PyObject *
 unicode_subtype_new(PyTypeObject *type, PyObject *args, PyObject *kwds);
 
@@ -14191,7 +14259,7 @@ PyTypeObject PyUnicode_Type = {
     (reprfunc) unicode_str,     /* tp_str */
     PyObject_GenericGetAttr,        /* tp_getattro */
     0,                  /* tp_setattro */
-    0,                  /* tp_as_buffer */
+    &unicode_as_buffer,         /* tp_as_buffer */
     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_CHECKTYPES |
     Py_TPFLAGS_BASETYPE | Py_TPFLAGS_UNICODE_SUBCLASS,  /* tp_flags */
     unicode_doc,            /* tp_doc */
