@@ -1900,6 +1900,128 @@ class CAPITest(unittest.TestCase):
                     unicode_encodedecimal(u"123" + s, "xmlcharrefreplace"),
                     '123' + exp)
 
+    # Python 2: strings from PyUnicode_FromUnicode(NULL, size) and instances of
+    # subclasses have the layout of PyUnicodeObject in Python 2.7, because
+    # extensions such as numpy fill it in themselves.
+    def _unicode_object(self, s):
+        from ctypes import (Structure, POINTER, c_char, c_ssize_t, c_long,
+                            c_void_p, c_wchar, sizeof)
+        class PyUnicodeObject(Structure):
+            _fields_ = [('head', c_char * object.__basicsize__),
+                        ('length', c_ssize_t),
+                        ('str', POINTER(c_wchar)),
+                        ('hash', c_long),
+                        ('defenc', c_void_p)]
+        self.assertEqual(unicode.__basicsize__, sizeof(PyUnicodeObject))
+        return PyUnicodeObject.from_address(id(s))
+
+    @staticmethod
+    def _wchar_units(s):
+        # the Py_UNICODE (wchar_t) code units of s
+        from ctypes import c_wchar, sizeof
+        if sizeof(c_wchar) == 2:
+            b = s.encode('utf-16-le')
+            return [unichr(ord(b[i]) | ord(b[i + 1]) << 8)
+                    for i in range(0, len(b), 2)]
+        return list(s)
+
+    @test_support.cpython_only
+    def test_legacy_from_unicode(self):
+        test_support.import_module('ctypes')
+        from ctypes import pythonapi, py_object, c_void_p, c_ssize_t
+        FromUnicode = pythonapi.PyUnicode_FromUnicode
+        FromUnicode.restype = py_object
+        FromUnicode.argtypes = (c_void_p, c_ssize_t)
+        expected = u'a\xe9\u20ac\U0001f600'
+        units = self._wchar_units(expected)
+        s = FromUnicode(None, len(units))
+        o = self._unicode_object(s)
+        # the length is set right away, as in Python 2.7
+        self.assertEqual(o.length, len(units))
+        for i, c in enumerate(units):
+            o.str[i] = c
+        self.assertEqual(s, expected)
+        self.assertEqual(len(s), len(expected))
+        self.assertEqual(hash(s), hash(expected))
+        self.assertEqual(s.encode('utf-8'), expected.encode('utf-8'))
+
+    def _filled_in(self, expected):
+        # make an instance of a subtype like numpy 1.16 does for its unicode
+        # scalars
+        from ctypes import (pythonapi, py_object, c_void_p, c_size_t,
+                            c_ssize_t, c_wchar, cast, POINTER, sizeof)
+        class U(unicode):
+            __slots__ = ()
+        alloc = pythonapi.PyType_GenericAlloc
+        alloc.restype = py_object
+        alloc.argtypes = (py_object, c_ssize_t)
+        # PyObject_Malloc() is a macro in debug builds with pymalloc
+        try:
+            malloc = pythonapi._PyObject_DebugMalloc
+        except AttributeError:
+            malloc = pythonapi.PyObject_Malloc
+        malloc.restype = c_void_p
+        malloc.argtypes = (c_size_t,)
+        units = self._wchar_units(expected)
+        s = alloc(U, 0)
+        o = self._unicode_object(s)
+        buf = cast(malloc((len(units) + 1) * sizeof(c_wchar)),
+                   POINTER(c_wchar))
+        for i, c in enumerate(units):
+            buf[i] = c
+        buf[len(units)] = u'\0'
+        o.str = buf
+        o.length = len(units)
+        o.hash = -1
+        o.defenc = None
+        return s
+
+    @test_support.cpython_only
+    def test_legacy_filled_in(self):
+        test_support.import_module('ctypes')
+        for expected in (u'', u'abc', u'caf\xe9', u'\u20ac 5',
+                         u'x\U0001f600'):
+            s = self._filled_in(expected)
+            self.assertEqual(s, expected)
+            self.assertEqual(expected, s)
+            self.assertIsNot(type(s), unicode)
+            self.assertEqual(len(s), len(expected))
+            self.assertEqual(hash(s), hash(expected))
+            self.assertEqual(s.upper(), expected.upper())
+            self.assertEqual(s + u'!', expected + u'!')
+            self.assertEqual(u'%s|' % s, expected + u'|')
+            self.assertIn(s, [expected])
+            # any method can be the first to read the characters
+            for name in dir(unicode):
+                if name.startswith('_'):
+                    continue
+                for args in ((), (u'a',), (u'a', 1), (5, u'*')):
+                    try:
+                        want = getattr(expected, name)(*args)
+                    except (TypeError, ValueError, LookupError):
+                        continue
+                    got = getattr(self._filled_in(expected),
+                                  name)(*args)
+                    self.assertEqual(got, want, (name, args))
+
+    @test_support.cpython_only
+    def test_legacy_as_unicode(self):
+        test_support.import_module('ctypes')
+        from ctypes import pythonapi, py_object, c_wchar_p, c_ssize_t
+        AsUnicode = pythonapi.PyUnicode_AsUnicode
+        AsUnicode.restype = c_wchar_p
+        AsUnicode.argtypes = (py_object,)
+        GetSize = pythonapi.PyUnicode_GetSize
+        GetSize.restype = c_ssize_t
+        GetSize.argtypes = (py_object,)
+        class U(unicode):
+            pass
+        for expected in (u'abc', u'caf\xe9', u'\u20ac 5', u'x\U0001f600'):
+            for s in (U(expected), expected * 1):
+                self.assertEqual(AsUnicode(s), expected)
+                self.assertEqual(GetSize(s), len(self._wchar_units(expected)))
+                self.assertEqual(s, expected)
+
 def test_main():
     test_support.run_unittest(__name__)
 
