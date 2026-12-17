@@ -1,0 +1,2 @@
+test_multiprocessing is skipped on OpenBSD 7.8 to 8.0, whose kernels can
+wake a thread of another process from a futex after fork() and hang it.
