@@ -286,6 +286,22 @@ class TestCurses(unittest.TestCase):
         curses.ungetmouse(0, 0, 0, 0, curses.BUTTON1_PRESSED)
         m = curses.getmouse()
 
+    def test_mouse_api(self):
+        # the mouse API is there everywhere; NetBSD's curses, which lacks
+        # it, acts as ncurses does on a terminal without a mouse
+        for name in ('BUTTON1_PRESSED', 'BUTTON4_TRIPLE_CLICKED', 'BUTTON_CTRL',
+                     'BUTTON_SHIFT', 'BUTTON_ALT', 'REPORT_MOUSE_POSITION',
+                     'ALL_MOUSE_EVENTS'):
+            self.assertIsInstance(getattr(curses, name), (int, long))
+        availmask, oldmask = curses.mousemask(curses.BUTTON1_PRESSED)
+        self.assertIsInstance(availmask, (int, long))
+        curses.mouseinterval(10)
+        win = curses.newwin(5, 10, 2, 3)
+        self.assertTrue(win.enclose(2, 3))
+        self.assertTrue(win.enclose(6, 12))
+        self.assertFalse(win.enclose(7, 3))
+        self.assertFalse(win.enclose(2, 13))
+
     @requires_curses_func('panel')
     def test_userptr_without_set(self):
         w = curses.newwin(10, 10)
