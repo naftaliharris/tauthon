@@ -1054,6 +1054,11 @@ PyAPI_FUNC(Py_ssize_t) PyUnicode_AsWideChar(
     Py_ssize_t size             /* size of buffer */
     );
 
+/* Python 2.7 declared the first argument as PyUnicodeObject *; the cast
+   keeps such calls compiling. */
+#define PyUnicode_AsWideChar(unicode, w, size) \
+    PyUnicode_AsWideChar((PyObject *)(unicode), (w), (size))
+
 /* Convert the Unicode object to a wide character string. The output string
    always ends with a nul character. If size is not NULL, write the number of
    wide characters (excluding the null character) into *size.

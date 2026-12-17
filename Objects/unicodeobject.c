@@ -2921,6 +2921,7 @@ unicode_aswidechar(PyObject *unicode,
         return res + 1;
 }
 
+#undef PyUnicode_AsWideChar
 Py_ssize_t
 PyUnicode_AsWideChar(PyObject *unicode,
                      wchar_t *w,
