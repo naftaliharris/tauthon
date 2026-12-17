@@ -197,6 +197,119 @@ _PyUnicodeWriter_WriteCharInline(_PyUnicodeWriter *writer, Py_UCS4 ch);
    shared as well. */
 static PyObject *unicode_latin1[256] = {NULL};
 
+/* Python 2: the default encoding of str/unicode coercion, "ascii" unless
+   sys.setdefaultencoding() changes it.  It must be an ASCII-compatible
+   encoding that is part of the standard library. */
+static char unicode_default_encoding[100 + 1] = "ascii";
+
+/* Python 2: extras of unicode objects that most strings never need, kept
+   in a table keyed by the address of the object instead of a member of
+   every object: the default-encoded str (defenc, which Python 2.7 kept in
+   PyUnicodeObject).  state.extras is set while an object has an entry. */
+typedef struct {
+    PyObject *key;
+    PyObject *defenc;
+} unicode_extras_entry;
+
+#define EXTRAS_DUMMY ((PyObject *)1)
+static unicode_extras_entry *extras_table = NULL;
+static size_t extras_mask = 0;   /* size of the table - 1 */
+static size_t extras_used = 0;   /* live entries */
+static size_t extras_fill = 0;   /* live and deleted entries */
+
+static size_t
+extras_hash(PyObject *op)
+{
+    /* objects are aligned: drop the low bits, then mix (Fibonacci) */
+    size_t h = (size_t)((Py_uintptr_t)op >> 3);
+    return h * (size_t)2654435761UL;
+}
+
+static unicode_extras_entry *
+extras_lookup(PyObject *op)
+{
+    size_t i;
+    if (extras_table == NULL)
+        return NULL;
+    i = extras_hash(op) & extras_mask;
+    for (;;) {
+        unicode_extras_entry *e = &extras_table[i];
+        if (e->key == op)
+            return e;
+        if (e->key == NULL)
+            return NULL;
+        i = (i + 1) & extras_mask;
+    }
+}
+
+static int
+extras_resize(size_t size)
+{
+    unicode_extras_entry *old = extras_table, *table;
+    size_t i, oldsize = extras_table ? extras_mask + 1 : 0;
+
+    table = PyMem_Malloc(size * sizeof(unicode_extras_entry));
+    if (table == NULL) {
+        PyErr_NoMemory();
+        return -1;
+    }
+    memset(table, 0, size * sizeof(unicode_extras_entry));
+    extras_table = table;
+    extras_mask = size - 1;
+    extras_fill = extras_used;
+    for (i = 0; i < oldsize; i++) {
+        if (old[i].key != NULL && old[i].key != EXTRAS_DUMMY) {
+            size_t j = extras_hash(old[i].key) & extras_mask;
+            while (table[j].key != NULL)
+                j = (j + 1) & extras_mask;
+            table[j] = old[i];
+        }
+    }
+    PyMem_Free(old);
+    return 0;
+}
+
+static unicode_extras_entry *
+extras_insert(PyObject *op)
+{
+    unicode_extras_entry *e;
+    size_t i;
+
+    assert(!_PyUnicode_STATE(op).extras);
+    if (extras_table == NULL || (extras_fill + 1) * 3 >= (extras_mask + 1) * 2) {
+        size_t size = 64;
+        while (size <= (extras_used + 1) * 4)
+            size <<= 1;
+        if (extras_resize(size) < 0)
+            return NULL;
+    }
+    i = extras_hash(op) & extras_mask;
+    while (extras_table[i].key != NULL && extras_table[i].key != EXTRAS_DUMMY)
+        i = (i + 1) & extras_mask;
+    e = &extras_table[i];
+    if (e->key == NULL)
+        extras_fill++;
+    extras_used++;
+    e->key = op;
+    e->defenc = NULL;
+    _PyUnicode_STATE(op).extras = 1;
+    return e;
+}
+
+/* Drop the extras of op: when it dies or its content changes. */
+static void
+extras_clear(PyObject *op)
+{
+    unicode_extras_entry *e = extras_lookup(op);
+    assert(_PyUnicode_STATE(op).extras);
+    _PyUnicode_STATE(op).extras = 0;
+    if (e == NULL)
+        return;
+    e->key = EXTRAS_DUMMY;
+    extras_used--;
+    Py_CLEAR(e->defenc);
+}
+
 /* Fast detection of the most frequent whitespace characters */
 const unsigned char _Py_ascii_whitespace[] = {
     0, 0, 0, 0, 0, 0, 0, 0,
@@ -699,6 +812,10 @@ resize_compact(PyObject *unicode, Py_ssize_t length)
     Py_ssize_t old_length = _PyUnicode_LENGTH(unicode);
 #endif
 
+    /* The content changes and the object may move */
+    if (_PyUnicode_STATE(unicode).extras)
+        extras_clear(unicode);
+
     assert(unicode_modifiable(unicode));
     assert(PyUnicode_IS_READY(unicode));
     assert(PyUnicode_IS_COMPACT(unicode));
@@ -759,6 +876,10 @@ resize_inplace(PyObject *unicode, Py_ssize_t length)
     Py_ssize_t new_size;
     assert(!PyUnicode_IS_COMPACT(unicode));
     assert(Py_REFCNT(unicode) == 1);
+
+    /* The content changes */
+    if (_PyUnicode_STATE(unicode).extras)
+        extras_clear(unicode);
 
     if (PyUnicode_IS_READY(unicode)) {
         Py_ssize_t char_size;
@@ -906,6 +1027,7 @@ _PyUnicode_New(Py_ssize_t length)
     _PyUnicode_STATE(unicode).compact = 0;
     _PyUnicode_STATE(unicode).ready = 0;
     _PyUnicode_STATE(unicode).ascii = 0;
+    _PyUnicode_STATE(unicode).extras = 0;
     _PyUnicode_DATA_ANY(unicode) = NULL;
     _PyUnicode_LENGTH(unicode) = 0;
     _PyUnicode_UTF8(unicode) = NULL;
@@ -1106,6 +1228,7 @@ PyUnicode_New(Py_ssize_t size, Py_UCS4 maxchar)
     _PyUnicode_STATE(unicode).compact = 1;
     _PyUnicode_STATE(unicode).ready = 1;
     _PyUnicode_STATE(unicode).ascii = is_ascii;
+    _PyUnicode_STATE(unicode).extras = 0;
     if (is_ascii) {
         ((char*)data)[size] = 0;
         _PyUnicode_WSTR(unicode) = NULL;
@@ -1589,6 +1712,8 @@ unicode_dealloc(PyObject *unicode)
         Py_FatalError("Inconsistent interned string state.");
     }
 
+    if (_PyUnicode_STATE(unicode).extras)
+        extras_clear(unicode);
     if (_PyUnicode_HAS_WSTR_MEMORY(unicode))
         PyObject_DEL(_PyUnicode_WSTR(unicode));
     if (_PyUnicode_HAS_UTF8_MEMORY(unicode))
@@ -2868,10 +2993,8 @@ PyUnicode_FromObject(PyObject *obj)
            return a true Unicode object with the same data. */
         return _PyUnicode_Copy(obj);
     }
-    PyErr_Format(PyExc_TypeError,
-                 "Can't convert '%.100s' object to str implicitly",
-                 Py_TYPE(obj)->tp_name);
-    return NULL;
+    /* Python 2: str and buffers are decoded with the default encoding */
+    return PyUnicode_FromEncodedObject(obj, NULL, "strict");
 }
 
 PyObject *
@@ -2879,46 +3002,48 @@ PyUnicode_FromEncodedObject(PyObject *obj,
                             const char *encoding,
                             const char *errors)
 {
-    Py_buffer buffer;
-    PyObject *v;
+    /* Python 2.7: str and objects with a character buffer, decoded */
+    const char *s = NULL;
+    Py_ssize_t len;
 
     if (obj == NULL) {
         PyErr_BadInternalCall();
         return NULL;
     }
 
-    /* Decoding bytes objects is the most common case and should be fast */
-    if (PyBytes_Check(obj)) {
-        if (PyBytes_GET_SIZE(obj) == 0)
-            _Py_RETURN_UNICODE_EMPTY();
-        v = PyUnicode_Decode(
-                PyBytes_AS_STRING(obj), PyBytes_GET_SIZE(obj),
-                encoding, errors);
-        return v;
-    }
-
     if (PyUnicode_Check(obj)) {
         PyErr_SetString(PyExc_TypeError,
-                        "decoding str is not supported");
+                        "decoding Unicode is not supported");
         return NULL;
     }
 
-    /* Retrieve a bytes buffer view through the PEP 3118 buffer interface */
-    if (PyObject_GetBuffer(obj, &buffer, PyBUF_SIMPLE) < 0) {
+    /* Coerce object */
+    if (PyString_Check(obj)) {
+        s = PyString_AS_STRING(obj);
+        len = PyString_GET_SIZE(obj);
+    }
+    else if (PyByteArray_Check(obj)) {
+        /* Python 2.x specific */
         PyErr_Format(PyExc_TypeError,
-                     "coercing to str: need a bytes-like object, %.80s found",
-                     Py_TYPE(obj)->tp_name);
+                     "decoding bytearray is not supported");
+        return NULL;
+    }
+    else if (PyObject_AsCharBuffer(obj, &s, &len)) {
+        /* Overwrite the error message with something more useful in
+           case of a TypeError. */
+        if (PyErr_ExceptionMatches(PyExc_TypeError))
+            PyErr_Format(PyExc_TypeError,
+                         "coercing to Unicode: need string or buffer, "
+                         "%.80s found",
+                         Py_TYPE(obj)->tp_name);
         return NULL;
     }
 
-    if (buffer.len == 0) {
-        PyBuffer_Release(&buffer);
+    /* Convert to Unicode */
+    if (len == 0)
         _Py_RETURN_UNICODE_EMPTY();
-    }
 
-    v = PyUnicode_Decode((char*) buffer.buf, buffer.len, encoding, errors);
-    PyBuffer_Release(&buffer);
-    return v;
+    return PyUnicode_Decode(s, len, encoding, errors);
 }
 
 /* Convert encoding to lower case and replace '_' with '-' in order to
@@ -2968,8 +3093,11 @@ PyUnicode_Decode(const char *s,
                  const char *errors)
 {
     PyObject *buffer = NULL, *unicode;
-    Py_buffer info;
     char lower[11];  /* Enough for any encoding shortcut */
+
+    /* Python 2: the default encoding */
+    if (encoding == NULL)
+        encoding = PyUnicode_GetDefaultEncoding();
 
     /* Shortcuts for common default encodings */
     if (_Py_normalize_encoding(encoding, lower, sizeof(lower))) {
@@ -2993,11 +3121,9 @@ PyUnicode_Decode(const char *s,
             return PyUnicode_DecodeUTF32(s, size, errors, 0);
     }
 
-    /* Decode via the codec registry */
-    buffer = NULL;
-    if (PyBuffer_FillInfo(&info, NULL, (void *)s, size, 1, PyBUF_FULL_RO) < 0)
-        goto onError;
-    buffer = PyMemoryView_FromBuffer(&info);
+    /* Decode via the codec registry; the codecs of Python 2 get a buffer
+       object */
+    buffer = PyBuffer_FromMemory((void *)s, size);
     if (buffer == NULL)
         goto onError;
     unicode = _PyCodec_DecodeText(buffer, encoding, errors);
@@ -3005,10 +3131,8 @@ PyUnicode_Decode(const char *s,
         goto onError;
     if (!PyUnicode_Check(unicode)) {
         PyErr_Format(PyExc_TypeError,
-                     "'%.400s' decoder returned '%.400s' instead of 'str'; "
-                     "use codecs.decode() to decode to arbitrary types",
-                     encoding,
-                     Py_TYPE(unicode)->tp_name, Py_TYPE(unicode)->tp_name);
+                     "decoder did not return an unicode object (type=%.400s)",
+                     Py_TYPE(unicode)->tp_name);
         Py_DECREF(unicode);
         goto onError;
     }
@@ -3030,11 +3154,14 @@ PyUnicode_AsDecodedObject(PyObject *unicode,
         return NULL;
     }
 
+    if (PyErr_WarnPy3k("decoding Unicode is not supported in 3.x", 1) < 0)
+        return NULL;
+
     if (encoding == NULL)
         encoding = PyUnicode_GetDefaultEncoding();
 
     /* Decode via the codec registry */
-    return PyCodec_Decode(unicode, encoding, errors);
+    return _PyCodec_DecodeText(unicode, encoding, errors);
 }
 
 PyObject *
@@ -3058,10 +3185,9 @@ PyUnicode_AsDecodedUnicode(PyObject *unicode,
         goto onError;
     if (!PyUnicode_Check(v)) {
         PyErr_Format(PyExc_TypeError,
-                     "'%.400s' decoder returned '%.400s' instead of 'str'; "
-                     "use codecs.decode() to decode to arbitrary types",
+                     "'%.400s' decoder returned '%.400s' instead of 'unicode'",
                      encoding,
-                     Py_TYPE(unicode)->tp_name, Py_TYPE(unicode)->tp_name);
+                     Py_TYPE(v)->tp_name);
         Py_DECREF(v);
         goto onError;
     }
@@ -3103,7 +3229,7 @@ PyUnicode_AsEncodedObject(PyObject *unicode,
         encoding = PyUnicode_GetDefaultEncoding();
 
     /* Encode via the codec registry */
-    v = PyCodec_Encode(unicode, encoding, errors);
+    v = _PyCodec_EncodeText(unicode, encoding, errors);
     if (v == NULL)
         goto onError;
     return v;
@@ -3124,6 +3250,10 @@ PyUnicode_AsEncodedString(PyObject *unicode,
         PyErr_BadArgument();
         return NULL;
     }
+
+    /* Python 2: the default encoding */
+    if (encoding == NULL)
+        encoding = PyUnicode_GetDefaultEncoding();
 
     /* Shortcuts for common default encodings */
     if (_Py_normalize_encoding(encoding, lower, sizeof(lower))) {
@@ -3153,34 +3283,12 @@ PyUnicode_AsEncodedString(PyObject *unicode,
     if (v == NULL)
         return NULL;
 
-    /* The normal path */
-    if (PyBytes_Check(v))
+    if (PyString_Check(v))
         return v;
 
-    /* If the codec returns a buffer, raise a warning and convert to bytes */
-    if (PyByteArray_Check(v)) {
-        int error;
-        PyObject *b;
-
-        error = PyErr_WarnFormat(PyExc_RuntimeWarning, 1,
-            "encoder %s returned bytearray instead of bytes; "
-            "use codecs.encode() to encode to arbitrary types",
-            encoding);
-        if (error) {
-            Py_DECREF(v);
-            return NULL;
-        }
-
-        b = PyBytes_FromStringAndSize(PyByteArray_AS_STRING(v), Py_SIZE(v));
-        Py_DECREF(v);
-        return b;
-    }
-
     PyErr_Format(PyExc_TypeError,
-                 "'%.400s' encoder returned '%.400s' instead of 'bytes'; "
-                 "use codecs.encode() to encode to arbitrary types",
-                 encoding,
-                 Py_TYPE(v)->tp_name, Py_TYPE(v)->tp_name);
+                 "encoder did not return a string object (type=%.400s)",
+                 Py_TYPE(v)->tp_name);
     Py_DECREF(v);
     return NULL;
 }
@@ -3206,10 +3314,9 @@ PyUnicode_AsEncodedUnicode(PyObject *unicode,
         goto onError;
     if (!PyUnicode_Check(v)) {
         PyErr_Format(PyExc_TypeError,
-                     "'%.400s' encoder returned '%.400s' instead of 'str'; "
-                     "use codecs.encode() to encode to arbitrary types",
+                     "'%.400s' encoder returned '%.400s' instead of 'unicode'",
                      encoding,
-                     Py_TYPE(v)->tp_name, Py_TYPE(v)->tp_name);
+                     Py_TYPE(v)->tp_name);
         Py_DECREF(v);
         goto onError;
     }
@@ -3526,7 +3633,49 @@ PyUnicode_WriteChar(PyObject *unicode, Py_ssize_t index, Py_UCS4 ch)
 const char *
 PyUnicode_GetDefaultEncoding(void)
 {
-    return "utf-8";
+    return unicode_default_encoding;
+}
+
+int
+PyUnicode_SetDefaultEncoding(const char *encoding)
+{
+    PyObject *v;
+
+    /* Make sure the encoding is valid. As side effect, this also
+       loads the encoding into the codec registry cache. */
+    v = _PyCodec_Lookup(encoding);
+    if (v == NULL)
+        return -1;
+    Py_DECREF(v);
+    strncpy(unicode_default_encoding,
+            encoding,
+            sizeof(unicode_default_encoding) - 1);
+    return 0;
+}
+
+PyObject *
+_PyUnicode_AsDefaultEncodedString(PyObject *unicode, const char *errors)
+{
+    unicode_extras_entry *e;
+    PyObject *v;
+
+    if (_PyUnicode_STATE(unicode).extras) {
+        e = extras_lookup(unicode);
+        if (e != NULL && e->defenc != NULL)
+            return e->defenc;
+    }
+    v = PyUnicode_AsEncodedString(unicode, NULL, errors);
+    if (v == NULL || errors != NULL)
+        return v;
+    /* Keep the str with the object: callers borrow it */
+    e = _PyUnicode_STATE(unicode).extras ? extras_lookup(unicode)
+                                         : extras_insert(unicode);
+    if (e == NULL) {
+        Py_DECREF(v);
+        return NULL;
+    }
+    e->defenc = v;
+    return v;
 }
 
 /* create or adjust a UnicodeDecodeError */
@@ -9118,6 +9267,7 @@ PyUnicode_Join(PyObject *separator, PyObject *seq)
     unsigned char *res_data = NULL, *sep_data = NULL;
     PyObject *last_obj;
     unsigned int kind = 0;
+    PyObject *converted = NULL;  /* Python 2: the items as unicode */
 
     fseq = PySequence_Fast(seq, "can only join an iterable");
     if (fseq == NULL) {
@@ -9159,23 +9309,46 @@ PyUnicode_Join(PyObject *separator, PyObject *seq)
             maxchar = 32;
         }
         else {
-            if (!PyUnicode_Check(separator)) {
-                PyErr_Format(PyExc_TypeError,
-                             "separator: expected str instance,"
-                             " %.80s found",
-                             Py_TYPE(separator)->tp_name);
+            /* Python 2: a str separator is decoded */
+            sep = PyUnicode_FromObject(separator);
+            if (sep == NULL || PyUnicode_READY(sep))
                 goto onError;
-            }
-            if (PyUnicode_READY(separator))
-                goto onError;
-            sep = separator;
-            seplen = PyUnicode_GET_LENGTH(separator);
-            maxchar = PyUnicode_MAX_CHAR_VALUE(separator);
-            /* inc refcount to keep this code path symmetric with the
-               above case of a blank separator */
-            Py_INCREF(sep);
+            seplen = PyUnicode_GET_LENGTH(sep);
+            maxchar = PyUnicode_MAX_CHAR_VALUE(sep);
         }
         last_obj = sep;
+    }
+
+    /* Python 2: str items are decoded with the default encoding, as in
+       Python 2.7; the decoded items are kept in a list. */
+    for (i = 0; i < seqlen; i++) {
+        if (!PyUnicode_Check(items[i]))
+            break;
+    }
+    if (i < seqlen) {
+        converted = PyList_New(seqlen);
+        if (converted == NULL)
+            goto onError;
+        for (i = 0; i < seqlen; i++) {
+            item = items[i];
+            if (PyUnicode_Check(item)) {
+                Py_INCREF(item);
+            }
+            else if (PyString_Check(item)) {
+                item = PyUnicode_FromObject(item);
+                if (item == NULL)
+                    goto onError;
+            }
+            else {
+                PyErr_Format(PyExc_TypeError,
+                             "sequence item %zd: expected string or Unicode,"
+                             " %.80s found",
+                             i, Py_TYPE(item)->tp_name);
+                goto onError;
+            }
+            PyList_SET_ITEM(converted, i, item);
+        }
+        items = PySequence_Fast_ITEMS(converted);
     }
 
     /* There are at least two things to join, or else we have a subclass
@@ -9279,12 +9452,14 @@ PyUnicode_Join(PyObject *separator, PyObject *seq)
 
     Py_DECREF(fseq);
     Py_XDECREF(sep);
+    Py_XDECREF(converted);
     assert(_PyUnicode_CheckConsistency(res, 1));
     return res;
 
   onError:
     Py_DECREF(fseq);
     Py_XDECREF(sep);
+    Py_XDECREF(converted);
     Py_XDECREF(res);
     return NULL;
 }
@@ -10194,11 +10369,25 @@ PyUnicode_Compare(PyObject *left, PyObject *right)
 
         return unicode_compare(left, right);
     }
-    PyErr_Format(PyExc_TypeError,
-                 "Can't compare %.100s and %.100s",
-                 left->ob_type->tp_name,
-                 right->ob_type->tp_name);
-    return -1;
+    else {
+        /* Python 2: str and buffers are decoded with the default
+           encoding, as in Python 2.7 */
+        PyObject *u, *v;
+        int result;
+
+        u = PyUnicode_FromObject(left);
+        if (u == NULL)
+            return -1;
+        v = PyUnicode_FromObject(right);
+        if (v == NULL) {
+            Py_DECREF(u);
+            return -1;
+        }
+        result = PyUnicode_Compare(u, v);
+        Py_DECREF(u);
+        Py_DECREF(v);
+        return result;
+    }
 }
 
 int
@@ -10258,8 +10447,52 @@ PyUnicode_RichCompare(PyObject *left, PyObject *right, int op)
     int result;
     PyObject *v;
 
-    if (!PyUnicode_Check(left) || !PyUnicode_Check(right))
-        Py_RETURN_NOTIMPLEMENTED;
+    if (!PyUnicode_Check(left) || !PyUnicode_Check(right)) {
+        /* Python 2: compare with str and buffers after decoding them with
+           the default encoding, as in Python 2.7 */
+        PyObject *u, *w;
+
+        u = PyUnicode_FromObject(left);
+        if (u == NULL)
+            goto coerce_failed;
+        w = PyUnicode_FromObject(right);
+        if (w == NULL) {
+            Py_DECREF(u);
+            goto coerce_failed;
+        }
+        v = PyUnicode_RichCompare(u, w, op);
+        Py_DECREF(u);
+        Py_DECREF(w);
+        return v;
+
+      coerce_failed:
+        /* Type errors mean that PyUnicode_FromObject() could not convert
+           one of the arguments to Unicode, ie. we can't handle the
+           comparison request; the other object may know a comparison
+           method. */
+        if (PyErr_ExceptionMatches(PyExc_TypeError)) {
+            PyErr_Clear();
+            Py_RETURN_NOTIMPLEMENTED;
+        }
+        if (op != Py_EQ && op != Py_NE)
+            return NULL;
+        /* Equality comparison: a PyExc_UnicodeDecodeError becomes a
+           PyExc_UnicodeWarning and the arguments are unequal. */
+        if (!PyErr_ExceptionMatches(PyExc_UnicodeDecodeError))
+            return NULL;
+        PyErr_Clear();
+        if (PyErr_Warn(PyExc_UnicodeWarning,
+                       (op == Py_EQ) ?
+                       "Unicode equal comparison "
+                       "failed to convert both arguments to Unicode - "
+                       "interpreting them as being unequal" :
+                       "Unicode unequal comparison "
+                       "failed to convert both arguments to Unicode - "
+                       "interpreting them as being unequal"
+                ) < 0)
+            return NULL;
+        return PyBool_FromLong(op == Py_NE);
+    }
 
     if (PyUnicode_READY(left) == -1 ||
         PyUnicode_READY(right) == -1)
@@ -10600,10 +10833,10 @@ unicode_count(PyObject *self, PyObject *args)
 }
 
 PyDoc_STRVAR(encode__doc__,
-             "S.encode(encoding='utf-8', errors='strict') -> bytes\n\
+             "S.encode([encoding[,errors]]) -> string or unicode\n\
 \n\
-Encode S using the codec registered for encoding. Default encoding\n\
-is 'utf-8'. errors may be given to set a different error\n\
+Encodes S using the codec registered for encoding. encoding defaults\n\
+to the default encoding. errors may be given to set a different error\n\
 handling scheme. Default is 'strict' meaning that encoding errors raise\n\
 a UnicodeEncodeError. Other possible values are 'ignore', 'replace' and\n\
 'xmlcharrefreplace' as well as any other name registered with\n\
@@ -10615,11 +10848,64 @@ unicode_encode(PyObject *self, PyObject *args, PyObject *kwargs)
     static char *kwlist[] = {"encoding", "errors", 0};
     char *encoding = NULL;
     char *errors = NULL;
+    PyObject *v;
 
     if (!PyArg_ParseTupleAndKeywords(args, kwargs, "|ss:encode",
                                      kwlist, &encoding, &errors))
         return NULL;
-    return PyUnicode_AsEncodedString(self, encoding, errors);
+    v = PyUnicode_AsEncodedObject(self, encoding, errors);
+    if (v == NULL)
+        goto onError;
+    if (!PyString_Check(v) && !PyUnicode_Check(v)) {
+        PyErr_Format(PyExc_TypeError,
+                     "encoder did not return a string/unicode object "
+                     "(type=%.400s)",
+                     Py_TYPE(v)->tp_name);
+        Py_DECREF(v);
+        return NULL;
+    }
+    return v;
+
+  onError:
+    return NULL;
+}
+
+PyDoc_STRVAR(decode__doc__,
+             "S.decode([encoding[,errors]]) -> string or unicode\n\
+\n\
+Decodes S using the codec registered for encoding. encoding defaults\n\
+to the default encoding. errors may be given to set a different error\n\
+handling scheme. Default is 'strict' meaning that encoding errors raise\n\
+a UnicodeDecodeError. Other possible values are 'ignore' and 'replace'\n\
+as well as any other name registered with codecs.register_error that is\n\
+able to handle UnicodeDecodeErrors.");
+
+static PyObject *
+unicode_decode(PyObject *self, PyObject *args, PyObject *kwargs)
+{
+    static char *kwlist[] = {"encoding", "errors", 0};
+    char *encoding = NULL;
+    char *errors = NULL;
+    PyObject *v;
+
+    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "|ss:decode",
+                                     kwlist, &encoding, &errors))
+        return NULL;
+    v = PyUnicode_AsDecodedObject(self, encoding, errors);
+    if (v == NULL)
+        goto onError;
+    if (!PyString_Check(v) && !PyUnicode_Check(v)) {
+        PyErr_Format(PyExc_TypeError,
+                     "decoder did not return a string/unicode object "
+                     "(type=%.400s)",
+                     Py_TYPE(v)->tp_name);
+        Py_DECREF(v);
+        return NULL;
+    }
+    return v;
+
+  onError:
+    return NULL;
 }
 
 PyDoc_STRVAR(expandtabs__doc__,
@@ -12794,6 +13080,7 @@ unicode__formatter_parser(PyObject *self)
 
 static PyMethodDef unicode_methods[] = {
     {"encode", (PyCFunction) unicode_encode, METH_VARARGS | METH_KEYWORDS, encode__doc__},
+    {"decode", (PyCFunction) unicode_decode, METH_VARARGS | METH_KEYWORDS, decode__doc__},
     {"replace", (PyCFunction) unicode_replace, METH_VARARGS, replace__doc__},
     {"split", (PyCFunction) unicode_split, METH_VARARGS | METH_KEYWORDS, split__doc__},
     {"rsplit", (PyCFunction) unicode_rsplit, METH_VARARGS | METH_KEYWORDS, rsplit__doc__},
@@ -13920,6 +14207,7 @@ unicode_subtype_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
     _PyUnicode_STATE(self).compact = 0;
     _PyUnicode_STATE(self).ascii = _PyUnicode_STATE(unicode).ascii;
     _PyUnicode_STATE(self).ready = 1;
+    _PyUnicode_STATE(self).extras = 0;
     _PyUnicode_WSTR(self) = NULL;
     _PyUnicode_UTF8_LENGTH(self) = 0;
     _PyUnicode_UTF8(self) = NULL;
@@ -14101,6 +14389,11 @@ _PyUnicode_Fini(void)
     for (i = 0; i < 256; i++)
         Py_CLEAR(unicode_latin1[i]);
     (void)PyUnicode_ClearFreeList();
+    if (extras_used == 0) {
+        PyMem_Free(extras_table);
+        extras_table = NULL;
+        extras_mask = extras_fill = 0;
+    }
 }
 
 void

@@ -342,9 +342,12 @@ typedef struct {
            the data pointer is filled out. The bit is redundant, and helps
            to minimize the test in PyUnicode_IS_READY(). */
         unsigned int ready:1;
+        /* Python 2: the object has an entry in the table of extras of
+           unicodeobject.c, such as the default-encoded str (defenc). */
+        unsigned int extras:1;
         /* Padding to ensure that PyUnicode_DATA() is always aligned to
            4 bytes (see issue #19537 on m68k). */
-        unsigned int :24;
+        unsigned int :23;
     } state;
     wchar_t *wstr;              /* wchar_t representation (null-terminated) */
 } PyASCIIObject;
@@ -1167,6 +1170,20 @@ PyAPI_FUNC(char *) PyUnicode_AsUTF8(PyObject *unicode);
 /* Returns "utf-8".  */
 
 PyAPI_FUNC(const char*) PyUnicode_GetDefaultEncoding(void);
+
+/* Python 2: sets the default encoding (sys.setdefaultencoding()). */
+PyAPI_FUNC(int) PyUnicode_SetDefaultEncoding(
+    const char *encoding        /* Encoding name in standard form */
+    );
+
+/* Python 2: returns a borrowed reference to the str of the unicode
+   object in the default encoding, cached with the object.  errors must
+   be NULL.  This is what the "s" format of PyArg_Parse*() returns. */
+#ifndef Py_LIMITED_API
+PyAPI_FUNC(PyObject *) _PyUnicode_AsDefaultEncodedString(
+    PyObject *unicode,
+    const char *errors);
+#endif
 
 /* --- Generic Codecs ----------------------------------------------------- */
 
