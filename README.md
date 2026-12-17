@@ -672,6 +672,19 @@ What's new in Tauthon
 
     *More info: [BPO 5845](https://bugs.python.org/issue5845)*
 
+* ### "readline.backend"
+
+    ```python
+    >>> import readline
+    >>> readline.backend
+    'readline'
+    ```
+
+    With libedit, as on macOS and the BSDs, it is `'editline'`, and
+    `parse_and_bind()` takes the lines of GNU readline there, too.
+
+    *More info: [API Docs](https://docs.python.org/3/library/readline.html#readline.backend)*
+
 * ### Compiled Python 2.7 code
 
     Tauthon runs the `.pyc` files of Python 2.7 as they are, with or without

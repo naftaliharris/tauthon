@@ -52,6 +52,17 @@ The following functions relate to the init file and user configuration:
    Execute the init line provided in the *string* argument. This calls
    :c:func:`rl_parse_and_bind` in the underlying library.
 
+   With ``editline``, lines in the syntax of GNU readline's init file that
+   bind a key to ``complete``, ``beginning-of-line``, ``end-of-line``,
+   ``previous-history``, ``next-history``, ``history-search-backward``,
+   ``history-search-forward``, ``backward-kill-word`` or ``kill-line``, as in
+   ``tab: complete``, and ``set editing-mode vi`` or ``emacs`` are translated
+   to ``editline``'s ``bind`` command.  Other lines go to ``editline`` as they
+   are.
+
+   .. versionchanged:: 2.8
+      The GNU readline syntax for these lines with ``editline``.
+
 
 .. function:: read_init_file([filename])
 
@@ -94,7 +105,12 @@ The following functions operate on a history file:
 
    Load a readline history file, and append it to the history list.
    The default filename is :file:`~/.history`.  This calls
-   :c:func:`read_history` in the underlying library.
+   :c:func:`read_history` in the underlying library.  A named file may be in
+   the format of GNU readline or of ``editline`` with either library;
+   :func:`write_history_file` writes the format of the library in use.
+
+   .. versionchanged:: 2.8
+      Reads the history files of the other library.
 
 
 .. function:: write_history_file([filename])

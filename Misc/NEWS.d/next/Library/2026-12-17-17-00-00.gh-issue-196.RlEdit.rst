@@ -1,0 +1,4 @@
+With libedit, :func:`readline.parse_and_bind` translates GNU readline's
+``key: function`` lines for the functions both libraries have, as in
+``tab: complete``, and ``set editing-mode``; :func:`readline.read_history_file`
+reads the history files of GNU readline and of libedit with either library.
