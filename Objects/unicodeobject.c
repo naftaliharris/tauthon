@@ -197,6 +197,119 @@ _PyUnicodeWriter_WriteCharInline(_PyUnicodeWriter *writer, Py_UCS4 ch);
    shared as well. */
 static PyObject *unicode_latin1[256] = {NULL};
 
+/* Python 2: the default encoding for converting between str and unicode,
+   "ascii" unless sys.setdefaultencoding() changes it. */
+static char unicode_default_encoding[100 + 1] = "ascii";
+
+/* Python 2: extras that most unicode objects never need.  They are in a table
+   keyed by the address of the object, so that not every object has to pay for
+   them.  This is where the default-encoded str is (defenc, a member of
+   PyUnicodeObject in Python 2.7).  state.extras is set while an object has an
+   entry. */
+typedef struct {
+    PyObject *key;
+    PyObject *defenc;
+} unicode_extras_entry;
+
+#define EXTRAS_DUMMY ((PyObject *)1)
+static unicode_extras_entry *extras_table = NULL;
+static size_t extras_mask = 0;   /* size of the table - 1 */
+static size_t extras_used = 0;   /* live entries */
+static size_t extras_fill = 0;   /* live and deleted entries */
+
+static size_t
+extras_hash(PyObject *op)
+{
+    /* objects are aligned: drop the low bits, then mix (Fibonacci) */
+    size_t h = (size_t)((Py_uintptr_t)op >> 3);
+    return h * (size_t)2654435761UL;
+}
+
+static unicode_extras_entry *
+extras_lookup(PyObject *op)
+{
+    size_t i;
+    if (extras_table == NULL)
+        return NULL;
+    i = extras_hash(op) & extras_mask;
+    for (;;) {
+        unicode_extras_entry *e = &extras_table[i];
+        if (e->key == op)
+            return e;
+        if (e->key == NULL)
+            return NULL;
+        i = (i + 1) & extras_mask;
+    }
+}
+
+static int
+extras_resize(size_t size)
+{
+    unicode_extras_entry *old = extras_table, *table;
+    size_t i, oldsize = extras_table ? extras_mask + 1 : 0;
+
+    table = PyMem_Malloc(size * sizeof(unicode_extras_entry));
+    if (table == NULL) {
+        PyErr_NoMemory();
+        return -1;
+    }
+    memset(table, 0, size * sizeof(unicode_extras_entry));
+    extras_table = table;
+    extras_mask = size - 1;
+    extras_fill = extras_used;
+    for (i = 0; i < oldsize; i++) {
+        if (old[i].key != NULL && old[i].key != EXTRAS_DUMMY) {
+            size_t j = extras_hash(old[i].key) & extras_mask;
+            while (table[j].key != NULL)
+                j = (j + 1) & extras_mask;
+            table[j] = old[i];
+        }
+    }
+    PyMem_Free(old);
+    return 0;
+}
+
+static unicode_extras_entry *
+extras_insert(PyObject *op)
+{
+    unicode_extras_entry *e;
+    size_t i;
+
+    assert(!_PyUnicode_STATE(op).extras);
+    if (extras_table == NULL || (extras_fill + 1) * 3 >= (extras_mask + 1) * 2) {
+        size_t size = 64;
+        while (size <= (extras_used + 1) * 4)
+            size <<= 1;
+        if (extras_resize(size) < 0)
+            return NULL;
+    }
+    i = extras_hash(op) & extras_mask;
+    while (extras_table[i].key != NULL && extras_table[i].key != EXTRAS_DUMMY)
+        i = (i + 1) & extras_mask;
+    e = &extras_table[i];
+    if (e->key == NULL)
+        extras_fill++;
+    extras_used++;
+    e->key = op;
+    e->defenc = NULL;
+    _PyUnicode_STATE(op).extras = 1;
+    return e;
+}
+
+/* Drop the extras of op, when it dies or its content changes. */
+static void
+extras_clear(PyObject *op)
+{
+    unicode_extras_entry *e = extras_lookup(op);
+    assert(_PyUnicode_STATE(op).extras);
+    _PyUnicode_STATE(op).extras = 0;
+    if (e == NULL)
+        return;
+    e->key = EXTRAS_DUMMY;
+    extras_used--;
+    Py_CLEAR(e->defenc);
+}
+
 /* Fast detection of the most frequent whitespace characters */
 const unsigned char _Py_ascii_whitespace[] = {
     0, 0, 0, 0, 0, 0, 0, 0,
@@ -699,6 +812,10 @@ resize_compact(PyObject *unicode, Py_ssize_t length)
     Py_ssize_t old_length = _PyUnicode_LENGTH(unicode);
 #endif
 
+    /* The content changes and the object may move, so drop the extras. */
+    if (_PyUnicode_STATE(unicode).extras)
+        extras_clear(unicode);
+
     assert(unicode_modifiable(unicode));
     assert(PyUnicode_IS_READY(unicode));
     assert(PyUnicode_IS_COMPACT(unicode));
@@ -759,6 +876,10 @@ resize_inplace(PyObject *unicode, Py_ssize_t length)
     Py_ssize_t new_size;
     assert(!PyUnicode_IS_COMPACT(unicode));
     assert(Py_REFCNT(unicode) == 1);
+
+    /* The content changes, so drop the extras. */
+    if (_PyUnicode_STATE(unicode).extras)
+        extras_clear(unicode);
 
     if (PyUnicode_IS_READY(unicode)) {
         Py_ssize_t char_size;
@@ -906,6 +1027,7 @@ _PyUnicode_New(Py_ssize_t length)
     _PyUnicode_STATE(unicode).compact = 0;
     _PyUnicode_STATE(unicode).ready = 0;
     _PyUnicode_STATE(unicode).ascii = 0;
+    _PyUnicode_STATE(unicode).extras = 0;
     _PyUnicode_DATA_ANY(unicode) = NULL;
     _PyUnicode_LENGTH(unicode) = 0;
     _PyUnicode_UTF8(unicode) = NULL;
@@ -1106,6 +1228,7 @@ PyUnicode_New(Py_ssize_t size, Py_UCS4 maxchar)
     _PyUnicode_STATE(unicode).compact = 1;
     _PyUnicode_STATE(unicode).ready = 1;
     _PyUnicode_STATE(unicode).ascii = is_ascii;
+    _PyUnicode_STATE(unicode).extras = 0;
     if (is_ascii) {
         ((char*)data)[size] = 0;
         _PyUnicode_WSTR(unicode) = NULL;
@@ -1589,6 +1712,8 @@ unicode_dealloc(PyObject *unicode)
         Py_FatalError("Inconsistent interned string state.");
     }
 
+    if (_PyUnicode_STATE(unicode).extras)
+        extras_clear(unicode);
     if (_PyUnicode_HAS_WSTR_MEMORY(unicode))
         PyObject_DEL(_PyUnicode_WSTR(unicode));
     if (_PyUnicode_HAS_UTF8_MEMORY(unicode))
@@ -2971,6 +3096,10 @@ PyUnicode_Decode(const char *s,
     Py_buffer info;
     char lower[11];  /* Enough for any encoding shortcut */
 
+    /* Python 2: the default encoding */
+    if (encoding == NULL)
+        encoding = PyUnicode_GetDefaultEncoding();
+
     /* Shortcuts for common default encodings */
     if (_Py_normalize_encoding(encoding, lower, sizeof(lower))) {
         if ((strcmp(lower, "utf-8") == 0) ||
@@ -3124,6 +3253,10 @@ PyUnicode_AsEncodedString(PyObject *unicode,
         PyErr_BadArgument();
         return NULL;
     }
+
+    /* Python 2: the default encoding */
+    if (encoding == NULL)
+        encoding = PyUnicode_GetDefaultEncoding();
 
     /* Shortcuts for common default encodings */
     if (_Py_normalize_encoding(encoding, lower, sizeof(lower))) {
@@ -3526,7 +3659,49 @@ PyUnicode_WriteChar(PyObject *unicode, Py_ssize_t index, Py_UCS4 ch)
 const char *
 PyUnicode_GetDefaultEncoding(void)
 {
-    return "utf-8";
+    return unicode_default_encoding;
+}
+
+int
+PyUnicode_SetDefaultEncoding(const char *encoding)
+{
+    PyObject *v;
+
+    /* Make sure the encoding is valid. As side effect, this also
+       loads the encoding into the codec registry cache. */
+    v = _PyCodec_Lookup(encoding);
+    if (v == NULL)
+        return -1;
+    Py_DECREF(v);
+    strncpy(unicode_default_encoding,
+            encoding,
+            sizeof(unicode_default_encoding) - 1);
+    return 0;
+}
+
+PyObject *
+_PyUnicode_AsDefaultEncodedString(PyObject *unicode, const char *errors)
+{
+    unicode_extras_entry *e;
+    PyObject *v;
+
+    if (_PyUnicode_STATE(unicode).extras) {
+        e = extras_lookup(unicode);
+        if (e != NULL && e->defenc != NULL)
+            return e->defenc;
+    }
+    v = PyUnicode_AsEncodedString(unicode, NULL, errors);
+    if (v == NULL || errors != NULL)
+        return v;
+    /* Cache the str with the object, since callers borrow it */
+    e = _PyUnicode_STATE(unicode).extras ? extras_lookup(unicode)
+                                         : extras_insert(unicode);
+    if (e == NULL) {
+        Py_DECREF(v);
+        return NULL;
+    }
+    e->defenc = v;
+    return v;
 }
 
 /* create or adjust a UnicodeDecodeError */
@@ -13915,6 +14090,7 @@ unicode_subtype_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
     _PyUnicode_STATE(self).compact = 0;
     _PyUnicode_STATE(self).ascii = _PyUnicode_STATE(unicode).ascii;
     _PyUnicode_STATE(self).ready = 1;
+    _PyUnicode_STATE(self).extras = 0;
     _PyUnicode_WSTR(self) = NULL;
     _PyUnicode_UTF8_LENGTH(self) = 0;
     _PyUnicode_UTF8(self) = NULL;
@@ -14096,6 +14272,11 @@ _PyUnicode_Fini(void)
     for (i = 0; i < 256; i++)
         Py_CLEAR(unicode_latin1[i]);
     (void)PyUnicode_ClearFreeList();
+    if (extras_used == 0) {
+        PyMem_Free(extras_table);
+        extras_table = NULL;
+        extras_mask = extras_fill = 0;
+    }
 }
 
 void
