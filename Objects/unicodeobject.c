@@ -7206,7 +7206,7 @@ charmap_decode_mapping(const char *s,
         ch = *s;
 
         /* Get mapping (char ordinal -> integer, Unicode char or None) */
-        key = PyLong_FromLong((long)ch);
+        key = PyInt_FromLong((long)ch);
         if (key == NULL)
             goto onError;
 
@@ -7224,8 +7224,8 @@ charmap_decode_mapping(const char *s,
         /* Apply mapping */
         if (item == Py_None)
             goto Undefined;
-        if (PyLong_Check(item)) {
-            long value = PyLong_AS_LONG(item);
+        if (PyInt_Check(item)) {
+            long value = PyInt_AS_LONG(item);
             if (value == 0xFFFE)
                 goto Undefined;
             if (value < 0 || value > MAX_UNICODE) {
@@ -7335,7 +7335,7 @@ static PyObject*
 encoding_map_size(PyObject *obj, PyObject* args)
 {
     struct encoding_map *map = (struct encoding_map*)obj;
-    return PyLong_FromLong(sizeof(*map) - 1 + 16*map->count2 +
+    return PyInt_FromLong(sizeof(*map) - 1 + 16*map->count2 +
                            128*map->count3);
 }
 
@@ -7454,8 +7454,8 @@ PyUnicode_BuildEncodingMap(PyObject* string)
         if (!result)
             return NULL;
         for (i = 0; i < length; i++) {
-            key = PyLong_FromLong(PyUnicode_READ(kind, data, i));
-            value = PyLong_FromLong(i);
+            key = PyInt_FromLong(PyUnicode_READ(kind, data, i));
+            value = PyInt_FromLong(i);
             if (!key || !value)
                 goto failed1;
             if (PyDict_SetItem(result, key, value) == -1)
@@ -7542,7 +7542,7 @@ encoding_map_lookup(Py_UCS4 c, PyObject *mapping)
 static PyObject *
 charmapencode_lookup(Py_UCS4 c, PyObject *mapping)
 {
-    PyObject *w = PyLong_FromLong((long)c);
+    PyObject *w = PyInt_FromLong((long)c);
     PyObject *x;
 
     if (w == NULL)
@@ -7561,8 +7561,8 @@ charmapencode_lookup(Py_UCS4 c, PyObject *mapping)
     }
     else if (x == Py_None)
         return x;
-    else if (PyLong_Check(x)) {
-        long value = PyLong_AS_LONG(x);
+    else if (PyInt_Check(x)) {
+        long value = PyInt_AS_LONG(x);
         if (value < 0 || value > 255) {
             PyErr_SetString(PyExc_TypeError,
                             "character mapping must be in range(256)");
@@ -7632,7 +7632,7 @@ charmapencode_output(Py_UCS4 c, PyObject *mapping,
         Py_DECREF(rep);
         return enc_FAILED;
     } else {
-        if (PyLong_Check(rep)) {
+        if (PyInt_Check(rep)) {
             Py_ssize_t requiredsize = *outpos+1;
             if (outsize<requiredsize)
                 if (charmapencode_resize(outobj, outpos, requiredsize)) {
@@ -7640,7 +7640,7 @@ charmapencode_output(Py_UCS4 c, PyObject *mapping,
                     return enc_EXCEPTION;
                 }
             outstart = PyBytes_AS_STRING(*outobj);
-            outstart[(*outpos)++] = (char)PyLong_AS_LONG(rep);
+            outstart[(*outpos)++] = (char)PyInt_AS_LONG(rep);
         }
         else {
             const char *repchars = PyBytes_AS_STRING(rep);
@@ -8002,7 +8002,7 @@ unicode_translate_call_errorhandler(const char *errors,
 static int
 charmaptranslate_lookup(Py_UCS4 c, PyObject *mapping, PyObject **result)
 {
-    PyObject *w = PyLong_FromLong((long)c);
+    PyObject *w = PyInt_FromLong((long)c);
     PyObject *x;
 
     if (w == NULL)
@@ -8022,12 +8022,12 @@ charmaptranslate_lookup(Py_UCS4 c, PyObject *mapping, PyObject **result)
         *result = x;
         return 0;
     }
-    else if (PyLong_Check(x)) {
-        long value = PyLong_AS_LONG(x);
+    else if (PyInt_Check(x)) {
+        long value = PyInt_AS_LONG(x);
         long max = PyUnicode_GetMax();
         if (value < 0 || value > max) {
             PyErr_Format(PyExc_TypeError,
-                         "character mapping must be in range(0x%x)", max+1);
+                         "character mapping must be in range(0x%lx)", max+1);
             Py_DECREF(x);
             return -1;
         }
@@ -8088,9 +8088,9 @@ charmaptranslate_output(PyObject *input, Py_ssize_t ipos,
     }
     else if (*res==Py_None)
         ;
-    else if (PyLong_Check(*res)) {
+    else if (PyInt_Check(*res)) {
         /* no overflow check, because we know that the space is enough */
-        (*output)[(*opos)++] = (Py_UCS4)PyLong_AS_LONG(*res);
+        (*output)[(*opos)++] = (Py_UCS4)PyInt_AS_LONG(*res);
     }
     else if (PyUnicode_Check(*res)) {
         Py_ssize_t repsize;
@@ -10613,7 +10613,7 @@ unicode_count(PyObject *self, PyObject *args)
     kind2 = PyUnicode_KIND(substring);
     if (kind2 > kind1) {
         Py_DECREF(substring);
-        return PyLong_FromLong(0);
+        return PyInt_FromLong(0);
     }
     kind = kind1;
     buf1 = PyUnicode_DATA(self);
@@ -10651,7 +10651,7 @@ unicode_count(PyObject *self, PyObject *args)
         assert(0); iresult = 0;
     }
 
-    result = PyLong_FromSsize_t(iresult);
+    result = PyInt_FromSsize_t(iresult);
 
     if (kind2 != kind)
         PyMem_Free(buf2);
@@ -10810,7 +10810,7 @@ unicode_find(PyObject *self, PyObject *args)
     if (result == -2)
         return NULL;
 
-    return PyLong_FromSsize_t(result);
+    return PyInt_FromSsize_t(result);
 }
 
 static PyObject *
@@ -10929,7 +10929,7 @@ unicode_index(PyObject *self, PyObject *args)
         return NULL;
     }
 
-    return PyLong_FromSsize_t(result);
+    return PyInt_FromSsize_t(result);
 }
 
 PyDoc_STRVAR(islower__doc__,
@@ -11928,7 +11928,7 @@ unicode_rfind(PyObject *self, PyObject *args)
     if (result == -2)
         return NULL;
 
-    return PyLong_FromSsize_t(result);
+    return PyInt_FromSsize_t(result);
 }
 
 PyDoc_STRVAR(rindex__doc__,
@@ -11969,7 +11969,7 @@ unicode_rindex(PyObject *self, PyObject *args)
         return NULL;
     }
 
-    return PyLong_FromSsize_t(result);
+    return PyInt_FromSsize_t(result);
 }
 
 PyDoc_STRVAR(rjust__doc__,
@@ -12873,7 +12873,7 @@ unicode__sizeof__(PyObject *v)
     if (_PyUnicode_HAS_UTF8_MEMORY(v))
         size += PyUnicode_UTF8_LENGTH(v) + 1;
 
-    return PyLong_FromSsize_t(size);
+    return PyInt_FromSsize_t(size);
 }
 
 PyDoc_STRVAR(sizeof__doc__,
