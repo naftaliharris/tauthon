@@ -27,6 +27,23 @@ class DbmTestCase(unittest.TestCase):
         self.assertRaises(KeyError, lambda: self.d['xxx'])
         self.d.close()
 
+    def test_keys_of_large_values(self):
+        # The ndbm of macOS and the BSDs cannot always list the keys of
+        # values larger than 4 KB; keys() must raise dbm.error then, not
+        # SystemError, or return only keys that were stored.
+        self.d = dbm.open(self.filename, 'c')
+        stored = set()
+        for k in range(200):
+            self.d['k%d' % k] = 'x' * (4096 + k * 300)
+            stored.add('k%d' % k)
+        try:
+            keys = self.d.keys()
+        except dbm.error:
+            pass
+        else:
+            self.assertLessEqual(set(keys), stored)
+        self.d.close()
+
     def test_modes(self):
         for mode in ['r', 'rw', 'w', 'n']:
             try:

@@ -1,0 +1,3 @@
+``dbm.keys()`` raises :exc:`dbm.error` instead of :exc:`SystemError` when the
+ndbm library returns a key with a negative size, as the ndbm of macOS and the
+BSDs does for databases with values larger than 4 KB.
