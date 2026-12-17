@@ -10869,13 +10869,24 @@ unicode_getitem(PyObject *self, Py_ssize_t index)
     return unicode_char(ch);
 }
 
-/* Believe it or not, this produces the same value for ASCII strings
-   as bytes_hash(). */
+/* Python 2: since unicode objects compare equal to their ASCII str
+   counterparts, the hash is that of str (string_hash()) over the code
+   points, so that str and unicode behave in the same way as dictionary
+   keys. */
+#define HASH_LOOP(TYPE)                                 \
+    do {                                                \
+        const TYPE *p = (const TYPE *)data;             \
+        x ^= (Py_uhash_t)p[0] << 7;                     \
+        for (i = 0; i < len; i++)                       \
+            x = (1000003*x) ^ (Py_uhash_t)p[i];         \
+    } while (0)
+
 static Py_hash_t
 unicode_hash(PyObject *self)
 {
-    Py_ssize_t len;
+    Py_ssize_t len, i;
     Py_uhash_t x;  /* Unsigned for defined overflow behavior. */
+    void *data;
 
 #ifdef Py_DEBUG
     assert(_Py_HashSecret_Initialized);
@@ -10893,11 +10904,27 @@ unicode_hash(PyObject *self)
         _PyUnicode_HASH(self) = 0;
         return 0;
     }
-    x = _Py_HashBytes(PyUnicode_DATA(self),
-                      PyUnicode_GET_LENGTH(self) * PyUnicode_KIND(self));
-    _PyUnicode_HASH(self) = x;
-    return x;
+    data = PyUnicode_DATA(self);
+    x = (Py_uhash_t)_Py_HashSecret.prefix;
+    switch (PyUnicode_KIND(self)) {
+    case PyUnicode_1BYTE_KIND:
+        HASH_LOOP(Py_UCS1);
+        break;
+    case PyUnicode_2BYTE_KIND:
+        HASH_LOOP(Py_UCS2);
+        break;
+    default:
+        HASH_LOOP(Py_UCS4);
+        break;
+    }
+    x ^= (Py_uhash_t)len;
+    x ^= (Py_uhash_t)_Py_HashSecret.suffix;
+    if (x == (Py_uhash_t)-1)
+        x = (Py_uhash_t)-2;
+    _PyUnicode_HASH(self) = (Py_hash_t)x;
+    return (Py_hash_t)x;
 }
+#undef HASH_LOOP
 
 PyDoc_STRVAR(index__doc__,
              "S.index(sub[, start[, end]]) -> int\n\
