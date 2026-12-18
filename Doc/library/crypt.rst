@@ -39,14 +39,80 @@ or with a compiler that cannot hide the symbols of the copy
    The copy of libxcrypt for the methods the system lacks.
 
 
-.. function:: crypt(word, salt)
+Hashing Methods
+---------------
+
+.. versionadded:: 2.8
+   As in Python 3.3.
+
+The :mod:`crypt` module defines the list of hashing methods (not all methods
+are available on all platforms):
+
+.. data:: METHOD_SHA512
+
+   A Modular Crypt Format method with 16 character salt and 86 character
+   hash based on the SHA-512 hash function.  This is the strongest method.
+
+.. data:: METHOD_SHA256
+
+   Another Modular Crypt Format method with 16 character salt and 43
+   character hash based on the SHA-256 hash function.
+
+.. data:: METHOD_BLOWFISH
+
+   Another Modular Crypt Format method with 22 character salt and 31
+   character hash based on the Blowfish cipher.
+
+.. data:: METHOD_MD5
+
+   Another Modular Crypt Format method with 8 character salt and 22
+   character hash based on the MD5 hash function.
+
+.. data:: METHOD_CRYPT
+
+   The traditional method with a 2 character salt and 13 characters of
+   hash.  This is the weakest method.
+
+
+Module Attributes
+-----------------
+
+.. versionadded:: 2.8
+   As in Python 3.3.
+
+.. attribute:: methods
+
+   A list of available password hashing algorithms, as
+   ``crypt.METHOD_*`` objects.  This list is sorted from strongest to
+   weakest.
+
+
+Module Functions
+----------------
+
+The :mod:`crypt` module defines the following functions:
+
+.. function:: crypt(word, salt=None)
 
    *word* will usually be a user's password as typed at a prompt or  in a graphical
-   interface.  *salt* is usually a random two-character string which will be used
-   to perturb the DES algorithm in one of 4096 ways.  The characters in *salt* must
-   be in the set ``[./a-zA-Z0-9]``.  Returns the hashed password as a string, which
-   will be composed of characters from the same alphabet as the salt (the first two
-   characters represent the salt itself).
+   interface.  The optional *salt* is either a string as returned from
+   :func:`mksalt`, one of the ``crypt.METHOD_*`` values (though not all
+   may be available on all platforms), or a full encrypted password
+   including salt, as returned by this function.  If *salt* is not
+   provided, the strongest method available in :attr:`methods` will be used.
+
+   Checking a password is usually done by passing the plain-text password
+   as *word* and the full results of a previous :func:`crypt` call,
+   which should be the same as the results of this call.
+
+   *salt* (either a random 2 or 16 character string, possibly prefixed with
+   ``$digit$`` to indicate the method) which will be used to perturb the
+   encryption algorithm.  The characters in *salt* must be in the set
+   ``[./a-zA-Z0-9]``, with the exception of Modular Crypt Format which
+   prefixes a ``$digit$``.
+
+   Returns the hashed password as a string, which will be composed of
+   characters from the same alphabet as the salt.
 
    .. index:: single: crypt(3)
 
@@ -54,19 +120,61 @@ or with a compiler that cannot hide the symbols of the copy
    different sizes in the *salt*, it is recommended to use  the full crypted
    password as salt when checking for a password.
 
-A simple example illustrating typical use::
+   .. versionchanged:: 2.8
+      *salt* is optional and may be a ``crypt.METHOD_*`` value, as in Python
+      3.3.
 
-   import crypt, getpass, pwd
+
+.. function:: mksalt(method=None, *, rounds=None)
+
+   Return a randomly generated salt of the specified method.  If no
+   *method* is given, the strongest method available in :attr:`methods` is
+   used.
+
+   The return value is a string suitable for passing as the *salt* argument
+   to :func:`crypt`.
+
+   *rounds* specifies the number of rounds for ``METHOD_SHA256``,
+   ``METHOD_SHA512`` and ``METHOD_BLOWFISH``.
+   For ``METHOD_SHA256`` and ``METHOD_SHA512`` it must be an integer between
+   ``1000`` and ``999_999_999``, the default is ``5000``.  For
+   ``METHOD_BLOWFISH`` it must be a power of two between ``16`` (2\ :sup:`4`)
+   and ``2_147_483_648`` (2\ :sup:`31`), the default is ``4096``
+   (2\ :sup:`12`).
+
+   .. versionadded:: 2.8
+      As in Python 3.7.
+
+
+Examples
+--------
+
+A simple example illustrating typical use (a constant-time comparison
+operation is needed to limit exposure to timing attacks.
+:func:`hmac.compare_digest` is suitable for this purpose)::
+
+   import pwd
+   import crypt
+   import getpass
+   from hmac import compare_digest as compare_hash
 
    def login():
-       username = raw_input('Python login:')
+       username = raw_input('Python login: ')
        cryptedpasswd = pwd.getpwnam(username)[1]
        if cryptedpasswd:
            if cryptedpasswd == 'x' or cryptedpasswd == '*':
-               raise NotImplementedError(
-                   "Sorry, currently no support for shadow passwords")
+               raise ValueError('no support for shadow passwords')
            cleartext = getpass.getpass()
-           return crypt.crypt(cleartext, cryptedpasswd) == cryptedpasswd
+           return compare_hash(crypt.crypt(cleartext, cryptedpasswd), cryptedpasswd)
        else:
-           return 1
+           return True
 
+To generate a hash of a password using the strongest available method and
+check it against the original::
+
+   import crypt
+   from hmac import compare_digest as compare_hash
+
+   hashed = crypt.crypt(plaintext)
+   if not compare_hash(hashed, crypt.crypt(plaintext, hashed)):
+       raise ValueError("hashed version doesn't validate against original")

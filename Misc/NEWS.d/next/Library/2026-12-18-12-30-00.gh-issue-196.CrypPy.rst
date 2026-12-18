@@ -1,0 +1,5 @@
+The :mod:`crypt` module has ``crypt.methods``, :func:`crypt.mksalt`, the
+``METHOD_*`` constants and an optional *salt* of :func:`crypt.crypt`, from
+CPython 3.12. The methods are probed when they are first used, so code that
+calls ``crypt()`` with a salt pays nothing for them. The C module is now
+``_crypt``, as in Python 3.
