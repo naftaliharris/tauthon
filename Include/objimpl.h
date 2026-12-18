@@ -98,6 +98,16 @@ PyAPI_FUNC(void *) PyObject_Malloc(size_t);
 PyAPI_FUNC(void *) PyObject_Realloc(void *, size_t);
 PyAPI_FUNC(void) PyObject_Free(void *);
 
+/* Tauthon: the allocator for unicode objects.  They have their own pools, so
+   that the switch to Python 2.7 ABI mode can find them all.
+   _PyObject_UnicodePoolLimit() is the largest request that fits these pools,
+   or 0 if there are none (without pymalloc or under Valgrind). */
+PyAPI_FUNC(void *) _PyObject_UnicodeMalloc(size_t);
+PyAPI_FUNC(void *) _PyObject_UnicodeRealloc(void *, size_t);
+PyAPI_FUNC(void) _PyObject_UnicodeFree(void *);
+PyAPI_FUNC(size_t) _PyObject_UnicodePoolLimit(void);
+PyAPI_FUNC(int) _PyObject_VisitUnicodePools(visitproc, void *);
+
 
 /* Macros */
 #ifdef WITH_PYMALLOC
