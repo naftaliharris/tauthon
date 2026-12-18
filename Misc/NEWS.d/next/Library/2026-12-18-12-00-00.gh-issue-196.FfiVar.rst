@@ -1,0 +1,5 @@
+:mod:`ctypes` passes the arguments beyond ``argtypes`` with C's default
+argument promotions, as a C compiler does for a variadic function: a
+``c_float`` as ``double`` and the integer types smaller than ``int`` as
+``int``.  With libffi 3.4 and later, calls such as ``snprintf`` with a
+``c_short`` raised ``RuntimeError``, and a ``c_float`` was read wrongly.

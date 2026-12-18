@@ -1572,6 +1572,14 @@ They are instances of a private class:
       tuple; functions using the C calling convention accept additional,
       unspecified arguments as well.
 
+      Such additional arguments are passed as C passes the variable
+      arguments of a function like :c:func:`printf`: a :class:`c_float` as
+      a :class:`c_double`, and the integer types smaller than :class:`c_int`
+      as :class:`c_int`.
+
+      .. versionchanged:: 2.8
+         Additional arguments of these types used to be passed unchanged.
+
       When a foreign function is called, each actual argument is passed to the
       :meth:`from_param` class method of the items in the :attr:`argtypes`
       tuple, this method allows adapting the actual argument to an object that

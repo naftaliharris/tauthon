@@ -753,6 +753,44 @@ static int ConvParam(PyObject *obj, Py_ssize_t index, struct argument *pa)
 }
 
 
+/*
+ * An argument beyond argtypes goes to the "..." of a variadic function.
+ * It gets the default argument promotions, as from a C compiler, since
+ * the function reads a float as double and the integers smaller than int
+ * as int.  libffi 3.4 and later refuse the smaller types in
+ * ffi_prep_cif_var().
+ */
+static void promote_variadic(struct argument *pa)
+{
+    float f;
+    int i;
+
+    switch (pa->ffi_type->type) {
+    case FFI_TYPE_FLOAT:
+        f = pa->value.f;
+        pa->value.d = f;
+        pa->ffi_type = &ffi_type_double;
+        return;
+    case FFI_TYPE_SINT8:
+        i = *(signed char *)&pa->value;
+        break;
+    case FFI_TYPE_UINT8:
+        i = *(unsigned char *)&pa->value;
+        break;
+    case FFI_TYPE_SINT16:
+        i = pa->value.h;
+        break;
+    case FFI_TYPE_UINT16:
+        i = (unsigned short)pa->value.h;
+        break;
+    default:
+        return;
+    }
+    pa->value.i = i;
+    pa->ffi_type = &ffi_type_sint;
+}
+
+
 ffi_type *_ctypes_get_ffi_type(PyObject *obj)
 {
     StgDictObject *dict;
@@ -1237,6 +1275,10 @@ PyObject *_ctypes_callproc(PPROC pProc,
                 _ctypes_extend_error(PyExc_ArgError, "argument %d: ", i+1);
                 goto cleanup; /* leaking ? */
             }
+            /* with argtypes, more arguments mean a variadic function, as
+               in _call_function_pointer() */
+            if (argtype_count)
+                promote_variadic(pa);
         }
     }
 
