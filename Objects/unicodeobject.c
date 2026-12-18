@@ -4209,6 +4209,19 @@ unicode_widen(PyObject *unicode)
     return unicode;
 }
 
+/* Tauthon: may code outside this file change the characters of unicode in
+   place, as Python 2.7 code did with a fresh string?  The string must be
+   ready, only the caller may have a reference, and there must be no hash,
+   default-encoded str, UTF-8 or Py_UNICODE copy that would miss the change. */
+int
+_PyUnicode_Modifiable(PyObject *unicode)
+{
+    return PyUnicode_Check(unicode) && PyUnicode_IS_READY(unicode) &&
+           unicode_modifiable(unicode) &&
+           !_PyUnicode_STATE(unicode).extras &&
+           !_PyUnicode_HAS_UTF8_MEMORY(unicode);
+}
+
 int
 _PyUnicode_EnterABI27(void)
 {

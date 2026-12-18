@@ -2960,6 +2960,26 @@ class IncrementalNewlineDecoderTest(unittest.TestCase):
         decoder = self.IncrementalNewlineDecoder(decoder, translate=0)
         self.assertEqual(decoder.decode(b"\r\r\n"), "\r\r\n")
 
+    def test_wide_characters(self):
+        # U+300D and U+010D contain a \r byte.  A string that is also
+        # referenced elsewhere must not change.
+        for text in (u"\u300d\u010d\n" * 50, u"\U0001f468\u200d\n" * 50):
+            for translate in (False, True):
+                decoder = self.IncrementalNewlineDecoder(None, translate)
+                self.assertEqual(decoder.decode(text, final=True), text)
+                self.assertEqual(decoder.newlines, u"\n")
+        text = u"\u300d\r\n\u010d\r\U0001f468\n" * 50
+        shared = text[:]
+        decoder = self.IncrementalNewlineDecoder(None, translate=True)
+        self.assertEqual(decoder.decode(shared, final=True),
+                         text.replace(u"\r\n", u"\n").replace(u"\r", u"\n"))
+        self.assertEqual(shared, text)
+        self.assertEqual(decoder.newlines, (u"\r", u"\n", u"\r\n"))
+        raw = self.BytesIO(text.encode("utf-8"))
+        textio = self.TextIOWrapper(raw, encoding="utf-8")
+        self.assertEqual(textio.read(),
+                         text.replace(u"\r\n", u"\n").replace(u"\r", u"\n"))
+
 class CIncrementalNewlineDecoderTest(IncrementalNewlineDecoderTest):
     pass
 
