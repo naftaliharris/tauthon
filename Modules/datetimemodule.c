@@ -2566,7 +2566,7 @@ date_format(PyDateTime_Date *self, PyObject *args)
             return PyObject_Str((PyObject *)self);
     } else if (PyUnicode_Check(format)) {
         /* If format is zero length, return str(self) */
-        if (PyUnicode_GET_SIZE(format) == 0)
+        if (PyUnicode_GetLength(format) == 0)
             return PyObject_Unicode((PyObject *)self);
     } else {
         PyErr_Format(PyExc_ValueError,
