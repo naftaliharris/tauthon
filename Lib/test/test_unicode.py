@@ -2348,6 +2348,44 @@ class CAPITest(unittest.TestCase):
             '''
         script_helper.assert_python_ok('-c', code)
 
+    def test_abi27_surrogate_pairs(self):
+        # Tauthon: for an extension compiled for Python 2.7 with a 2-byte
+        # Py_UNICODE, the halves of a surrogate pair from separate strings
+        # become one character where they meet.  With a 4-byte Py_UNICODE they
+        # stay apart.  Both are as in Python 2.7.
+        test_support.import_module('ctypes')
+        from test.support import script_helper
+        code = r'''if 1:
+            import array
+            from ctypes import pythonapi, py_object, c_ssize_t
+            width = array.array('u').itemsize
+            def api(name, *argtypes):
+                f = getattr(pythonapi, 'PyUnicodeUCS%d_%s' % (width, name))
+                f.restype = py_object
+                f.argtypes = argtypes
+                return f
+            join = api('Join', py_object, py_object)
+            concat = api('Concat', py_object, py_object)
+            replace = api('Replace', py_object, py_object, py_object,
+                          c_ssize_t)
+            format = api('Format', py_object, py_object)
+            hi, lo = u'\ud83d', u'\ude00'
+            pair = u'\U0001f600' if width == 2 else hi + lo
+            cases = [
+                (join(u'', [u'a', hi, lo, u'b']), u'a' + pair + u'b'),
+                (join(u'', [u'\u20ac' * 3 + hi, lo]), u'\u20ac' * 3 + pair),
+                (concat(u'a' + hi, lo), u'a' + pair),
+                (concat(u'\U00010348' + hi, lo), u'\U00010348' + pair),
+                (replace(u'x' + lo, u'x', hi, -1), pair),
+                (format(u'%s%s', (hi, lo)), pair),
+                (join(u'', [hi, u'-', lo]), hi + u'-' + lo),
+                (concat(lo, hi), lo + hi),
+                (join(u'', [u'abc', u'd']), u'abcd')]
+            for i, (got, expected) in enumerate(cases):
+                assert got == expected, (i, got, expected)
+            '''
+        script_helper.assert_python_ok('-c', code)
+
     @test_support.cpython_only
     def test_legacy_keeps_buffer(self):
         # A string filled by Python 2 code keeps its Py_UNICODE buffer as its
