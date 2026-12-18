@@ -720,9 +720,12 @@ always available.
 
 .. data:: maxunicode
 
-   An integer giving the largest supported code point for a Unicode character.  The
-   value of this depends on the configuration option that specifies whether Unicode
-   characters are stored as UCS-2 or UCS-4.
+   An integer giving the largest supported code point for a Unicode character,
+   ``0x10FFFF`` (``1114111`` in decimal).
+
+   .. versionchanged:: 2.8
+      Before :pep:`393`, the value of this depended on the configuration option
+      that specified whether Unicode characters were stored as UCS-2 or UCS-4.
 
 
 .. data:: meta_path
