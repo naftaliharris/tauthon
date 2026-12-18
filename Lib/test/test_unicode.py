@@ -232,6 +232,10 @@ class UnicodeTest(
         self.assertTrue(u'abc' < 'abcd')
         self.assertTrue('abc' < u'abcd')
         self.assertTrue(u'abc' < u'abcd')
+        self.assertTrue(u'\xe9' > 'abc')
+        self.assertTrue('abc' < u'\u20ac')
+        self.assertEqual(cmp(u'b', 'a'), 1)
+        self.assertEqual(cmp('a', u'\U0001f600'), -1)
 
         if 0:
             # Move these tests to a Unicode collation module test...
@@ -2049,6 +2053,28 @@ class CAPITest(unittest.TestCase):
                     got = getattr(self._filled_in(expected),
                                   name)(*args)
                     self.assertEqual(got, want, (name, args))
+
+    @test_support.cpython_only
+    def test_mixed_with_default_encoding(self):
+        # str operands are decoded with the default encoding, even if that
+        # changes ASCII.  -S keeps sys.setdefaultencoding().
+        from test.support import script_helper
+        code = r'''if 1:
+            import sys
+            x, ab = u'x', 'ab'
+            assert u'ab' == 'ab' and 'ab' in u'xaby'
+            assert x + ab == u'xab' and ab + x == u'abx'
+            sys.setdefaultencoding('utf-16-le')
+            assert u'\u6261' == 'ab' and not u'ab' == 'ab'
+            assert cmp(u'\u6261', 'ab') == 0
+            assert 'ab' in u'x\u6261y' and 'ab' not in u'xaby'
+            assert x + ab == u'x\u6261' and ab + x == u'\u6261x'
+            # encodes ASCII as is, but decodes escapes in it
+            sys.setdefaultencoding('raw_unicode_escape')
+            e = '\\u00e9'
+            assert u'\xe9' == e and e in u'x\xe9' and x + e == u'x\xe9'
+            '''
+        script_helper.assert_python_ok('-S', '-c', code)
 
     @test_support.cpython_only
     def test_all_objects(self):
