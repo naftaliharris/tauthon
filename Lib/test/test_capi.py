@@ -50,6 +50,41 @@ class CAPITest(unittest.TestCase):
                 return 42
         self.assertEqual(Matmul() @ 1, 42)
 
+    def test_metatype_of_python_27(self):
+        # SIP and Shiboken keep their own fields behind the PyHeapTypeObject
+        # of Python 2.7 and fill its slots at the offsets of 2.7, so the
+        # types that such a metatype makes have the layout of 2.7
+        class Meta(_testcapi.py27Meta):
+            pass
+        for meta in _testcapi.py27Meta, Meta:
+            C = meta('C', (object,), {'__slots__': ('a', 'b')})
+            self.assertFalse(C.__flags__ & (1 << 11))
+            self.assertEqual(C.__name__, 'C')
+            self.assertEqual(C.fields(), (2, 7))
+            c = C()
+            c.a = 1
+            c.b = [c]
+            self.assertEqual(c + c, 'nb_add of py27Meta')
+            class D(C):
+                __slots__ = ('d',)
+                def __len__(self):
+                    return 3
+                def __getitem__(self, i):
+                    return i * 2
+                def __sub__(self, other):
+                    return 'D.__sub__'
+            self.assertIs(type(D), meta)
+            d = D()
+            d.d = d
+            self.assertEqual((len(d), d[4], d - 1, d + d),
+                             (3, 8, 'D.__sub__', 'nb_add of py27Meta'))
+            D.__name__ = 'E'
+            self.assertEqual((D.__name__, D.fields()), ('E', (2, 7)))
+            D.__sub__ = lambda self, other: 'new __sub__'
+            self.assertEqual((d - 1, D.fields()), ('new __sub__', (2, 7)))
+            del C, D, c, d
+            support.gc_collect()
+
 
 @unittest.skipUnless(threading, 'Threading required for this test.')
 class TestPendingCalls(unittest.TestCase):

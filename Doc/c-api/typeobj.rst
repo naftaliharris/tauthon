@@ -525,6 +525,12 @@ type objects) *must* have the :attr:`ob_size` field.
       :c:member:`~PyNumberMethods.nb_inplace_matrix_multiply`, which Tauthon
       added.  Types built with the headers of Python 2.7 end before them.
 
+      A class whose metatype was built with the headers of 2.7, as those of
+      SIP and Shiboken are, has the :c:type:`PyHeapTypeObject` of 2.7 and
+      lacks this bit, so that the metatype finds its own fields and the slots
+      at the offsets of 2.7.  Such a class has no slots for ``@`` and
+      :keyword:`await`.
+
       .. versionadded:: 2.8
 
 

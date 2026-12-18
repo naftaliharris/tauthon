@@ -221,16 +221,36 @@ static PyMemberDef type_members[] = {
     {0}
 };
 
+/* PyHeapTypeObject as in Python 2.7, without tp_as_async, as_async and the
+   matrix multiplication slots.  A heap type has this layout, and lacks
+   Py_TPFLAGS_HAVE_TAUTHON_SLOTS, when its metatype was built with the
+   headers of 2.7, as those of SIP and Shiboken are: they keep their own
+   fields behind it and fill its slots at these offsets (see type_new()). */
+typedef struct {
+    char ht_type[offsetof(PyTypeObject, tp_as_async)];
+    char as_number[offsetof(PyNumberMethods, nb_matrix_multiply)];
+    PyMappingMethods as_mapping;
+    PySequenceMethods as_sequence;
+    PyBufferProcs as_buffer;
+    PyObject *ht_name, *ht_slots;
+} PyHeapTypeObject27;
+
+/* The name and __slots__ of a heap type, in either layout */
+#define HT_NAME(t) (*(PyType_HasFeature((t), Py_TPFLAGS_HAVE_TAUTHON_SLOTS) ? \
+                      &((PyHeapTypeObject *)(t))->ht_name : \
+                      &((PyHeapTypeObject27 *)(t))->ht_name))
+#define HT_SLOTS(t) (*(PyType_HasFeature((t), Py_TPFLAGS_HAVE_TAUTHON_SLOTS) ? \
+                       &((PyHeapTypeObject *)(t))->ht_slots : \
+                       &((PyHeapTypeObject27 *)(t))->ht_slots))
+
 static PyObject *
 type_name(PyTypeObject *type, void *context)
 {
     const char *s;
 
     if (type->tp_flags & Py_TPFLAGS_HEAPTYPE) {
-        PyHeapTypeObject* et = (PyHeapTypeObject*)type;
-
-        Py_INCREF(et->ht_name);
-        return et->ht_name;
+        Py_INCREF(HT_NAME(type));
+        return HT_NAME(type);
     }
     else {
         s = strrchr(type->tp_name, '.');
@@ -245,7 +265,6 @@ type_name(PyTypeObject *type, void *context)
 static int
 type_set_name(PyTypeObject *type, PyObject *value, void *context)
 {
-    PyHeapTypeObject* et;
     PyObject *tmp;
 
     if (!(type->tp_flags & Py_TPFLAGS_HEAPTYPE)) {
@@ -271,14 +290,12 @@ type_set_name(PyTypeObject *type, PyObject *value, void *context)
         return -1;
     }
 
-    et = (PyHeapTypeObject*)type;
-
     Py_INCREF(value);
 
-    /* Wait until et is a sane state before Py_DECREF'ing the old et->ht_name
-       value.  (Bug #16447.)  */
-    tmp = et->ht_name;
-    et->ht_name = value;
+    /* Wait until the type is in a sane state before Py_DECREF'ing the old
+       name.  (Bug #16447.)  */
+    tmp = HT_NAME(type);
+    HT_NAME(type) = value;
 
     type->tp_name = PyString_AS_STRING(value);
     Py_DECREF(tmp);
@@ -1786,7 +1803,11 @@ extra_ivars(PyTypeObject *type, PyTypeObject *base)
     size_t t_size = type->tp_basicsize;
     size_t b_size = base->tp_basicsize;
 
-    assert(t_size >= b_size); /* Else type smaller than base! */
+    /* Else type smaller than base!  But a metatype built with the headers
+       of Python 2.7 may be smaller than type, whose PyHeapTypeObject Tauthon
+       made larger. */
+    assert(t_size >= b_size ||
+           !PyType_HasFeature(type, Py_TPFLAGS_HAVE_TAUTHON_SLOTS));
     if (type->tp_itemsize || base->tp_itemsize) {
         /* If itemsize is involved, stricter rules */
         return t_size != b_size ||
@@ -2139,8 +2160,7 @@ type_new(PyTypeObject *metatype, PyObject *args, PyObject *kwds)
     PyObject *name, *bases, *dict;
     static char *kwlist[] = {"name", "bases", "dict", 0};
     PyObject *slots, *tmp, *newslots;
-    PyTypeObject *type, *base, *tmptype, *winner;
-    PyHeapTypeObject *et;
+    PyTypeObject *type, *base, *tmptype, *winner, *t;
     PyMemberDef *mp;
     Py_ssize_t i, nbases, nslots, slotoffset;
     int j, may_add_dict, may_add_weak, add_dict, add_weak;
@@ -2370,15 +2390,26 @@ type_new(PyTypeObject *metatype, PyObject *args, PyObject *kwds)
         return NULL;
     }
 
-    /* Keep name and slots alive in the extended type object */
-    et = (PyHeapTypeObject *)type;
-    Py_INCREF(name);
-    et->ht_name = name;
-    et->ht_slots = slots;
-
     /* Initialize tp_flags */
     type->tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HEAPTYPE |
         Py_TPFLAGS_BASETYPE;
+#ifndef COUNT_ALLOCS
+    /* The type has the layout of Python 2.7 when the metatype or one of its
+       bases below type was built with the headers of 2.7.  Heap types are
+       skipped: their flags describe themselves, not the types they make. */
+    for (t = metatype; t != NULL && t != &PyType_Type; t = t->tp_base) {
+        if (!(t->tp_flags & (Py_TPFLAGS_HEAPTYPE |
+                             Py_TPFLAGS_HAVE_TAUTHON_SLOTS))) {
+            type->tp_flags &= ~Py_TPFLAGS_HAVE_TAUTHON_SLOTS;
+            break;
+        }
+    }
+#endif
+
+    /* Keep name and slots alive in the extended type object */
+    Py_INCREF(name);
+    HT_NAME(type) = name;
+    HT_SLOTS(type) = slots;
     if (base->tp_flags & Py_TPFLAGS_HAVE_GC)
         type->tp_flags |= Py_TPFLAGS_HAVE_GC;
     if (base->tp_flags & Py_TPFLAGS_HAVE_NEWBUFFER)
@@ -2391,11 +2422,21 @@ type_new(PyTypeObject *metatype, PyObject *args, PyObject *kwds)
         type->tp_flags |= Py_TPFLAGS_CHECKTYPES;
 
     /* Initialize essential fields */
-    type->tp_as_async = &et->as_async;
-    type->tp_as_number = &et->as_number;
-    type->tp_as_sequence = &et->as_sequence;
-    type->tp_as_mapping = &et->as_mapping;
-    type->tp_as_buffer = &et->as_buffer;
+    if (PyType_HasFeature(type, Py_TPFLAGS_HAVE_TAUTHON_SLOTS)) {
+        PyHeapTypeObject *et = (PyHeapTypeObject *)type;
+        type->tp_as_async = &et->as_async;
+        type->tp_as_number = &et->as_number;
+        type->tp_as_sequence = &et->as_sequence;
+        type->tp_as_mapping = &et->as_mapping;
+        type->tp_as_buffer = &et->as_buffer;
+    }
+    else {
+        PyHeapTypeObject27 *et = (PyHeapTypeObject27 *)type;
+        type->tp_as_number = (PyNumberMethods *)et->as_number;
+        type->tp_as_sequence = &et->as_sequence;
+        type->tp_as_mapping = &et->as_mapping;
+        type->tp_as_buffer = &et->as_buffer;
+    }
     type->tp_name = PyString_AS_STRING(name);
     if (!type->tp_name) {
         Py_DECREF(bases);
@@ -2473,7 +2514,7 @@ type_new(PyTypeObject *metatype, PyObject *args, PyObject *kwds)
     }
 
     /* Add descriptors for custom slots from __slots__, or for __dict__ */
-    mp = PyHeapType_GET_MEMBERS(et);
+    mp = PyHeapType_GET_MEMBERS(type);
     slotoffset = base->tp_basicsize;
     if (slots != NULL) {
         for (i = 0; i < nslots; i++, mp++) {
@@ -2503,7 +2544,7 @@ type_new(PyTypeObject *metatype, PyObject *args, PyObject *kwds)
     }
     type->tp_basicsize = slotoffset;
     type->tp_itemsize = base->tp_itemsize;
-    type->tp_members = PyHeapType_GET_MEMBERS(et);
+    type->tp_members = PyHeapType_GET_MEMBERS(type);
 
     if (type->tp_weaklistoffset && type->tp_dictoffset)
         type->tp_getset = subtype_getsets_full;
@@ -2769,13 +2810,10 @@ type_setattro(PyTypeObject *type, PyObject *name, PyObject *value)
 static void
 type_dealloc(PyTypeObject *type)
 {
-    PyHeapTypeObject *et;
-
     /* Assert this is a heap-allocated type object */
     assert(type->tp_flags & Py_TPFLAGS_HEAPTYPE);
     _PyObject_GC_UNTRACK(type);
     PyObject_ClearWeakRefs((PyObject *)type);
-    et = (PyHeapTypeObject *)type;
     Py_XDECREF(type->tp_base);
     Py_XDECREF(type->tp_dict);
     Py_XDECREF(type->tp_bases);
@@ -2786,8 +2824,8 @@ type_dealloc(PyTypeObject *type)
      * of most other objects.  It's okay to cast it to char *.
      */
     PyObject_Free((char *)type->tp_doc);
-    Py_XDECREF(et->ht_name);
-    Py_XDECREF(et->ht_slots);
+    Py_XDECREF(HT_NAME(type));
+    Py_XDECREF(HT_SLOTS(type));
     Py_TYPE(type)->tp_free((PyObject *)type);
 }
 
@@ -3195,8 +3233,8 @@ same_slots_added(PyTypeObject *a, PyTypeObject *b)
         size += sizeof(PyObject *);
 
     /* Check slots compliance */
-    slots_a = ((PyHeapTypeObject *)a)->ht_slots;
-    slots_b = ((PyHeapTypeObject *)b)->ht_slots;
+    slots_a = HT_SLOTS(a);
+    slots_b = HT_SLOTS(b);
     if (slots_a && slots_b) {
         if (PyObject_Compare(slots_a, slots_b) != 0)
             return 0;
