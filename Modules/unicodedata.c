@@ -92,16 +92,11 @@ new_previous_version(const char*name, const change_record* (*getrecord)(Py_UCS4)
 
 static Py_UCS4 getuchar(PyUnicodeObject *obj)
 {
-    Py_UNICODE *v = PyUnicode_AS_UNICODE(obj);
-
-    if (PyUnicode_GET_SIZE(obj) == 1)
-        return *v;
-#ifndef Py_UNICODE_WIDE
-    else if ((PyUnicode_GET_SIZE(obj) == 2) &&
-             (0xD800 <= v[0] && v[0] <= 0xDBFF) &&
-             (0xDC00 <= v[1] && v[1] <= 0xDFFF))
-        return (((v[0] & 0x3FF)<<10) | (v[1] & 0x3FF)) + 0x10000;
-#endif
+    /* every build holds all code points (PEP 393) */
+    if (PyUnicode_READY(obj) == -1)
+        return (Py_UCS4)-1;
+    if (PyUnicode_GET_LENGTH(obj) == 1)
+        return PyUnicode_READ_CHAR(obj, 0);
     PyErr_SetString(PyExc_TypeError,
                     "need a single Unicode character as parameter");
     return (Py_UCS4)-1;
@@ -493,10 +488,10 @@ get_decomp_record(PyObject *self, Py_UCS4 code, int *index, int *prefix, int *co
 #define CANONICAL_ORDERING_COUNTING_SORT_THRESHOLD 20
 
 static void
-canonical_ordering_sort_insertion(Py_UNICODE *start, Py_UNICODE *end)
+canonical_ordering_sort_insertion(Py_UCS4 *start, Py_UCS4 *end)
 {
-    Py_UNICODE *i, *j;
-    Py_UNICODE code, previous;
+    Py_UCS4 *i, *j;
+    Py_UCS4 code, previous;
     unsigned char combining;
 
     for (i = start + 1; i < end; i++) {
@@ -519,13 +514,13 @@ canonical_ordering_sort_insertion(Py_UNICODE *start, Py_UNICODE *end)
 }
 
 static void
-canonical_ordering_sort_counting(Py_UNICODE *start, Py_UNICODE *end,
-                                 Py_UNICODE *sortbuf)
+canonical_ordering_sort_counting(Py_UCS4 *start, Py_UCS4 *end,
+                                 Py_UCS4 *sortbuf)
 {
     Py_ssize_t counts[256] = {0};
-    Py_UNICODE *i;
+    Py_UCS4 *i;
     Py_ssize_t count, run_length, total;
-    Py_UNICODE code;
+    Py_UCS4 code;
     unsigned char combining;
 
     run_length = end - start;
@@ -564,21 +559,26 @@ canonical_ordering_sort_counting(Py_UNICODE *start, Py_UNICODE *end,
 #define NCount  (VCount*TCount)
 #define SCount  (LCount*NCount)
 
-static PyObject*
-nfd_nfkd(PyObject *self, PyObject *input, int k)
+/* Decompose input into a new buffer of code points (PyMem_Free() it), sorted
+   canonically; return its length or -1.  As in CPython 3.4, the work is
+   done on Py_UCS4 and the result built with PyUnicode_FromKindAndData(). */
+static Py_ssize_t
+nfd_nfkd_buffer(PyObject *self, PyObject *input, int k, Py_UCS4 **p_output)
 {
-    PyObject *result;
-    Py_UNICODE *i, *end, *o;
+    Py_UCS4 *output, *i, *end, *o;
+    Py_ssize_t osize, ipos;
+    int ikind;
+    void *idata;
     /* Longest decomposition in Unicode 3.2: U+FDFA */
-    Py_UNICODE stack[20];
+    Py_UCS4 stack[20];
     Py_ssize_t space, isize;
     int index, prefix, count, stackptr;
     unsigned char prev, cur;
-    Py_UNICODE *sortbuf = NULL;
+    Py_UCS4 *sortbuf = NULL;
     Py_ssize_t sortbuflen = 0;
 
     stackptr = 0;
-    isize = PyUnicode_GET_SIZE(input);
+    isize = PyUnicode_GET_LENGTH(input);
     space = isize;
     /* Overallocate at most 10 characters. */
     if (space > 10) {
@@ -588,25 +588,35 @@ nfd_nfkd(PyObject *self, PyObject *input, int k)
     else {
         space *= 2;
     }
-    result = PyUnicode_FromUnicode(NULL, space);
-    if (!result)
-        return NULL;
-    i = PyUnicode_AS_UNICODE(input);
-    end = i + isize;
-    o = PyUnicode_AS_UNICODE(result);
+    osize = space;
+    output = PyMem_NEW(Py_UCS4, osize);
+    if (!output) {
+        PyErr_NoMemory();
+        return -1;
+    }
+    o = output;
+    ikind = PyUnicode_KIND(input);
+    idata = PyUnicode_DATA(input);
 
-    while (i < end) {
-        stack[stackptr++] = *i++;
+    for (ipos = 0; ipos < isize; ) {
+        stack[stackptr++] = PyUnicode_READ(ikind, idata, ipos++);
         while(stackptr) {
-            Py_UNICODE code = stack[--stackptr];
+            Py_UCS4 code = stack[--stackptr];
             /* Hangul Decomposition adds three characters in
                a single step, so we need at least that much room. */
             if (space < 3) {
-                Py_ssize_t newsize = PyUnicode_GET_SIZE(result) + 10;
+                Py_UCS4 *new_output;
+                Py_ssize_t used = o - output;
                 space += 10;
-                if (PyUnicode_Resize(&result, newsize) == -1)
-                    return NULL;
-                o = PyUnicode_AS_UNICODE(result) + newsize - space;
+                osize += 10;
+                new_output = PyMem_Realloc(output, osize * sizeof(Py_UCS4));
+                if (new_output == NULL) {
+                    PyMem_Free(output);
+                    PyErr_NoMemory();
+                    return -1;
+                }
+                output = new_output;
+                o = output + used;
             }
             /* Hangul Decomposition. */
             if (SBase <= code && code < (SBase+SCount)) {
@@ -651,14 +661,11 @@ nfd_nfkd(PyObject *self, PyObject *input, int k)
         }
     }
 
-    /* Drop overallocation. Cannot fail. */
-    PyUnicode_Resize(&result, PyUnicode_GET_SIZE(result) - space);
-
     /* Sort each consecutive combining-character run canonically. */
-    i = PyUnicode_AS_UNICODE(result);
-    end = i + PyUnicode_GET_SIZE(result);
+    i = output;
+    end = o;
     while (i < end) {
-        Py_UNICODE *run_start, *run_end;
+        Py_UCS4 *run_start, *run_end;
         Py_ssize_t run_length;
         int needs_sort = 0;
         prev = _getrecord_ex(*i)->combining;
@@ -691,14 +698,14 @@ nfd_nfkd(PyObject *self, PyObject *input, int k)
         }
 
         if (run_length > sortbuflen) {
-            Py_UNICODE *new_sortbuf = PyMem_Resize(sortbuf,
-                                                Py_UNICODE,
+            Py_UCS4 *new_sortbuf = PyMem_Resize(sortbuf,
+                                                Py_UCS4,
                                                 run_length);
             if (new_sortbuf == NULL) {
                 PyErr_NoMemory();
                 PyMem_Free(sortbuf);
-                Py_DECREF(result);
-                return NULL;
+                PyMem_Free(output);
+                return -1;
             }
             sortbuf = new_sortbuf;
             sortbuflen = run_length;
@@ -707,19 +714,33 @@ nfd_nfkd(PyObject *self, PyObject *input, int k)
         canonical_ordering_sort_counting(run_start, run_end, sortbuf);
     }
     PyMem_Free(sortbuf);
+    *p_output = output;
+    return o - output;
+}
+
+static PyObject*
+nfd_nfkd(PyObject *self, PyObject *input, int k)
+{
+    PyObject *result;
+    Py_UCS4 *output;
+    Py_ssize_t length = nfd_nfkd_buffer(self, input, k, &output);
+    if (length < 0)
+        return NULL;
+    result = PyUnicode_FromKindAndData(PyUnicode_4BYTE_KIND, output, length);
+    PyMem_Free(output);
     return result;
 }
 
 static int
-find_nfc_index(PyObject *self, struct reindex* nfc, Py_UNICODE code)
+find_nfc_index(PyObject *self, struct reindex* nfc, Py_UCS4 code)
 {
-    int index;
+    unsigned int index;
     for (index = 0; nfc[index].start; index++) {
-        int start = nfc[index].start;
+        unsigned int start = nfc[index].start;
         if (code < start)
             return -1;
         if (code <= start + nfc[index].count) {
-            int delta = code - start;
+            unsigned int delta = code - start;
             return nfc[index].index + delta;
         }
     }
@@ -730,24 +751,21 @@ static PyObject*
 nfc_nfkc(PyObject *self, PyObject *input, int k)
 {
     PyObject *result;
-    Py_UNICODE *i, *i1, *o, *end;
+    Py_UCS4 *output, *i, *i1, *o, *end;
     int f,l,index,index1,comb;
-    Py_UNICODE code;
-    Py_UNICODE *skipped[20];
+    Py_UCS4 code;
+    Py_UCS4 *skipped[20];
     int cskipped = 0;
+    Py_ssize_t length;
 
-    result = nfd_nfkd(self, input, k);
-    if (!result)
+    /* compose in place in the buffer of the decomposition */
+    length = nfd_nfkd_buffer(self, input, k, &output);
+    if (length < 0)
         return NULL;
 
-    /* We are going to modify result in-place.
-       If nfd_nfkd is changed to sometimes return the input,
-       this code needs to be reviewed. */
-    assert(result != input);
-
-    i = PyUnicode_AS_UNICODE(result);
-    end = i + PyUnicode_GET_SIZE(result);
-    o = PyUnicode_AS_UNICODE(result);
+    i = output;
+    end = output + length;
+    o = output;
 
   again:
     while (i < end) {
@@ -834,8 +852,8 @@ nfc_nfkc(PyObject *self, PyObject *input, int k)
       }
       *o++ = *i++;
     }
-    if (o != end)
-        PyUnicode_Resize(&result, o - PyUnicode_AS_UNICODE(result));
+    result = PyUnicode_FromKindAndData(PyUnicode_4BYTE_KIND, output, o - output);
+    PyMem_Free(output);
     return result;
 }
 
@@ -843,7 +861,9 @@ nfc_nfkc(PyObject *self, PyObject *input, int k)
 static int
 is_normalized(PyObject *self, PyObject *input, int nfc, int k)
 {
-    Py_UNICODE *i, *end;
+    Py_ssize_t i, end;
+    int kind;
+    void *data;
     unsigned char prev_combining = 0, quickcheck_mask;
 
     /* An older version of the database is requested, quickchecks must be
@@ -855,10 +875,12 @@ is_normalized(PyObject *self, PyObject *input, int nfc, int k)
        as described in http://unicode.org/reports/tr15/#Annex8. */
     quickcheck_mask = 3 << ((nfc ? 4 : 0) + (k ? 2 : 0));
 
-    i = PyUnicode_AS_UNICODE(input);
-    end = i + PyUnicode_GET_SIZE(input);
-    while (i < end) {
-        const _PyUnicode_DatabaseRecord *record = _getrecord_ex(*i++);
+    kind = PyUnicode_KIND(input);
+    data = PyUnicode_DATA(input);
+    end = PyUnicode_GET_LENGTH(input);
+    for (i = 0; i < end; ) {
+        const _PyUnicode_DatabaseRecord *record =
+            _getrecord_ex(PyUnicode_READ(kind, data, i++));
         unsigned char combining = record->combining;
         unsigned char quickcheck = record->normalization_quick_check;
 
@@ -887,9 +909,10 @@ unicodedata_normalize(PyObject *self, PyObject *args)
                          &form, &PyUnicode_Type, &input))
         return NULL;
 
-    if (PyUnicode_GetSize(input) == 0) {
-        /* Special case empty input strings, since resizing
-           them  later would cause internal errors. */
+    if (PyUnicode_READY(input) == -1)
+        return NULL;
+    if (PyUnicode_GET_LENGTH(input) == 0) {
+        /* Special case empty input strings. */
         Py_INCREF(input);
         return input;
     }
@@ -1262,7 +1285,6 @@ static PyObject *
 unicodedata_lookup(PyObject* self, PyObject* args)
 {
     Py_UCS4 code;
-    Py_UNICODE str[2];
 
     char* name;
     int namelen;
@@ -1275,15 +1297,7 @@ unicodedata_lookup(PyObject* self, PyObject* args)
         return NULL;
     }
 
-#ifndef Py_UNICODE_WIDE
-    if (code >= 0x10000) {
-        str[0] = 0xd800 + ((code - 0x10000) >> 10);
-        str[1] = 0xdc00 + ((code - 0x10000) & 0x3ff);
-        return PyUnicode_FromUnicode(str, 2);
-    }
-#endif
-    str[0] = (Py_UNICODE) code;
-    return PyUnicode_FromUnicode(str, 1);
+    return PyUnicode_FromOrdinal(code);
 }
 
 /* XXX Add doc strings. */
