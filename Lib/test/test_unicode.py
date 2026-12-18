@@ -2014,7 +2014,14 @@ class CAPITest(unittest.TestCase):
         FromUnicode.restype = py_object
         made = [u'', u'a', unichr(0xe9), u'abc' * 3, unichr(0xe9) * 7,
                 unichr(0x20ac) * 9, unichr(0x1f600) * 3,
-                S(u'sub'), S(u'z' * 2000), FromUnicode(None, 5)]
+                u'x' * 1000, unichr(0xe9) * 600, unichr(0x20ac) * 300,
+                unichr(0x1f600) * 200, u''.join([u'ab'] * 300),
+                u'%s\xe9' % (u'y' * 700,), S(u'sub'), S(u'z' * 2000),
+                FromUnicode(None, 5)]
+        s = u'grow'
+        for i in range(10):
+            s += u'w' * 50
+        made.append(s)
         objects = unicode_all_objects()
         found = set(map(id, objects))
         for i, s in enumerate(made):

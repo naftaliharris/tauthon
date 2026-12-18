@@ -1009,6 +1009,9 @@ unicode_fill_invalid(PyObject *unicode, Py_ssize_t old_length)
 }
 #endif
 
+static int resize_inplace(PyObject *unicode, Py_ssize_t length);
+static PyObject *unicode_new_large(Py_ssize_t size, int kind, int is_ascii);
+
 static PyObject*
 resize_compact(PyObject *unicode, Py_ssize_t length)
 {
@@ -1021,6 +1024,11 @@ resize_compact(PyObject *unicode, Py_ssize_t length)
 #ifdef Py_DEBUG
     Py_ssize_t old_length = _PyUnicode_LENGTH(unicode);
 #endif
+
+    /* Tauthon: a large string has the form of Python 2.7 (see
+       unicode_new_large()) */
+    if (!PyUnicode_IS_COMPACT(unicode))
+        return resize_inplace(unicode, length) < 0 ? NULL : unicode;
 
     /* The object may move: it is listed under its new address */
     if (listed && unicode_list_reserve() < 0)
@@ -1046,6 +1054,20 @@ resize_compact(PyObject *unicode, Py_ssize_t length)
         return NULL;
     }
     new_size = (struct_size + (length + 1) * char_size);
+
+    /* Tauthon: too large for the unicode pools, it takes the form of
+       Python 2.7 */
+    if ((size_t)new_size > unicode_pools() && unicode_pools() != 0) {
+        new_unicode = unicode_new_large(length, PyUnicode_KIND(unicode),
+                                        PyUnicode_IS_ASCII(unicode));
+        if (new_unicode == NULL)
+            return NULL;
+        _PyUnicode_FastCopyCharacters(new_unicode, 0, unicode, 0,
+                                      Py_MIN(length,
+                                             PyUnicode_GET_LENGTH(unicode)));
+        Py_DECREF(unicode);
+        return new_unicode;
+    }
 
     if (_PyUnicode_HAS_UTF8_MEMORY(unicode)) {
         PyObject_DEL(_PyUnicode_UTF8(unicode));
@@ -1333,6 +1355,42 @@ _PyUnicode_Dump(PyObject *op)
 }
 #endif
 
+/* Tauthon: a string too large for the unicode pools has the form of
+   Python 2.7: the object comes from the pools, so that the switch to the
+   Python 2.7 ABI finds it, and the characters in their smallest kind are
+   in a block of their own at wstr (see PyASCIIObject) */
+static PyObject *
+unicode_new_large(Py_ssize_t size, int kind, int is_ascii)
+{
+    PyObject *obj;
+    void *data;
+
+    data = PyObject_MALLOC((size + 1) * kind);
+    if (data == NULL)
+        return PyErr_NoMemory();
+    obj = unicode_alloc(sizeof(PyUnicodeObject));
+    if (obj == NULL) {
+        PyObject_FREE(data);
+        return NULL;
+    }
+    _PyUnicode_LENGTH(obj) = size;
+    _PyUnicode_HASH(obj) = -1;
+    _PyUnicode_STATE(obj).interned = 0;
+    _PyUnicode_STATE(obj).kind = kind;
+    _PyUnicode_STATE(obj).compact = 0;
+    _PyUnicode_STATE(obj).ready = 1;
+    _PyUnicode_STATE(obj).ascii = is_ascii;
+    _PyUnicode_STATE(obj).extras = 0;
+    _PyUnicode_STATE(obj).sidedata = 0;
+    _PyUnicode_WSTR(obj) = data;
+    PyUnicode_WRITE(kind, data, size, 0);
+#ifdef Py_DEBUG
+    unicode_fill_invalid(obj, 0);
+#endif
+    assert(_PyUnicode_CheckConsistency(obj, 0));
+    return obj;
+}
+
 PyObject *
 PyUnicode_New(Py_ssize_t size, Py_UCS4 maxchar)
 {
@@ -1389,6 +1447,11 @@ PyUnicode_New(Py_ssize_t size, Py_UCS4 maxchar)
     }
     if (size > ((PY_SSIZE_T_MAX - struct_size) / char_size - 1))
         return PyErr_NoMemory();
+
+    /* Tauthon: too large for the unicode pools */
+    if ((size_t)(struct_size + (size + 1) * char_size) > unicode_pools() &&
+        unicode_pools() != 0)
+        return unicode_new_large(size, kind, is_ascii);
 
     /* Duplicated allocation code from _PyObject_New() instead of a call to
      * PyObject_New() so we are able to allocate space for the object and
@@ -3821,11 +3884,12 @@ PyUnicode_ReadChar(PyObject *unicode, Py_ssize_t index)
 int
 PyUnicode_WriteChar(PyObject *unicode, Py_ssize_t index, Py_UCS4 ch)
 {
-    if (!PyUnicode_Check(unicode) || !PyUnicode_IS_COMPACT(unicode)) {
+    /* Tauthon: PyUnicode_New() makes a large string in the form of Python
+       2.7, which is ready but not compact */
+    if (!PyUnicode_Check(unicode) || !PyUnicode_IS_READY(unicode)) {
         PyErr_BadArgument();
         return -1;
     }
-    assert(PyUnicode_IS_READY(unicode));
     if (index < 0 || index >= PyUnicode_GET_LENGTH(unicode)) {
         PyErr_SetString(PyExc_IndexError, "string index out of range");
         return -1;

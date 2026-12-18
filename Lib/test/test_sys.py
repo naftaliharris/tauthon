@@ -840,21 +840,24 @@ class SizeofTest(unittest.TestCase):
         # wchar_t or UTF-8 representations
         samples = [u'1'*100, u'\xff'*50,
                    u'\u0100'*40, u'\uffff'*100,
-                   u'\U00010000'*30, u'\U0010ffff'*100]
+                   u'\U00010000'*30, u'\U0010ffff'*100,
+                   u'1'*1000, u'\U0010ffff'*200]
         # Python 2: length, str, hash and the state at the place of defenc;
         # struct has no "n", P has the size of Py_ssize_t
         asciifields = "PPli"
         compactfields = asciifields + "PPP"
+        # Tauthon: a string too large for the unicode pools has the form of
+        # Python 2.7, with its characters in a block of their own, and the
+        # size of its PyUnicodeObject (length, str, hash, defenc)
+        from _testcapi import unicode_pool_limit
+        limit = unicode_pool_limit()
         for s in samples:
             maxchar = ord(max(s))
-            if maxchar < 128:
-                L = size(asciifields) + len(s) + 1
-            elif maxchar < 256:
-                L = size(compactfields) + len(s) + 1
-            elif maxchar < 65536:
-                L = size(compactfields) + 2*(len(s) + 1)
-            else:
-                L = size(compactfields) + 4*(len(s) + 1)
+            kind = 1 if maxchar < 256 else 2 if maxchar < 65536 else 4
+            fields = asciifields if maxchar < 128 else compactfields
+            L = size(fields) + kind*(len(s) + 1)
+            if limit and L > limit:
+                L = size("PPlP") + kind*(len(s) + 1)
             check(s, L)
         # weakref
         import weakref
