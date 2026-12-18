@@ -1,0 +1,5 @@
+The CJK codecs are now those of CPython 3.4.10 with later fixes from CPython.
+They work on the flexible string representation and keep their state across
+chunks and error handlers.  After an invalid byte, the decoders continue with
+the next byte, so a valid character after it is no longer lost.  Several reads
+past the end of the input in the decoders are fixed too.

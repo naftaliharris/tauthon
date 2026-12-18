@@ -51,7 +51,6 @@ static PyObject *multibytecodec_encode(MultibyteCodec *,
 
 #define MBENC_RESET     MBENC_MAX<<1 /* reset after an encoding session */
 
-_Py_IDENTIFIER(write);
 
 static PyObject *
 make_tuple(PyObject *object, Py_ssize_t len)
@@ -68,7 +67,7 @@ make_tuple(PyObject *object, Py_ssize_t len)
     }
     PyTuple_SET_ITEM(v, 0, object);
 
-    w = PyLong_FromSsize_t(len);
+    w = PyInt_FromSsize_t(len);
     if (w == NULL) {
         Py_DECREF(v);
         return NULL;
@@ -88,7 +87,7 @@ internal_error_callback(const char *errors)
     else if (strcmp(errors, "replace") == 0)
         return ERROR_REPLACE;
     else
-        return PyUnicode_FromString(errors);
+        return PyString_FromString(errors);
 }
 
 static PyObject *
@@ -97,10 +96,8 @@ call_error_callback(PyObject *errors, PyObject *exc)
     PyObject *args, *cb, *r;
     const char *str;
 
-    assert(PyUnicode_Check(errors));
-    str = _PyUnicode_AsString(errors);
-    if (str == NULL)
-        return NULL;
+    assert(PyString_Check(errors));
+    str = PyString_AS_STRING(errors);
     cb = PyCodec_LookupError(str);
     if (cb == NULL)
         return NULL;
@@ -136,7 +133,7 @@ codecctx_errors_get(MultibyteStatefulCodecContext *self)
         return self->errors;
     }
 
-    return PyUnicode_FromString(errors);
+    return PyString_FromString(errors);
 }
 
 static int
@@ -146,14 +143,18 @@ codecctx_errors_set(MultibyteStatefulCodecContext *self, PyObject *value,
     PyObject *cb;
     const char *str;
 
-    if (!PyUnicode_Check(value)) {
+    /* Python 2: a str, or unicode as in Python 3 */
+    if (PyString_Check(value))
+        str = PyString_AS_STRING(value);
+    else if (PyUnicode_Check(value)) {
+        str = PyUnicode_AsUTF8(value);
+        if (str == NULL)
+            return -1;
+    }
+    else {
         PyErr_SetString(PyExc_TypeError, "errors must be a string");
         return -1;
     }
-
-    str = _PyUnicode_AsString(value);
-    if (str == NULL)
-        return -1;
 
     cb = internal_error_callback(str);
     if (cb == NULL)
@@ -309,16 +310,19 @@ multibytecodec_encerror(MultibyteCodec *codec,
     if (retobj == NULL)
         goto errorexit;
 
+    /* Python 2: the replacement must be unicode, as for the other encoders
+       (Python 3.3 also takes bytes, issue #16585) */
     if (!PyTuple_Check(retobj) || PyTuple_GET_SIZE(retobj) != 2 ||
-        (!PyUnicode_Check((tobj = PyTuple_GET_ITEM(retobj, 0))) && !PyBytes_Check(tobj)) ||
-        !PyLong_Check(PyTuple_GET_ITEM(retobj, 1))) {
+        !PyUnicode_Check((tobj = PyTuple_GET_ITEM(retobj, 0))) ||
+        (!PyInt_Check(PyTuple_GET_ITEM(retobj, 1)) &&
+         !PyLong_Check(PyTuple_GET_ITEM(retobj, 1)))) {
         PyErr_SetString(PyExc_TypeError,
                         "encoding error handler must return "
-                        "(str, int) tuple");
+                        "(unicode, int) tuple");
         goto errorexit;
     }
 
-    if (PyUnicode_Check(tobj)) {
+    {
         Py_ssize_t inpos;
 
         retstr = multibytecodec_encode(codec, state, tobj,
@@ -326,10 +330,6 @@ multibytecodec_encerror(MultibyteCodec *codec,
                         MBENC_FLUSH);
         if (retstr == NULL)
             goto errorexit;
-    }
-    else {
-        Py_INCREF(tobj);
-        retstr = tobj;
     }
 
     assert(PyBytes_Check(retstr));
@@ -340,7 +340,7 @@ multibytecodec_encerror(MultibyteCodec *codec,
         buf->outbuf += retstrsize;
     }
 
-    newpos = PyLong_AsSsize_t(PyTuple_GET_ITEM(retobj, 1));
+    newpos = PyInt_AsSsize_t(PyTuple_GET_ITEM(retobj, 1));
     if (newpos < 0 && !PyErr_Occurred())
         newpos += (Py_ssize_t)buf->inlen;
     if (newpos < 0 || newpos > buf->inlen) {
@@ -437,17 +437,18 @@ multibytecodec_decerror(MultibyteCodec *codec,
 
     if (!PyTuple_Check(retobj) || PyTuple_GET_SIZE(retobj) != 2 ||
         !PyUnicode_Check((retuni = PyTuple_GET_ITEM(retobj, 0))) ||
-        !PyLong_Check(PyTuple_GET_ITEM(retobj, 1))) {
+        (!PyInt_Check(PyTuple_GET_ITEM(retobj, 1)) &&
+         !PyLong_Check(PyTuple_GET_ITEM(retobj, 1)))) {
         PyErr_SetString(PyExc_TypeError,
                         "decoding error handler must return "
-                        "(str, int) tuple");
+                        "(unicode, int) tuple");
         goto errorexit;
     }
 
     if (_PyUnicodeWriter_WriteStr(&buf->writer, retuni) < 0)
         goto errorexit;
 
-    newpos = PyLong_AsSsize_t(PyTuple_GET_ITEM(retobj, 1));
+    newpos = PyInt_AsSsize_t(PyTuple_GET_ITEM(retobj, 1));
     if (newpos < 0 && !PyErr_Occurred())
         newpos += (Py_ssize_t)(buf->inbuf_end - buf->inbuf_top);
     if (newpos < 0 || buf->inbuf_top + newpos > buf->inbuf_end) {
@@ -569,7 +570,7 @@ MultibyteCodec_Encode(MultibyteCodecObject *self,
     if (PyUnicode_Check(arg))
         ucvt = NULL;
     else {
-        arg = ucvt = PyObject_Str(arg);
+        arg = ucvt = PyObject_Unicode(arg);
         if (arg == NULL)
             return NULL;
         else if (!PyUnicode_Check(arg)) {
@@ -622,7 +623,7 @@ MultibyteCodec_Decode(MultibyteCodecObject *self,
     const char *data, *errors = NULL;
     Py_ssize_t datalen;
 
-    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "y*|z:decode",
+    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "s*|z:decode",
                             codeckwarglist, &pdata, &errors))
         return NULL;
     data = pdata.buf;
@@ -750,12 +751,12 @@ encoder_encode_stateful(MultibyteStatefulEncoderContext *ctx,
     if (PyUnicode_Check(unistr))
         ucvt = NULL;
     else {
-        unistr = ucvt = PyObject_Str(unistr);
+        unistr = ucvt = PyObject_Unicode(unistr);
         if (unistr == NULL)
             return NULL;
         else if (!PyUnicode_Check(unistr)) {
             PyErr_SetString(PyExc_TypeError,
-                "couldn't convert the object to str.");
+                "couldn't convert the object to unicode.");
             Py_DECREF(ucvt);
             return NULL;
         }
@@ -1039,7 +1040,7 @@ mbidecoder_decode(MultibyteIncrementalDecoderObject *self,
     int final = 0;
     PyObject *res;
 
-    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "y*|i:decode",
+    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "s*|i:decode",
                     incrementalkwarglist, &pdata, &final))
         return NULL;
     data = pdata.buf;
@@ -1356,8 +1357,8 @@ mbstreamreader_read(MultibyteStreamReaderObject *self, PyObject *args)
 
     if (sizeobj == Py_None || sizeobj == NULL)
         size = -1;
-    else if (PyLong_Check(sizeobj))
-        size = PyLong_AsSsize_t(sizeobj);
+    else if (PyInt_Check(sizeobj) || PyLong_Check(sizeobj))
+        size = PyInt_AsSsize_t(sizeobj);
     else {
         PyErr_SetString(PyExc_TypeError, "arg 1 must be an integer");
         return NULL;
@@ -1380,8 +1381,8 @@ mbstreamreader_readline(MultibyteStreamReaderObject *self, PyObject *args)
 
     if (sizeobj == Py_None || sizeobj == NULL)
         size = -1;
-    else if (PyLong_Check(sizeobj))
-        size = PyLong_AsSsize_t(sizeobj);
+    else if (PyInt_Check(sizeobj) || PyLong_Check(sizeobj))
+        size = PyInt_AsSsize_t(sizeobj);
     else {
         PyErr_SetString(PyExc_TypeError, "arg 1 must be an integer");
         return NULL;
@@ -1404,8 +1405,8 @@ mbstreamreader_readlines(MultibyteStreamReaderObject *self, PyObject *args)
 
     if (sizehintobj == Py_None || sizehintobj == NULL)
         sizehint = -1;
-    else if (PyLong_Check(sizehintobj))
-        sizehint = PyLong_AsSsize_t(sizehintobj);
+    else if (PyInt_Check(sizehintobj) || PyLong_Check(sizehintobj))
+        sizehint = PyInt_AsSsize_t(sizehintobj);
     else {
         PyErr_SetString(PyExc_TypeError, "arg 1 must be an integer");
         return NULL;
@@ -1579,7 +1580,7 @@ mbstreamwriter_iwrite(MultibyteStreamWriterObject *self,
     if (str == NULL)
         return -1;
 
-    wr = _PyObject_CallMethodId(self->stream, &PyId_write, "O", str);
+    wr = PyObject_CallMethod(self->stream, "write", "O", str);
     Py_DECREF(str);
     if (wr == NULL)
         return -1;
@@ -1647,7 +1648,7 @@ mbstreamwriter_reset(MultibyteStreamWriterObject *self)
     if (PyBytes_Size(pwrt) > 0) {
         PyObject *wr;
 
-        wr = _PyObject_CallMethodId(self->stream, &PyId_write, "O", pwrt);
+        wr = PyObject_CallMethod(self->stream, "write", "O", pwrt);
         if (wr == NULL) {
             Py_DECREF(pwrt);
             return NULL;
@@ -1820,20 +1821,8 @@ static struct PyMethodDef __methods[] = {
 };
 
 
-static struct PyModuleDef _multibytecodecmodule = {
-    PyModuleDef_HEAD_INIT,
-    "_multibytecodec",
-    NULL,
-    -1,
-    __methods,
-    NULL,
-    NULL,
-    NULL,
-    NULL
-};
-
 PyMODINIT_FUNC
-PyInit__multibytecodec(void)
+init_multibytecodec(void)
 {
     int i;
     PyObject *m;
@@ -1846,24 +1835,20 @@ PyInit__multibytecodec(void)
     };
 
     if (PyType_Ready(&MultibyteCodec_Type) < 0)
-        return NULL;
+        return;
 
-    m = PyModule_Create(&_multibytecodecmodule);
+    m = Py_InitModule("_multibytecodec", __methods);
     if (m == NULL)
-        return NULL;
+        return;
 
     for (i = 0; typelist[i] != NULL; i++) {
         if (PyType_Ready(typelist[i]) < 0)
-            return NULL;
+            return;
         Py_INCREF(typelist[i]);
         PyModule_AddObject(m, typelist[i]->tp_name,
                            (PyObject *)typelist[i]);
     }
 
-    if (PyErr_Occurred()) {
+    if (PyErr_Occurred())
         Py_FatalError("can't initialize the _multibytecodec module");
-        Py_DECREF(m);
-        m = NULL;
-    }
-    return m;
 }
