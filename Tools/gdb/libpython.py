@@ -1123,13 +1123,15 @@ class PyUnicodeObjectPtr(PyObjectPtr):
         # Tauthon stores strings as in PEP 393, with the layout of Python 2.7
         # (see Include/unicodeobject.h).  The characters are in the kind of the
         # string.  In compact strings they follow the structure, in others they
-        # are at wstr.  A string that is not ready is read from its Py_UNICODE
-        # buffer at wstr.
+        # are at wstr.  If the string is not ready or its characters are in the
+        # extras of unicodeobject.c (state.sidedata), read its Py_UNICODE
+        # buffer at wstr instead.
         ascii = self._gdbval.cast(
             gdb.lookup_type('PyASCIIObject').pointer()).dereference()
         state = ascii['state']
         field_length = long(ascii['length'])
-        if int(state['ready']):
+        if int(state['ready']) and (int(state['compact']) or
+                                    not int(state['sidedata'])):
             if int(state['compact']) and int(state['ascii']):
                 field_str = ascii.address + 1
             elif int(state['compact']):
@@ -1145,14 +1147,17 @@ class PyUnicodeObjectPtr(PyObjectPtr):
             Py_UNICODEs = [int(field_str[i]) for i in safe_range(field_length)]
         else:
             field_str = ascii['wstr']
+            # A ready string has its length in code points, so the number of
+            # code units is not known
+            units = not int(state['ready'])
             Py_UNICODEs = []
             i = 0
             limit = safety_limit(field_length)
-            while i < limit:
+            while len(Py_UNICODEs) < limit and (not units or i < limit):
                 ucs = int(field_str[i])
                 i += 1
                 if (self.char_width() == 2 and 0xD800 <= ucs < 0xDC00 and
-                        i < field_length):
+                        (not units or i < field_length)):
                     # This could be a surrogate pair.
                     ucs2 = int(field_str[i])
                     if 0xDC00 <= ucs2 <= 0xDFFF:

@@ -280,12 +280,14 @@ typedef struct {
          * compact = 0
          * ready = 1
          * the characters are in wstr (Python 2: this is data.any in
-           CPython)
+           CPython), or with state.sidedata in the extras of
+           unicodeobject.c
          * utf8 is shared with the characters if ascii = 1, otherwise it
            is in the extras of unicodeobject.c
          * wstr is the Py_UNICODE representation too
            if kind=PyUnicode_2BYTE_KIND and sizeof(Py_UNICODE)=2
-           or if kind=PyUnicode_4BYTE_KIND and sizeof(Py_UNICODE)=4,
+           or if kind=PyUnicode_4BYTE_KIND and sizeof(Py_UNICODE)=4
+           or with state.sidedata,
            otherwise the Py_UNICODE representation is in the extras
 
        Compact strings use only one memory block (structure + characters),
@@ -348,6 +350,10 @@ typedef struct {
              * character type = Py_UCS4 (32 bits, unsigned)
              * all characters are in the range U+0000-U+10FFFF
              * at least one character is in the range U+10000-U+10FFFF
+
+           Python 2: a legacy string keeps the width of the Py_UNICODE
+           buffer that Python 2 code filled, so it may have no character
+           in the highest range of its kind.
          */
         unsigned int kind:3;
         /* Compact is with respect to the allocation scheme. Compact unicode
@@ -368,9 +374,14 @@ typedef struct {
            unicodeobject.c, for example for its default-encoded str
            (defenc). */
         unsigned int extras:1;
+        /* Python 2: a legacy string filled by Python 2 code keeps its
+           Py_UNICODE buffer in wstr.  If that buffer can't be the data (a
+           2-byte Py_UNICODE with characters above U+FFFF), the data is in the
+           extras. */
+        unsigned int sidedata:1;
         /* Padding to ensure that PyUnicode_DATA() is always aligned to
            4 bytes (see issue #19537 on m68k). */
-        unsigned int :23;
+        unsigned int :22;
     } state;
 } PyASCIIObject;
 
@@ -414,18 +425,23 @@ PyAPI_DATA(PyTypeObject) PyUnicode_Type;
     (((PyASCIIObject*)(op))->wstr != NULL &&                    \
      (PyUnicode_IS_COMPACT(op) ||                               \
       !PyUnicode_IS_READY(op) ||                                \
-      ((PyASCIIObject*)(op))->state.kind == sizeof(Py_UNICODE)))
+      ((PyASCIIObject*)(op))->state.kind == sizeof(Py_UNICODE) || \
+      ((PyASCIIObject*)(op))->state.sidedata))
 
 /* Python 2: the length of the Py_UNICODE representation if a ready legacy
-   string has it in the extras, otherwise 0 */
+   string has that or its characters (sidedata) in the extras, otherwise 0 */
 PyAPI_FUNC(Py_ssize_t) _PyUnicode_LegacyWstrLength(PyObject *unicode);
+
+/* Python 2: the data of a legacy string with state.sidedata */
+PyAPI_FUNC(void *) _PyUnicode_SideData(PyObject *unicode);
 
 #define PyUnicode_WSTR_LENGTH(op) \
     (PyUnicode_IS_COMPACT_ASCII(op) ?                  \
      ((PyASCIIObject*)op)->length :                    \
      PyUnicode_IS_COMPACT(op) ?                        \
      ((PyCompactUnicodeObject*)op)->wstr_length :      \
-     _PyUnicode_HAS_WSTR(op) ?                         \
+     _PyUnicode_HAS_WSTR(op) &&                        \
+     !((PyASCIIObject*)op)->state.sidedata ?           \
      ((PyASCIIObject*)op)->length :                    \
      _PyUnicode_LegacyWstrLength((PyObject *)(op)))
 
@@ -519,6 +535,8 @@ enum PyUnicode_Kind {
 
 #define _PyUnicode_NONCOMPACT_DATA(op)                  \
     (assert(((PyASCIIObject*)(op))->wstr),              \
+     ((PyASCIIObject*)(op))->state.sidedata ?           \
+     _PyUnicode_SideData((PyObject *)(op)) :            \
      ((void *)((PyASCIIObject*)(op))->wstr))
 
 #define PyUnicode_DATA(op) \
