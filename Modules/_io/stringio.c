@@ -5,11 +5,15 @@
 
 /* Implementation note: the buffer is always at least one character longer
    than the enclosed string, for proper functioning of _PyIO_find_line_ending.
+
+   Python 2 with PEP 393: the buffer holds the characters in the width of
+   the widest one written so far (kind 1, 2 or 4), as PEP 393 stores strings.
 */
 
 typedef struct {
     PyObject_HEAD
-    Py_UNICODE *buf;
+    char *buf;
+    int kind;
     Py_ssize_t pos;
     Py_ssize_t string_size;
     size_t buf_size;
@@ -56,7 +60,7 @@ resize_buffer(stringio *self, size_t size)
     /* Here, unsigned types are used to avoid dealing with signed integer
        overflow, which is undefined in C. */
     size_t alloc = self->buf_size;
-    Py_UNICODE *new_buf = NULL;
+    char *new_buf = NULL;
 
     assert(self->buf != NULL);
 
@@ -84,10 +88,9 @@ resize_buffer(stringio *self, size_t size)
         alloc = size + 1;
     }
 
-    if (alloc > ((size_t)-1) / sizeof(Py_UNICODE))
+    if (alloc > ((size_t)-1) / self->kind)
         goto overflow;
-    new_buf = (Py_UNICODE *)PyMem_Realloc(self->buf,
-                                          alloc * sizeof(Py_UNICODE));
+    new_buf = (char *)PyMem_Realloc(self->buf, alloc * self->kind);
     if (new_buf == NULL) {
         PyErr_NoMemory();
         return -1;
@@ -103,12 +106,55 @@ resize_buffer(stringio *self, size_t size)
     return -1;
 }
 
+/* Make the buffer wide enough for characters of the given kind. */
+static int
+widen_buffer(stringio *self, int kind)
+{
+    char *new_buf;
+    Py_ssize_t i;
+
+    assert(kind > self->kind);
+    if (self->buf_size > ((size_t)-1) / kind) {
+        PyErr_SetString(PyExc_OverflowError, "new buffer size too large");
+        return -1;
+    }
+    new_buf = (char *)PyMem_Malloc(self->buf_size * kind);
+    if (new_buf == NULL) {
+        PyErr_NoMemory();
+        return -1;
+    }
+    for (i = 0; i < self->string_size; i++)
+        PyUnicode_WRITE(kind, new_buf, i,
+                        PyUnicode_READ(self->kind, self->buf, i));
+    PyMem_Free(self->buf);
+    self->buf = new_buf;
+    self->kind = kind;
+    return 0;
+}
+
+/* Copy the characters of a ready string into the buffer at pos, which must
+   be wide and large enough. */
+static void
+copy_into_buffer(stringio *self, Py_ssize_t pos, PyObject *str)
+{
+    int kind = PyUnicode_KIND(str);
+    void *data = PyUnicode_DATA(str);
+    Py_ssize_t i, len = PyUnicode_GET_LENGTH(str);
+
+    assert(kind <= self->kind);
+    if (kind == self->kind)
+        memcpy(self->buf + pos * kind, data, len * kind);
+    else
+        for (i = 0; i < len; i++)
+            PyUnicode_WRITE(self->kind, self->buf, pos + i,
+                            PyUnicode_READ(kind, data, i));
+}
+
 /* Internal routine for writing a whole PyUnicode object to the buffer of a
    StringIO object. Returns 0 on success, or -1 on error. */
 static Py_ssize_t
 write_str(stringio *self, PyObject *obj)
 {
-    Py_UNICODE *str;
     Py_ssize_t len;
     PyObject *decoded = NULL;
     assert(self->buf != NULL);
@@ -132,8 +178,12 @@ write_str(stringio *self, PyObject *obj)
         return -1;
 
     assert(PyUnicode_Check(decoded));
-    str = PyUnicode_AS_UNICODE(decoded);
-    len = PyUnicode_GET_SIZE(decoded);
+    if (PyUnicode_READY(decoded) == -1)
+        goto fail;
+    len = PyUnicode_GET_LENGTH(decoded);
+    if (PyUnicode_KIND(decoded) > self->kind &&
+        widen_buffer(self, PyUnicode_KIND(decoded)) < 0)
+        goto fail;
 
     assert(len >= 0);
 
@@ -160,13 +210,13 @@ write_str(stringio *self, PyObject *obj)
           0   buf                   position
 
         */
-        memset(self->buf + self->string_size, '\0',
-               (self->pos - self->string_size) * sizeof(Py_UNICODE));
+        memset(self->buf + self->string_size * self->kind, '\0',
+               (self->pos - self->string_size) * self->kind);
     }
 
     /* Copy the data to the internal buffer, overwriting some of the
        existing data if self->pos < self->string_size. */
-    memcpy(self->buf + self->pos, str, len * sizeof(Py_UNICODE));
+    copy_into_buffer(self, self->pos, decoded);
     self->pos += len;
 
     /* Set the new length of the internal string if it has changed. */
@@ -190,7 +240,7 @@ stringio_getvalue(stringio *self)
 {
     CHECK_INITIALIZED(self);
     CHECK_CLOSED(self);
-    return PyUnicode_FromUnicode(self->buf, self->string_size);
+    return PyUnicode_FromKindAndData(self->kind, self->buf, self->string_size);
 }
 
 PyDoc_STRVAR(stringio_tell_doc,
@@ -214,7 +264,7 @@ static PyObject *
 stringio_read(stringio *self, PyObject *args)
 {
     Py_ssize_t size, n;
-    Py_UNICODE *output;
+    char *output;
     PyObject *arg = Py_None;
 
     CHECK_INITIALIZED(self);
@@ -245,39 +295,40 @@ stringio_read(stringio *self, PyObject *args)
             size = 0;
     }
 
-    output = self->buf + self->pos;
+    output = self->buf + self->pos * self->kind;
     self->pos += size;
-    return PyUnicode_FromUnicode(output, size);
+    return PyUnicode_FromKindAndData(self->kind, output, size);
 }
 
 /* Internal helper, used by stringio_readline and stringio_iternext */
 static PyObject *
 _stringio_readline(stringio *self, Py_ssize_t limit)
 {
-    Py_UNICODE *start, *end, old_char;
+    char *start, *end;
+    Py_UCS4 old_char;
     Py_ssize_t len, consumed;
 
     /* In case of overseek, return the empty string */
     if (self->pos >= self->string_size)
         return PyUnicode_FromString("");
 
-    start = self->buf + self->pos;
+    start = self->buf + self->pos * self->kind;
     if (limit < 0 || limit > self->string_size - self->pos)
         limit = self->string_size - self->pos;
 
-    end = start + limit;
-    old_char = *end;
-    *end = '\0';
+    end = start + limit * self->kind;
+    old_char = PyUnicode_READ(self->kind, end, 0);
+    PyUnicode_WRITE(self->kind, end, 0, '\0');
     len = _PyIO_find_line_ending(
         self->readtranslate, self->readuniversal, self->readnl,
-        start, end, &consumed);
-    *end = old_char;
+        self->kind, start, end, &consumed);
+    PyUnicode_WRITE(self->kind, end, 0, old_char);
     /* If we haven't found any line ending, we just return everything
        (`consumed` is ignored). */
     if (len < 0)
         len = limit;
     self->pos += len;
-    return PyUnicode_FromUnicode(start, len);
+    return PyUnicode_FromKindAndData(self->kind, start, len);
 }
 
 PyDoc_STRVAR(stringio_readline_doc,
@@ -337,7 +388,7 @@ stringio_iternext(stringio *self)
     if (line == NULL)
         return NULL;
 
-    if (PyUnicode_GET_SIZE(line) == 0) {
+    if (PyUnicode_GET_LENGTH(line) == 0) {
         /* Reached EOF */
         Py_DECREF(line);
         return NULL;
@@ -469,7 +520,9 @@ stringio_write(stringio *self, PyObject *obj)
         return NULL;
     }
     CHECK_CLOSED(self);
-    size = PyUnicode_GET_SIZE(obj);
+    if (PyUnicode_READY(obj) == -1)
+        return NULL;
+    size = PyUnicode_GET_LENGTH(obj);
 
     if (size > 0 && write_str(self, obj) < 0)
         return NULL;
@@ -541,7 +594,8 @@ stringio_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
     /* tp_alloc initializes all the fields to zero. So we don't have to
        initialize them here. */
 
-    self->buf = (Py_UNICODE *)PyMem_Malloc(0);
+    self->buf = (char *)PyMem_Malloc(0);
+    self->kind = PyUnicode_1BYTE_KIND;
     if (self->buf == NULL) {
         Py_DECREF(self);
         return PyErr_NoMemory();
@@ -611,7 +665,10 @@ stringio_init(stringio *self, PyObject *args, PyObject *kwds)
        and copy it */
     self->string_size = 0;
     if (value && value != Py_None) {
-        Py_ssize_t len = PyUnicode_GetSize(value);
+        Py_ssize_t len;
+        if (PyUnicode_READY(value) == -1)
+            return -1;
+        len = PyUnicode_GET_LENGTH(value);
         /* This is a heuristic, for newline translation might change
            the string length. */
         if (resize_buffer(self, len) < 0)
@@ -744,11 +801,18 @@ stringio_setstate(stringio *self, PyObject *state)
        once by __init__. So we do not take any chance and replace object's
        buffer completely. */
     {
-        Py_UNICODE *buf = PyUnicode_AS_UNICODE(PyTuple_GET_ITEM(state, 0));
-        Py_ssize_t bufsize = PyUnicode_GET_SIZE(PyTuple_GET_ITEM(state, 0));
+        PyObject *item = PyTuple_GET_ITEM(state, 0);
+        Py_ssize_t bufsize;
+        if (PyUnicode_READY(item) == -1)
+            return NULL;
+        bufsize = PyUnicode_GET_LENGTH(item);
+        self->string_size = 0;
+        if (PyUnicode_KIND(item) > self->kind &&
+            widen_buffer(self, PyUnicode_KIND(item)) < 0)
+            return NULL;
         if (resize_buffer(self, bufsize) < 0)
             return NULL;
-        memcpy(self->buf, buf, bufsize * sizeof(Py_UNICODE));
+        copy_into_buffer(self, 0, item);
         self->string_size = bufsize;
     }
 
