@@ -363,7 +363,7 @@ class PyBuildExt(build_ext):
         if ext.name == '_ctypes':
             if not self.configure_ctypes(ext):
                 return
-        if ext.name == 'crypt' and sysconfig.get_config_var('WITH_LIBXCRYPT_COPY'):
+        if ext.name == '_crypt' and sysconfig.get_config_var('WITH_LIBXCRYPT_COPY'):
             self.add_libxcrypt_copy(ext)
 
         try:
@@ -878,9 +878,9 @@ class PyBuildExt(build_ext):
         if sysconfig.get_config_var('HAVE_CRYPT'):
             libcrypt = sysconfig.get_config_var('LIBCRYPT') or ''
             libs = [l[2:] for l in libcrypt.split() if l.startswith('-l')]
-            exts.append( Extension('crypt', ['cryptmodule.c'], libraries=libs) )
+            exts.append( Extension('_crypt', ['_cryptmodule.c'], libraries=libs) )
         else:
-            missing.append('crypt')
+            missing.append('_crypt')
 
         # CSV files
         exts.append( Extension('_csv', ['_csv.c']) )

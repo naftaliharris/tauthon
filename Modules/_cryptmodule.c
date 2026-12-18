@@ -1,4 +1,4 @@
-/* cryptmodule.c - by Steve Majewski
+/* _cryptmodule.c - by Steve Majewski
  */
 
 #include "Python.h"
@@ -93,7 +93,7 @@ static PyMethodDef crypt_methods[] = {
 };
 
 PyMODINIT_FUNC
-initcrypt(void)
+init_crypt(void)
 {
-    Py_InitModule("crypt", crypt_methods);
+    Py_InitModule("_crypt", crypt_methods);
 }
