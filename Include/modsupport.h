@@ -43,8 +43,11 @@ PyAPI_FUNC(int) PyModule_AddStringConstant(PyObject *, const char *, const char 
 #define PyModule_AddIntMacro(m, c) PyModule_AddIntConstant(m, #c, c)
 #define PyModule_AddStringMacro(m, c) PyModule_AddStringConstant(m, #c, c)
 
-#define PYTHON_API_VERSION 1013
-#define PYTHON_API_STRING "1013"
+#define PYTHON_API_VERSION 1014
+#define PYTHON_API_STRING "1014"
+/* Tauthon: the API version of compiled extensions for Python 2.5 to 2.7;
+   Py_InitModule4() enters the mode of the Python 2.7 ABI for them */
+#define PYTHON_API_VERSION_27 1013
 /* The API version is maintained (independently from the Python version)
    so we can detect mismatches between the interpreter and dynamically
    loaded modules.  These are diagnosed by an error message but
@@ -57,6 +60,9 @@ PyAPI_FUNC(int) PyModule_AddStringConstant(PyObject *, const char *, const char 
 
    Please add a line or two to the top of this log for each API
    version change:
+
+   18-Dec-2026  Tauthon	1014	PEP 393 - flexible string representation;
+				extensions of 1013 get the Python 2.7 ABI
 
    22-Feb-2006  MvL	1013	PEP 353 - long indices for sequence lengths
 

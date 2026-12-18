@@ -538,7 +538,8 @@ _PyUnicode_VisitAll(visitproc visit, void *arg)
 static int unicode_mixed_widths = 0;
 
 /* Tauthon: the mode of the Python 2.7 ABI, entered for good when the first
-   compiled extension for Python 2.7 is loaded (see Py_InitModule4()).
+   compiled extension for Python 2.7 is loaded (see Py_InitModule4()) or
+   calls a function of unicode objects (see ABI27()).
    From then on every string has the representation that such extensions
    read straight from the object: its Py_UNICODE buffer at wstr, which was
    str in Python 2.7, and the length of that buffer at length.
@@ -15274,3 +15275,332 @@ PyUnicode_AsUnicodeCopy(PyObject *unicode)
 #ifdef __cplusplus
 }
 #endif
+
+
+/* --- The names of the Python 2.7 ABI -------------------------------------
+
+   Compiled extensions for Python 2.7 call the functions of unicode objects
+   by the names PyUnicodeUCS2_* or PyUnicodeUCS4_*, after the width of
+   Py_UNICODE they were built for, with the prototypes of Python 2.7.  These
+   are the names of this installation; an extension of the other width
+   fails on the missing symbols, as in Python 2.7.  Those that give a
+   string or its Py_UNICODE buffer enter the mode of the Python 2.7 ABI
+   first (see unicode_abi27): an extension can get strings before its
+   Py_InitModule4() does so, MarkupSafe keeps the buffers of strings that
+   its init function decodes. */
+
+#if Py_UNICODE_SIZE == 2
+#define ABI27(name) PyUnicodeUCS2_ ## name
+#define _ABI27(name) _PyUnicodeUCS2_ ## name
+#else
+#define ABI27(name) PyUnicodeUCS4_ ## name
+#define _ABI27(name) _PyUnicodeUCS4_ ## name
+#endif
+
+#define UNICODE27(ret, name, params, args)            \
+    PyAPI_FUNC(ret) ABI27(name) params;               \
+    ret ABI27(name) params                            \
+    {                                                 \
+        if (!unicode_abi27 && _PyUnicode_EnterABI27() < 0) \
+            return NULL;                              \
+        return unicode27_new(PyUnicode_ ## name args); \
+    }
+
+#define UNICODE27_VALUE(ret, name, params, args)      \
+    PyAPI_FUNC(ret) ABI27(name) params;               \
+    ret ABI27(name) params { return PyUnicode_ ## name args; }
+
+/* A string of length units filled in with the n units at w, as by Python
+   2.7 code: it is not ready, and its characters are read from its
+   Py_UNICODE representation when it is first used (see
+   _PyUnicode_Ready()), as for PyUnicode_FromUnicode(NULL, length). */
+static PyObject *
+unicode27_filled(const Py_UNICODE *w, Py_ssize_t n, Py_ssize_t length)
+{
+    PyObject *copy = (PyObject *)_PyUnicode_New(length);
+
+    if (copy != NULL && n > 0)
+        Py_MEMCPY(_PyUnicode_WSTR(copy), w, n * sizeof(Py_UNICODE));
+    return copy;
+}
+
+#if Py_UNICODE_SIZE == 2
+/* Python 2.7 code writes the characters of a string that it just got at
+   its Py_UNICODE representation.  With a 2-byte Py_UNICODE a new string
+   with characters above U+FFFF has that representation beside its
+   characters (see unicode_widen()), where the writes would be lost, so
+   the names give such a string filled in. */
+static PyObject *
+unicode27_new(PyObject *unicode)
+{
+    Py_UNICODE *w;
+    Py_ssize_t n;
+    PyObject *copy;
+
+    if (unicode == NULL || !PyUnicode_CheckExact(unicode) ||
+        Py_REFCNT(unicode) != 1 || PyUnicode_CHECK_INTERNED(unicode) ||
+        !PyUnicode_IS_READY(unicode) ||
+        PyUnicode_KIND(unicode) != PyUnicode_4BYTE_KIND)
+        return unicode;
+    w = PyUnicode_AsUnicodeAndSize(unicode, &n);
+    copy = w != NULL ? unicode27_filled(w, n, n) : NULL;
+    Py_DECREF(unicode);
+    return copy;
+}
+#else
+#define unicode27_new(unicode) (unicode)
+#endif
+
+#define _UNICODE27(ret, name, params, args)           \
+    PyAPI_FUNC(ret) _ABI27(name) params;              \
+    ret _ABI27(name) params { return _PyUnicode_ ## name args; }
+
+UNICODE27(PyObject *, AsASCIIString, (PyObject *unicode), (unicode))
+UNICODE27(PyObject *, AsCharmapString,
+          (PyObject *unicode, PyObject *mapping),
+          (unicode, mapping))
+UNICODE27(PyObject *, AsEncodedObject,
+          (PyObject *unicode, const char *encoding, const char *errors),
+          (unicode, encoding, errors))
+UNICODE27(PyObject *, AsEncodedString,
+          (PyObject *unicode, const char *encoding, const char *errors),
+          (unicode, encoding, errors))
+UNICODE27(PyObject *, AsLatin1String, (PyObject *unicode), (unicode))
+UNICODE27(PyObject *, AsRawUnicodeEscapeString, (PyObject *unicode), (unicode))
+UNICODE27(PyObject *, AsUTF16String, (PyObject *unicode), (unicode))
+UNICODE27(PyObject *, AsUTF32String, (PyObject *unicode), (unicode))
+UNICODE27(PyObject *, AsUTF8String, (PyObject *unicode), (unicode))
+PyAPI_FUNC(Py_UNICODE *) ABI27(AsUnicode)(PyObject *unicode);
+Py_UNICODE *
+ABI27(AsUnicode)(PyObject *unicode)
+{
+    if (!unicode_abi27 && _PyUnicode_EnterABI27() < 0)
+        return NULL;
+    return PyUnicode_AsUnicode(unicode);
+}
+UNICODE27(PyObject *, AsUnicodeEscapeString, (PyObject *unicode), (unicode))
+UNICODE27_VALUE(Py_ssize_t, AsWideChar,
+          (PyUnicodeObject *unicode, wchar_t *w, Py_ssize_t size),
+          ((PyObject *)unicode, w, size))
+UNICODE27_VALUE(int, Compare,
+          (PyObject *left, PyObject *right),
+          (left, right))
+UNICODE27(PyObject *, Concat, (PyObject *left, PyObject *right), (left, right))
+UNICODE27_VALUE(int, Contains,
+          (PyObject *container, PyObject *element),
+          (container, element))
+UNICODE27_VALUE(Py_ssize_t, Count,
+          (PyObject *str, PyObject *substr, Py_ssize_t start, Py_ssize_t end),
+          (str, substr, start, end))
+UNICODE27(PyObject *, Decode,
+          (const char *s, Py_ssize_t size, const char *encoding,
+           const char *errors),
+          (s, size, encoding, errors))
+UNICODE27(PyObject *, DecodeASCII,
+          (const char *string, Py_ssize_t length, const char *errors),
+          (string, length, errors))
+UNICODE27(PyObject *, DecodeCharmap,
+          (const char *string, Py_ssize_t length, PyObject *mapping,
+           const char *errors),
+          (string, length, mapping, errors))
+UNICODE27(PyObject *, DecodeLatin1,
+          (const char *string, Py_ssize_t length, const char *errors),
+          (string, length, errors))
+UNICODE27(PyObject *, DecodeRawUnicodeEscape,
+          (const char *string, Py_ssize_t length, const char *errors),
+          (string, length, errors))
+UNICODE27(PyObject *, DecodeUTF16,
+          (const char *string, Py_ssize_t length, const char *errors,
+           int *byteorder),
+          (string, length, errors, byteorder))
+UNICODE27(PyObject *, DecodeUTF16Stateful,
+          (const char *string, Py_ssize_t length, const char *errors,
+           int *byteorder, Py_ssize_t *consumed),
+          (string, length, errors, byteorder, consumed))
+UNICODE27(PyObject *, DecodeUTF32,
+          (const char *string, Py_ssize_t length, const char *errors,
+           int *byteorder),
+          (string, length, errors, byteorder))
+UNICODE27(PyObject *, DecodeUTF32Stateful,
+          (const char *string, Py_ssize_t length, const char *errors,
+           int *byteorder, Py_ssize_t *consumed),
+          (string, length, errors, byteorder, consumed))
+UNICODE27(PyObject *, DecodeUTF8,
+          (const char *string, Py_ssize_t length, const char *errors),
+          (string, length, errors))
+UNICODE27(PyObject *, DecodeUTF8Stateful,
+          (const char *string, Py_ssize_t length, const char *errors,
+           Py_ssize_t *consumed),
+          (string, length, errors, consumed))
+UNICODE27(PyObject *, DecodeUnicodeEscape,
+          (const char *string, Py_ssize_t length, const char *errors),
+          (string, length, errors))
+UNICODE27(PyObject *, Encode,
+          (const Py_UNICODE *s, Py_ssize_t size, const char *encoding,
+           const char *errors),
+          (s, size, encoding, errors))
+UNICODE27(PyObject *, EncodeASCII,
+          (const Py_UNICODE *data, Py_ssize_t length, const char *errors),
+          (data, length, errors))
+UNICODE27(PyObject *, EncodeCharmap,
+          (const Py_UNICODE *data, Py_ssize_t length, PyObject *mapping,
+           const char *errors),
+          (data, length, mapping, errors))
+UNICODE27_VALUE(int, EncodeDecimal,
+          (Py_UNICODE *s, Py_ssize_t length, char *output, const char *errors),
+          (s, length, output, errors))
+UNICODE27(PyObject *, EncodeLatin1,
+          (const Py_UNICODE *data, Py_ssize_t length, const char *errors),
+          (data, length, errors))
+UNICODE27(PyObject *, EncodeRawUnicodeEscape,
+          (const Py_UNICODE *data, Py_ssize_t length),
+          (data, length))
+UNICODE27(PyObject *, EncodeUTF16,
+          (const Py_UNICODE *data, Py_ssize_t length, const char *errors,
+           int byteorder),
+          (data, length, errors, byteorder))
+UNICODE27(PyObject *, EncodeUTF32,
+          (const Py_UNICODE *data, Py_ssize_t length, const char *errors,
+           int byteorder),
+          (data, length, errors, byteorder))
+UNICODE27(PyObject *, EncodeUTF8,
+          (const Py_UNICODE *data, Py_ssize_t length, const char *errors),
+          (data, length, errors))
+UNICODE27(PyObject *, EncodeUnicodeEscape,
+          (const Py_UNICODE *data, Py_ssize_t length),
+          (data, length))
+UNICODE27_VALUE(Py_ssize_t, Find,
+          (PyObject *str, PyObject *substr, Py_ssize_t start, Py_ssize_t end,
+           int direction),
+          (str, substr, start, end, direction))
+UNICODE27(PyObject *, Format,
+          (PyObject *format, PyObject *args),
+          (format, args))
+UNICODE27(PyObject *, FromEncodedObject,
+          (PyObject *obj, const char *encoding, const char *errors),
+          (obj, encoding, errors))
+UNICODE27(PyObject *, FromFormatV, (const char *a0, va_list a1), (a0, a1))
+UNICODE27(PyObject *, FromObject, (PyObject *obj), (obj))
+UNICODE27(PyObject *, FromOrdinal, (int ordinal), (ordinal))
+UNICODE27(PyObject *, FromString, (const char *u), (u))
+UNICODE27(PyObject *, FromStringAndSize,
+          (const char *u, Py_ssize_t size),
+          (u, size))
+UNICODE27(PyObject *, FromUnicode,
+          (const Py_UNICODE *u, Py_ssize_t size),
+          (u, size))
+UNICODE27(PyObject *, FromWideChar,
+          (const wchar_t *w, Py_ssize_t size),
+          (w, size))
+UNICODE27_VALUE(const char *, GetDefaultEncoding, (void), ())
+UNICODE27_VALUE(Py_UNICODE, GetMax, (void), ())
+UNICODE27_VALUE(Py_ssize_t, GetSize, (PyObject *unicode), (unicode))
+UNICODE27(PyObject *, Join,
+          (PyObject *separator, PyObject *seq),
+          (separator, seq))
+UNICODE27(PyObject *, Partition, (PyObject *s, PyObject *sep), (s, sep))
+UNICODE27(PyObject *, RPartition, (PyObject *s, PyObject *sep), (s, sep))
+UNICODE27(PyObject *, RSplit,
+          (PyObject *s, PyObject *sep, Py_ssize_t maxsplit),
+          (s, sep, maxsplit))
+UNICODE27(PyObject *, Replace,
+          (PyObject *str, PyObject *substr, PyObject *replstr,
+           Py_ssize_t maxcount),
+          (str, substr, replstr, maxcount))
+UNICODE27(PyObject *, RichCompare,
+          (PyObject *left, PyObject *right, int op),
+          (left, right, op))
+UNICODE27_VALUE(int, SetDefaultEncoding,
+          (const char *encoding),
+          (encoding))
+UNICODE27(PyObject *, Split,
+          (PyObject *s, PyObject *sep, Py_ssize_t maxsplit),
+          (s, sep, maxsplit))
+UNICODE27(PyObject *, Splitlines, (PyObject *s, int keepends), (s, keepends))
+UNICODE27_VALUE(Py_ssize_t, Tailmatch,
+          (PyObject *str, PyObject *substr, Py_ssize_t start, Py_ssize_t end,
+           int direction),
+          (str, substr, start, end, direction))
+UNICODE27(PyObject *, Translate,
+          (PyObject *str, PyObject *table, const char *errors),
+          (str, table, errors))
+UNICODE27(PyObject *, TranslateCharmap,
+          (const Py_UNICODE *data, Py_ssize_t length, PyObject *table,
+           const char *errors),
+          (data, length, table, errors))
+/* Python 2.7 code writes the characters that a string gained at its
+   Py_UNICODE representation.  A string whose characters are not that
+   representation becomes a copy filled in as by Python 2.7 code, which
+   Python 2.7 makes of a shared string too. */
+PyAPI_FUNC(int) ABI27(Resize)(PyObject **p_unicode, Py_ssize_t length);
+int
+ABI27(Resize)(PyObject **p_unicode, Py_ssize_t length)
+{
+    PyObject *unicode = p_unicode != NULL ? *p_unicode : NULL;
+    PyObject *copy;
+    Py_UNICODE *w;
+    Py_ssize_t n;
+
+    if (unicode == NULL || !PyUnicode_Check(unicode) || length < 0)
+        return PyUnicode_Resize(p_unicode, length);
+    if (length == 0 || !PyUnicode_IS_READY(unicode) ||
+        (PyUnicode_KIND(unicode) == Py_UNICODE_SIZE &&
+         _PyUnicode_WSTR(unicode) == PyUnicode_DATA(unicode)))
+        return unicode_resize(p_unicode, length);
+    w = PyUnicode_AsUnicodeAndSize(unicode, &n);
+    if (w == NULL)
+        return -1;
+    copy = unicode27_filled(w, Py_MIN(n, length), length);
+    if (copy == NULL)
+        return -1;
+    Py_DECREF(unicode);
+    *p_unicode = copy;
+    return 0;
+}
+_UNICODE27(PyObject *, AsDefaultEncodedString,
+           (PyObject *a0, const char *a1),
+           (a0, a1))
+_UNICODE27(int, IsAlpha, (Py_UNICODE ch), (ch))
+_UNICODE27(int, IsDecimalDigit, (Py_UNICODE ch), (ch))
+_UNICODE27(int, IsDigit, (Py_UNICODE ch), (ch))
+_UNICODE27(int, IsLinebreak, (const Py_UNICODE ch), (ch))
+_UNICODE27(int, IsLowercase, (Py_UNICODE ch), (ch))
+_UNICODE27(int, IsNumeric, (Py_UNICODE ch), (ch))
+_UNICODE27(int, IsTitlecase, (Py_UNICODE ch), (ch))
+_UNICODE27(int, IsUppercase, (Py_UNICODE ch), (ch))
+_UNICODE27(int, IsWhitespace, (const Py_UNICODE ch), (ch))
+_UNICODE27(int, ToDecimalDigit, (Py_UNICODE ch), (ch))
+_UNICODE27(int, ToDigit, (Py_UNICODE ch), (ch))
+_UNICODE27(Py_UNICODE, ToLowercase, (Py_UNICODE ch), (ch))
+_UNICODE27(double, ToNumeric, (Py_UNICODE ch), (ch))
+_UNICODE27(Py_UNICODE, ToTitlecase, (Py_UNICODE ch), (ch))
+_UNICODE27(Py_UNICODE, ToUppercase, (Py_UNICODE ch), (ch))
+
+/* spelt so in Python 2.7 */
+PyAPI_FUNC(int) ABI27(ClearFreelist)(void);
+
+int
+ABI27(ClearFreelist)(void)
+{
+    return PyUnicode_ClearFreeList();
+}
+
+PyAPI_FUNC(PyObject *) ABI27(FromFormat)(const char *format, ...);
+
+PyObject *
+ABI27(FromFormat)(const char *format, ...)
+{
+    PyObject *ret;
+    va_list vargs;
+
+    if (!unicode_abi27 && _PyUnicode_EnterABI27() < 0)
+        return NULL;
+#ifdef HAVE_STDARG_PROTOTYPES
+    va_start(vargs, format);
+#else
+    va_start(vargs);
+#endif
+    ret = PyUnicode_FromFormatV(format, vargs);
+    va_end(vargs);
+    return unicode27_new(ret);
+}

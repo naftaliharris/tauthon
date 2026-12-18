@@ -37,7 +37,13 @@ Py_InitModule4(const char *name, PyMethodDef *methods, const char *doc,
     PyInterpreterState *interp = PyThreadState_Get()->interp;
     if (interp->modules == NULL)
         Py_FatalError("Python import machinery not initialized");
-    if (module_api_version != PYTHON_API_VERSION) {
+    if (module_api_version == PYTHON_API_VERSION_27) {
+        /* Tauthon: a compiled extension for Python 2.7 reads strings
+           straight from the object */
+        if (_PyUnicode_EnterABI27() < 0)
+            return NULL;
+    }
+    else if (module_api_version != PYTHON_API_VERSION) {
         char message[512];
         PyOS_snprintf(message, sizeof(message),
                       api_version_warning, name,
