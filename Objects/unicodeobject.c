@@ -2914,30 +2914,12 @@ unicode_aswidechar(PyObject *unicode,
                    wchar_t *w,
                    Py_ssize_t size)
 {
-    Py_ssize_t res;
-#if Py_UNICODE_SIZE == SIZEOF_WCHAR_T
-    const Py_UNICODE *wstr;
-
-    wstr = PyUnicode_AsUnicodeAndSize(unicode, &res);
-    if (wstr == NULL)
-        return -1;
-
-    if (w != NULL) {
-        if (size > res)
-            size = res + 1;
-        else
-            res = size;
-        Py_MEMCPY(w, wstr, size * sizeof(wchar_t));
-        return res;
-    }
-    else
-        return res + 1;
-#else
-    /* Python 2: Py_UNICODE is not wchar_t, build the wchar_t form from
-       the characters, like Python 2.7 did without HAVE_USABLE_WCHAR_T */
+    /* Python 2 with PEP 393: the wchar_t form is made from the characters,
+       without keeping a Py_UNICODE copy of the string, as in CPython 3.12;
+       a wchar_t of 2 bytes gets surrogate pairs */
     int kind;
     void *data;
-    Py_ssize_t len, i, j;
+    Py_ssize_t len, res, i, j;
 
     if (!PyUnicode_Check(unicode)) {
         PyErr_BadArgument();
@@ -2962,6 +2944,11 @@ unicode_aswidechar(PyObject *unicode,
         size = res + 1;
     else
         res = size;
+    if (kind == sizeof(wchar_t)) {
+        /* the data ends with a NUL character */
+        Py_MEMCPY(w, data, size * sizeof(wchar_t));
+        return res;
+    }
     for (i = 0, j = 0; j < size; i++) {
         Py_UCS4 ch = i < len ? PyUnicode_READ(kind, data, i) : 0;
 #if SIZEOF_WCHAR_T == 2
@@ -2975,7 +2962,6 @@ unicode_aswidechar(PyObject *unicode,
         w[j++] = (wchar_t)ch;
     }
     return res;
-#endif
 }
 
 #undef PyUnicode_AsWideChar
