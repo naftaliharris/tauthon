@@ -1,0 +1,2 @@
+OpenSSL is built without uplink support on Windows, as in CPython 3.12 and
+later. This may be relevant to embedders but has no impact on normal use.

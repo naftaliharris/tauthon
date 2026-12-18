@@ -144,12 +144,8 @@ _bz2
     Tauthon wrapper for version 1.0.8 of the libbzip2 compression library
     Homepage:
         http://www.bzip.org/
-_lzma
-    Tauthon wrapper for version 5.2.2 of the liblzma compression library
-    Homepage:
-        http://tukaani.org/xz/
 _ssl
-    Tauthon wrapper for version 1.1.1k of the OpenSSL secure sockets
+    Tauthon wrapper for version 3.5 of the OpenSSL secure sockets
     library, which is downloaded from our binaries repository at
     https://github.com/python/cpython-bin-deps.
 
@@ -168,11 +164,11 @@ _ssl
     again when building.
 
 _sqlite3
-    Wraps SQLite 3.35.5, which is itself built by sqlite3.vcxproj
+    Wraps SQLite 3.53.4, which is itself built by sqlite3.vcxproj
     Homepage:
         http://www.sqlite.org/
 _tkinter
-    Wraps version 8.6.6 of the Tk windowing system, which is downloaded
+    Wraps version 8.6.15 of the Tk windowing system, which is downloaded
     from our binaries repository at
     https://github.com/python/cpython-bin-deps.
 

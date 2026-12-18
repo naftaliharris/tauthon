@@ -1,0 +1,1 @@
+The Windows build uses SQLite 3.53.4 instead of 3.35.5.

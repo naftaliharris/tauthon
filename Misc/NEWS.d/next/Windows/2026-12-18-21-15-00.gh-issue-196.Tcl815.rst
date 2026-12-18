@@ -1,0 +1,1 @@
+The Windows build uses Tcl/Tk 8.6.15 instead of 8.6.9, still with Tix 8.4.3.
