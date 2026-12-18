@@ -172,15 +172,15 @@ static unsigned int sre_lower_locale(unsigned int ch)
 
 #if defined(HAVE_UNICODE)
 
-#define SRE_UNI_IS_DIGIT(ch) Py_UNICODE_ISDECIMAL((Py_UNICODE)(ch))
-#define SRE_UNI_IS_SPACE(ch) Py_UNICODE_ISSPACE((Py_UNICODE)(ch))
-#define SRE_UNI_IS_LINEBREAK(ch) Py_UNICODE_ISLINEBREAK((Py_UNICODE)(ch))
-#define SRE_UNI_IS_ALNUM(ch) Py_UNICODE_ISALNUM((Py_UNICODE)(ch))
+#define SRE_UNI_IS_DIGIT(ch) Py_UNICODE_ISDECIMAL((Py_UCS4)(ch))
+#define SRE_UNI_IS_SPACE(ch) Py_UNICODE_ISSPACE((Py_UCS4)(ch))
+#define SRE_UNI_IS_LINEBREAK(ch) Py_UNICODE_ISLINEBREAK((Py_UCS4)(ch))
+#define SRE_UNI_IS_ALNUM(ch) Py_UNICODE_ISALNUM((Py_UCS4)(ch))
 #define SRE_UNI_IS_WORD(ch) (SRE_UNI_IS_ALNUM((ch)) || (ch) == '_')
 
 static unsigned int sre_lower_unicode(unsigned int ch)
 {
-    return (unsigned int) Py_UNICODE_TOLOWER((Py_UNICODE)(ch));
+    return (unsigned int) Py_UNICODE_TOLOWER((Py_UCS4)(ch));
 }
 
 #endif
@@ -284,7 +284,7 @@ data_stack_grow(SRE_STATE* state, Py_ssize_t size)
     return 0;
 }
 
-/* generate 8-bit version */
+/* generate 8-bit version, for str and for unicode strings of kind 1 */
 
 #define SRE_CHAR unsigned char
 #define SRE_AT sre_at
@@ -304,25 +304,51 @@ data_stack_grow(SRE_STATE* state, Py_ssize_t size)
 
 #undef SRE_LITERAL_TEMPLATE
 #undef SRE_SEARCH
-#undef SRE_MATCH
 #undef SRE_MATCH_CONTEXT
+#undef SRE_MATCH
 #undef SRE_INFO
 #undef SRE_CHARSET
 #undef SRE_COUNT
 #undef SRE_AT
 #undef SRE_CHAR
 
-/* generate 16-bit unicode version */
+/* generate 16-bit version, for unicode strings of kind 2 (PEP 393) */
 
-#define SRE_CHAR Py_UNICODE
-#define SRE_AT sre_uat
-#define SRE_COUNT sre_ucount
-#define SRE_CHARSET sre_ucharset
-#define SRE_INFO sre_uinfo
-#define SRE_MATCH sre_umatch
-#define SRE_MATCH_CONTEXT sre_umatch_context
-#define SRE_SEARCH sre_usearch
-#define SRE_LITERAL_TEMPLATE sre_uliteral_template
+#define SRE_CHAR Py_UCS2
+#define SRE_AT sre_ucs2_at
+#define SRE_COUNT sre_ucs2_count
+#define SRE_CHARSET sre_ucs2_charset
+#define SRE_INFO sre_ucs2_info
+#define SRE_MATCH sre_ucs2_match
+#define SRE_MATCH_CONTEXT sre_ucs2_match_context
+#define SRE_SEARCH sre_ucs2_search
+#define SRE_LITERAL_TEMPLATE sre_ucs2_literal_template
+
+#define SRE_RECURSIVE
+#include "_sre.c"
+#undef SRE_RECURSIVE
+
+#undef SRE_LITERAL_TEMPLATE
+#undef SRE_SEARCH
+#undef SRE_MATCH_CONTEXT
+#undef SRE_MATCH
+#undef SRE_INFO
+#undef SRE_CHARSET
+#undef SRE_COUNT
+#undef SRE_AT
+#undef SRE_CHAR
+
+/* generate 32-bit version, for unicode strings of kind 4 (PEP 393) */
+
+#define SRE_CHAR Py_UCS4
+#define SRE_AT sre_ucs4_at
+#define SRE_COUNT sre_ucs4_count
+#define SRE_CHARSET sre_ucs4_charset
+#define SRE_INFO sre_ucs4_info
+#define SRE_MATCH sre_ucs4_match
+#define SRE_MATCH_CONTEXT sre_ucs4_match_context
+#define SRE_SEARCH sre_ucs4_search
+#define SRE_LITERAL_TEMPLATE sre_ucs4_literal_template
 #endif
 
 #endif /* SRE_RECURSIVE */
@@ -1694,6 +1720,32 @@ state_reset(SRE_STATE* state)
     data_stack_dealloc(state);
 }
 
+/* Python 2 with PEP 393: one engine per character size */
+
+static Py_ssize_t
+sre_match_any(SRE_STATE* state, SRE_CODE* pattern)
+{
+#if defined(HAVE_UNICODE)
+    if (state->charsize == 2)
+        return sre_ucs2_match(state, pattern);
+    if (state->charsize == 4)
+        return sre_ucs4_match(state, pattern);
+#endif
+    return sre_match(state, pattern);
+}
+
+static Py_ssize_t
+sre_search_any(SRE_STATE* state, SRE_CODE* pattern)
+{
+#if defined(HAVE_UNICODE)
+    if (state->charsize == 2)
+        return sre_ucs2_search(state, pattern);
+    if (state->charsize == 4)
+        return sre_ucs4_search(state, pattern);
+#endif
+    return sre_search(state, pattern);
+}
+
 static void*
 getstring(PyObject* string, Py_ssize_t* p_length, int* p_charsize)
 {
@@ -1708,11 +1760,12 @@ getstring(PyObject* string, Py_ssize_t* p_length, int* p_charsize)
 
 #if defined(HAVE_UNICODE)
     if (PyUnicode_Check(string)) {
-        /* unicode strings doesn't always support the buffer interface */
-        ptr = (void*) PyUnicode_AS_DATA(string);
-        /* bytes = PyUnicode_GET_DATA_SIZE(string); */
-        size = PyUnicode_GET_SIZE(string);
-        charsize = sizeof(Py_UNICODE);
+        /* the characters as stored (PEP 393), as CPython 3.3 does */
+        if (PyUnicode_READY(string) == -1)
+            return NULL;
+        ptr = PyUnicode_DATA(string);
+        size = PyUnicode_GET_LENGTH(string);
+        charsize = PyUnicode_KIND(string);
 
     } else {
 #endif
@@ -1952,13 +2005,7 @@ pattern_match(PatternObject* self, PyObject* args, PyObject* kw)
 
     TRACE(("|%p|%p|MATCH\n", PatternObject_GetCode(self), state.ptr));
 
-    if (state.charsize == 1) {
-        status = sre_match(&state, PatternObject_GetCode(self));
-    } else {
-#if defined(HAVE_UNICODE)
-        status = sre_umatch(&state, PatternObject_GetCode(self));
-#endif
-    }
+    status = sre_match_any(&state, PatternObject_GetCode(self));
 
     TRACE(("|%p|%p|END\n", PatternObject_GetCode(self), state.ptr));
     if (PyErr_Occurred())
@@ -1996,13 +2043,7 @@ pattern_search(PatternObject* self, PyObject* args, PyObject* kw)
 
     TRACE(("|%p|%p|SEARCH\n", PatternObject_GetCode(self), state.ptr));
 
-    if (state.charsize == 1) {
-        status = sre_search(&state, PatternObject_GetCode(self));
-    } else {
-#if defined(HAVE_UNICODE)
-        status = sre_usearch(&state, PatternObject_GetCode(self));
-#endif
-    }
+    status = sre_search_any(&state, PatternObject_GetCode(self));
 
     TRACE(("|%p|%p|END\n", PatternObject_GetCode(self), state.ptr));
 
@@ -2149,13 +2190,7 @@ pattern_findall(PatternObject* self, PyObject* args, PyObject* kw)
 
         state.ptr = state.start;
 
-        if (state.charsize == 1) {
-            status = sre_search(&state, PatternObject_GetCode(self));
-        } else {
-#if defined(HAVE_UNICODE)
-            status = sre_usearch(&state, PatternObject_GetCode(self));
-#endif
-        }
+        status = sre_search_any(&state, PatternObject_GetCode(self));
 
 	if (PyErr_Occurred())
 	    goto error;
@@ -2300,13 +2335,7 @@ pattern_split(PatternObject* self, PyObject* args, PyObject* kw)
 
         state.ptr = state.start;
 
-        if (state.charsize == 1) {
-            status = sre_search(&state, PatternObject_GetCode(self));
-        } else {
-#if defined(HAVE_UNICODE)
-            status = sre_usearch(&state, PatternObject_GetCode(self));
-#endif
-        }
+        status = sre_search_any(&state, PatternObject_GetCode(self));
 
 	if (PyErr_Occurred())
 	    goto error;
@@ -2408,7 +2437,10 @@ pattern_subx(PatternObject* self, PyObject* ptemplate, PyObject* string,
 		    literal = sre_literal_template((unsigned char *)ptr, n);
             } else {
 #if defined(HAVE_UNICODE)
-		    literal = sre_uliteral_template((Py_UNICODE *)ptr, n);
+                if (b == 2)
+                    literal = sre_ucs2_literal_template((Py_UCS2 *)ptr, n);
+                else
+                    literal = sre_ucs4_literal_template((Py_UCS4 *)ptr, n);
 #endif
             }
         } else {
@@ -2452,13 +2484,7 @@ pattern_subx(PatternObject* self, PyObject* ptemplate, PyObject* string,
 
         state.ptr = state.start;
 
-        if (state.charsize == 1) {
-            status = sre_search(&state, PatternObject_GetCode(self));
-        } else {
-#if defined(HAVE_UNICODE)
-            status = sre_usearch(&state, PatternObject_GetCode(self));
-#endif
-        }
+        status = sre_search_any(&state, PatternObject_GetCode(self));
 
 	if (PyErr_Occurred())
 	    goto error;
@@ -3874,13 +3900,7 @@ scanner_match(ScannerObject* self, PyObject *unused)
 
     state->ptr = state->start;
 
-    if (state->charsize == 1) {
-        status = sre_match(state, PatternObject_GetCode(self->pattern));
-    } else {
-#if defined(HAVE_UNICODE)
-        status = sre_umatch(state, PatternObject_GetCode(self->pattern));
-#endif
-    }
+    status = sre_match_any(state, PatternObject_GetCode(self->pattern));
     if (PyErr_Occurred())
         return NULL;
 
@@ -3914,13 +3934,7 @@ scanner_search(ScannerObject* self, PyObject *unused)
 
     state->ptr = state->start;
 
-    if (state->charsize == 1) {
-        status = sre_search(state, PatternObject_GetCode(self->pattern));
-    } else {
-#if defined(HAVE_UNICODE)
-        status = sre_usearch(state, PatternObject_GetCode(self->pattern));
-#endif
-    }
+    status = sre_search_any(state, PatternObject_GetCode(self->pattern));
     if (PyErr_Occurred())
         return NULL;
 
