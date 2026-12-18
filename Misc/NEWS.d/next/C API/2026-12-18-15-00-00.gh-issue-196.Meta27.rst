@@ -2,4 +2,5 @@ A class whose metatype comes from an extension module built for Python 2.7,
 such as the wrapper types of SIP (PyQt) and Shiboken (PySide), has the type
 layout of Python 2.7 again. Tauthon's larger :c:type:`PyHeapTypeObject` put
 its fields where the metatype keeps its own, which crashed the interpreter
-or lost the operators that the metatype set.
+or lost the operators that the metatype set. Such a class keeps the slots
+for ``@`` and :keyword:`await` behind its members.

@@ -626,10 +626,22 @@ manually remove this flag though!
    of 2.7 end before them. */
 #define Py_TPFLAGS_HAVE_TAUTHON_SLOTS (1L<<11)
 
+/* The slots of Tauthon that a class with the layout of Python 2.7 keeps
+   behind its members, with _Py_TPFLAGS_TAUTHON_SLOTS_BEHIND */
+typedef struct {
+    PyAsyncMethods as_async;
+    binaryfunc nb_matrix_multiply;
+    binaryfunc nb_inplace_matrix_multiply;
+} _PyTauthonSlots;
+
+PyAPI_FUNC(_PyTauthonSlots *) _PyType_TauthonSlots(PyTypeObject *);
+
 /* The tp_as_async of a type, or NULL for a type without it */
 #define _PyType_AsAsync(t) \
     (PyType_HasFeature((t), Py_TPFLAGS_HAVE_TAUTHON_SLOTS) ? \
-     (t)->tp_as_async : NULL)
+     (t)->tp_as_async : \
+     _PyType_HasTauthonSlotsBehind(t) ? \
+     &_PyType_TauthonSlots(t)->as_async : NULL)
 
 /* Set if the type is 'ready' -- fully initialized */
 #define Py_TPFLAGS_READY (1L<<12)
@@ -646,6 +658,16 @@ manually remove this flag though!
 #else
 #define Py_TPFLAGS_HAVE_STACKLESS_EXTENSION 0
 #endif
+
+/* Tauthon is no Stackless and takes bit 15 for a flag that only type_new()
+   sets, on a class that a metatype built with the headers of Python 2.7
+   makes: the class has the PyHeapTypeObject of 2.7, without the slots of
+   Tauthon, and keeps those behind its members (see typeobject.c). */
+#define _Py_TPFLAGS_TAUTHON_SLOTS_BEHIND (1L<<15)
+#define _PyType_HasTauthonSlotsBehind(t) \
+    (((t)->tp_flags & (Py_TPFLAGS_HEAPTYPE | \
+                       _Py_TPFLAGS_TAUTHON_SLOTS_BEHIND)) == \
+     (Py_TPFLAGS_HEAPTYPE | _Py_TPFLAGS_TAUTHON_SLOTS_BEHIND))
 
 /* Objects support nb_index in PyNumberMethods */
 #define Py_TPFLAGS_HAVE_INDEX (1L<<17)

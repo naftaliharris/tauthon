@@ -2238,7 +2238,7 @@ PyEval_EvalFrameEx(PyFrameObject *f, int throwflag)
             PyTypeObject *type = Py_TYPE(obj);
 
             if (_PyType_AsAsync(type) != NULL)
-                getter = type->tp_as_async->am_aiter;
+                getter = _PyType_AsAsync(type)->am_aiter;
 
             if (getter != NULL) {
                 iter = (*getter)(obj);
@@ -2262,7 +2262,7 @@ PyEval_EvalFrameEx(PyFrameObject *f, int throwflag)
             }
 
             if (_PyType_AsAsync(Py_TYPE(iter)) != NULL &&
-                    Py_TYPE(iter)->tp_as_async->am_anext != NULL) {
+                    _PyType_AsAsync(Py_TYPE(iter))->am_anext != NULL) {
 
                 /* Starting with CPython 3.5.2 __aiter__ should return
                    asynchronous iterators directly (not awaitables that
@@ -2340,7 +2340,7 @@ PyEval_EvalFrameEx(PyFrameObject *f, int throwflag)
             }
 
             if (_PyType_AsAsync(type) != NULL)
-                getter = type->tp_as_async->am_anext;
+                getter = _PyType_AsAsync(type)->am_anext;
 
             if (getter != NULL) {
                 next_iter = (*getter)(aiter);

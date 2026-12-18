@@ -243,6 +243,16 @@ typedef struct {
                        &((PyHeapTypeObject *)(t))->ht_slots : \
                        &((PyHeapTypeObject27 *)(t))->ht_slots))
 
+/* The slots of Tauthon of a class with the layout of 2.7, which type_new()
+   puts behind the terminator of its members */
+_PyTauthonSlots *
+_PyType_TauthonSlots(PyTypeObject *type)
+{
+    assert(_PyType_HasTauthonSlotsBehind(type));
+    return (_PyTauthonSlots *)((char *)PyHeapType_GET_MEMBERS(type) +
+                               (Py_SIZE(type) + 1) * Py_TYPE(type)->tp_itemsize);
+}
+
 static PyObject *
 type_name(PyTypeObject *type, void *context)
 {
@@ -2162,7 +2172,8 @@ type_new(PyTypeObject *metatype, PyObject *args, PyObject *kwds)
     PyObject *slots, *tmp, *newslots;
     PyTypeObject *type, *base, *tmptype, *winner, *t;
     PyMemberDef *mp;
-    Py_ssize_t i, nbases, nslots, slotoffset;
+    Py_ssize_t i, nbases, nslots, slotoffset, nbehind = 0;
+    int layout27 = 0;
     int j, may_add_dict, may_add_weak, add_dict, add_weak;
 
     assert(args != NULL && PyTuple_Check(args));
@@ -2382,29 +2393,43 @@ type_new(PyTypeObject *metatype, PyObject *args, PyObject *kwds)
     /* XXX From here until type is safely allocated,
        "return NULL" may leak slots! */
 
+#ifndef COUNT_ALLOCS
+    /* The type has the layout of Python 2.7 when the metatype or one of its
+       bases below type was built with the headers of 2.7.  Heap types are
+       skipped: their flags describe themselves, not the types they make.
+       The slots of Tauthon then go behind the terminator of the members,
+       in items of the metatype. */
+    for (t = metatype; t != NULL && t != &PyType_Type; t = t->tp_base) {
+        if (!(t->tp_flags & (Py_TPFLAGS_HEAPTYPE |
+                             Py_TPFLAGS_HAVE_TAUTHON_SLOTS))) {
+            layout27 = 1;
+            if (metatype->tp_itemsize > 0)
+                nbehind = 1 + (sizeof(_PyTauthonSlots) - 1) /
+                              metatype->tp_itemsize;
+            break;
+        }
+    }
+#endif
+
     /* Allocate the type object */
-    type = (PyTypeObject *)metatype->tp_alloc(metatype, nslots);
+    type = (PyTypeObject *)metatype->tp_alloc(metatype, nslots + nbehind);
     if (type == NULL) {
         Py_XDECREF(slots);
         Py_DECREF(bases);
         return NULL;
     }
+    /* traverse_slots() and clear_slots() take the size for the number of
+       members */
+    Py_SIZE(type) = nslots;
 
     /* Initialize tp_flags */
     type->tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HEAPTYPE |
         Py_TPFLAGS_BASETYPE;
-#ifndef COUNT_ALLOCS
-    /* The type has the layout of Python 2.7 when the metatype or one of its
-       bases below type was built with the headers of 2.7.  Heap types are
-       skipped: their flags describe themselves, not the types they make. */
-    for (t = metatype; t != NULL && t != &PyType_Type; t = t->tp_base) {
-        if (!(t->tp_flags & (Py_TPFLAGS_HEAPTYPE |
-                             Py_TPFLAGS_HAVE_TAUTHON_SLOTS))) {
-            type->tp_flags &= ~Py_TPFLAGS_HAVE_TAUTHON_SLOTS;
-            break;
-        }
+    if (layout27) {
+        type->tp_flags &= ~Py_TPFLAGS_HAVE_TAUTHON_SLOTS;
+        if (nbehind)
+            type->tp_flags |= _Py_TPFLAGS_TAUTHON_SLOTS_BEHIND;
     }
-#endif
 
     /* Keep name and slots alive in the extended type object */
     Py_INCREF(name);
@@ -3998,6 +4023,8 @@ overrides_name(PyTypeObject *type, char *name)
 #define OVERRIDES_HASH(x)       overrides_name(x, "__hash__")
 #define OVERRIDES_EQ(x)         overrides_name(x, "__eq__")
 
+static void **slotptr(PyTypeObject *type, int ioffset);
+
 static void
 inherit_slots(PyTypeObject *type, PyTypeObject *base)
 {
@@ -4017,7 +4044,17 @@ inherit_slots(PyTypeObject *type, PyTypeObject *base)
 #define COPYSLOT(SLOT) \
     if (!type->SLOT && SLOTDEFINED(SLOT)) type->SLOT = base->SLOT
 
-#define COPYASYNC(SLOT) COPYSLOT(tp_as_async->SLOT)
+/* The slots of Tauthon, through slotptr(), as a type built with the headers
+   of Python 2.7 lacks them and a class with the layout of 2.7 keeps them
+   behind its members */
+#define COPYTAUTHON(SLOT) { \
+        void **tp = slotptr(type, offsetof(PyHeapTypeObject, SLOT)); \
+        void **bp = slotptr(base, offsetof(PyHeapTypeObject, SLOT)); \
+        void **bbp = basebase ? \
+            slotptr(basebase, offsetof(PyHeapTypeObject, SLOT)) : NULL; \
+        if (tp && bp && !*tp && *bp && (bbp == NULL || *bp != *bbp)) \
+            *tp = *bp; \
+    }
 #define COPYNUM(SLOT) COPYSLOT(tp_as_number->SLOT)
 #define COPYSEQ(SLOT) COPYSLOT(tp_as_sequence->SLOT)
 #define COPYMAP(SLOT) COPYSLOT(tp_as_mapping->SLOT)
@@ -4073,24 +4110,14 @@ inherit_slots(PyTypeObject *type, PyTypeObject *base)
         if (base->tp_flags & Py_TPFLAGS_HAVE_INDEX) {
             COPYNUM(nb_index);
         }
-        if (PyType_HasFeature(type, Py_TPFLAGS_HAVE_TAUTHON_SLOTS) &&
-            PyType_HasFeature(base, Py_TPFLAGS_HAVE_TAUTHON_SLOTS)) {
-            if (basebase != NULL &&
-                !PyType_HasFeature(basebase, Py_TPFLAGS_HAVE_TAUTHON_SLOTS))
-                basebase = NULL;
-            COPYNUM(nb_matrix_multiply);
-            COPYNUM(nb_inplace_matrix_multiply);
-        }
+        COPYTAUTHON(as_number.nb_matrix_multiply);
+        COPYTAUTHON(as_number.nb_inplace_matrix_multiply);
     }
 
-    if (_PyType_AsAsync(type) != NULL && _PyType_AsAsync(base) != NULL) {
-        basebase = base->tp_base;
-        if (_PyType_AsAsync(basebase) == NULL)
-            basebase = NULL;
-        COPYASYNC(am_await);
-        COPYASYNC(am_aiter);
-        COPYASYNC(am_anext);
-    }
+    basebase = base->tp_base;
+    COPYTAUTHON(as_async.am_await);
+    COPYTAUTHON(as_async.am_aiter);
+    COPYTAUTHON(as_async.am_anext);
 
     if (type->tp_as_sequence != NULL && base->tp_as_sequence != NULL) {
         basebase = base->tp_base;
@@ -5162,6 +5189,25 @@ method_is_overloaded(PyObject *left, PyObject *right, char *name)
 }
 
 
+/* The slot SLOTNAME of PyNumberMethods of type t, which has tp_as_number.
+   The matrix multiplication slots of a type without
+   Py_TPFLAGS_HAVE_TAUTHON_SLOTS go through slotptr(), as types built with
+   the headers of Python 2.7 lack them and the classes of their metatypes
+   keep them behind their members. */
+#define NB_SLOT_OF(t, SLOTNAME) \
+    (offsetof(PyNumberMethods, SLOTNAME) < \
+     offsetof(PyNumberMethods, nb_matrix_multiply) || \
+     PyType_HasFeature((t), Py_TPFLAGS_HAVE_TAUTHON_SLOTS) ? \
+     (void *)(t)->tp_as_number->SLOTNAME : \
+     tauthon_slot((t), offsetof(PyHeapTypeObject, as_number.SLOTNAME)))
+
+static void *
+tauthon_slot(PyTypeObject *type, int offset)
+{
+    void **ptr = slotptr(type, offset);
+    return ptr != NULL ? *ptr : NULL;
+}
+
 #define SLOT1BINFULL(FUNCNAME, TESTFUNC, SLOTNAME, OPSTR, ROPSTR) \
 static PyObject * \
 FUNCNAME(PyObject *self, PyObject *other) \
@@ -5169,9 +5215,9 @@ FUNCNAME(PyObject *self, PyObject *other) \
     static PyObject *cache_str, *rcache_str; \
     int do_other = Py_TYPE(self) != Py_TYPE(other) && \
         Py_TYPE(other)->tp_as_number != NULL && \
-        Py_TYPE(other)->tp_as_number->SLOTNAME == TESTFUNC; \
+        NB_SLOT_OF(Py_TYPE(other), SLOTNAME) == (void *)TESTFUNC; \
     if (Py_TYPE(self)->tp_as_number != NULL && \
-        Py_TYPE(self)->tp_as_number->SLOTNAME == TESTFUNC) { \
+        NB_SLOT_OF(Py_TYPE(self), SLOTNAME) == (void *)TESTFUNC) { \
         PyObject *r; \
         if (do_other && \
             PyType_IsSubtype(Py_TYPE(other), Py_TYPE(self)) && \
@@ -6421,8 +6467,13 @@ slotptr(PyTypeObject *type, int ioffset)
         ptr = (char *)type->tp_as_number;
         offset -= offsetof(PyHeapTypeObject, as_number);
         if ((size_t)offset >= offsetof(PyNumberMethods, nb_matrix_multiply) &&
-            !PyType_HasFeature(type, Py_TPFLAGS_HAVE_TAUTHON_SLOTS))
-            return NULL;
+            !PyType_HasFeature(type, Py_TPFLAGS_HAVE_TAUTHON_SLOTS)) {
+            if (!_PyType_HasTauthonSlotsBehind(type))
+                return NULL;
+            /* the two slots follow each other there too */
+            ptr = (char *)&_PyType_TauthonSlots(type)->nb_matrix_multiply;
+            offset -= offsetof(PyNumberMethods, nb_matrix_multiply);
+        }
     }
     else if ((size_t)offset >= offsetof(PyHeapTypeObject, as_async)) {
         ptr = (char *)_PyType_AsAsync(type);
