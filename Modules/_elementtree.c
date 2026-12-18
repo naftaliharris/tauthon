@@ -744,13 +744,22 @@ checkpath(PyObject* tag)
 
 #if defined(Py_USING_UNICODE)
     if (PyUnicode_Check(tag)) {
-        Py_UNICODE *p = PyUnicode_AS_UNICODE(tag);
-        for (i = 0; i < PyUnicode_GET_SIZE(tag); i++) {
-            if (p[i] == '{')
+        int kind;
+        void *data;
+        if (PyUnicode_READY(tag) == -1) {
+            /* the ElementPath way will report the error */
+            PyErr_Clear();
+            return 1;
+        }
+        kind = PyUnicode_KIND(tag);
+        data = PyUnicode_DATA(tag);
+        for (i = 0; i < PyUnicode_GET_LENGTH(tag); i++) {
+            Py_UCS4 ch = PyUnicode_READ(kind, data, i);
+            if (ch == '{')
                 check = 0;
-            else if (p[i] == '}')
+            else if (ch == '}')
                 check = 1;
-            else if (check && PATHCHAR(p[i]))
+            else if (check && PATHCHAR(ch))
                 return 1;
         }
         return 0;
@@ -2480,7 +2489,6 @@ expat_unknown_encoding_handler(XMLParserObject *self, const XML_Char *name,
                                XML_Encoding *info)
 {
     PyObject* u;
-    Py_UNICODE* p;
     unsigned char s[256];
     int i;
 
@@ -2493,18 +2501,21 @@ expat_unknown_encoding_handler(XMLParserObject *self, const XML_Char *name,
     if (!u)
         return XML_STATUS_ERROR;
 
-    if (PyUnicode_GET_SIZE(u) != 256) {
+    if (PyUnicode_READY(u) == -1) {
+        Py_DECREF(u);
+        return XML_STATUS_ERROR;
+    }
+    if (PyUnicode_GET_LENGTH(u) != 256) {
         Py_DECREF(u);
         PyErr_SetString(PyExc_ValueError,
                         "multi-byte encodings are not supported");
         return XML_STATUS_ERROR;
     }
 
-    p = PyUnicode_AS_UNICODE(u);
-
     for (i = 0; i < 256; i++) {
-        if (p[i] != Py_UNICODE_REPLACEMENT_CHARACTER)
-            info->map[i] = p[i];
+        Py_UCS4 ch = PyUnicode_READ_CHAR(u, i);
+        if (ch != Py_UNICODE_REPLACEMENT_CHARACTER)
+            info->map[i] = ch;
         else
             info->map[i] = -1;
     }

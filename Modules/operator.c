@@ -310,10 +310,31 @@ compare_digest(PyObject *self, PyObject *args)
 
     /* Unicode string */
     if (PyUnicode_Check(a) && PyUnicode_Check(b)) {
-        rc = _tscmp((const unsigned char *)PyUnicode_AS_DATA(a),
-                    (const unsigned char *)PyUnicode_AS_DATA(b),
-                    PyUnicode_GET_DATA_SIZE(a),
-                    PyUnicode_GET_DATA_SIZE(b));
+        int kind;
+        if (PyUnicode_READY(a) == -1 || PyUnicode_READY(b) == -1)
+            return NULL;
+        kind = PyUnicode_KIND(a);
+        if (kind == PyUnicode_KIND(b)) {
+            rc = _tscmp((const unsigned char *)PyUnicode_DATA(a),
+                        (const unsigned char *)PyUnicode_DATA(b),
+                        PyUnicode_GET_LENGTH(a) * kind,
+                        PyUnicode_GET_LENGTH(b) * kind);
+        }
+        else {
+            /* the strings are stored in different widths: compare them as
+               UCS-4, still in constant time */
+            Py_UCS4 *ua = PyUnicode_AsUCS4Copy(a);
+            Py_UCS4 *ub = ua ? PyUnicode_AsUCS4Copy(b) : NULL;
+            if (ub == NULL) {
+                PyMem_Free(ua);
+                return NULL;
+            }
+            rc = _tscmp((const unsigned char *)ua, (const unsigned char *)ub,
+                        PyUnicode_GET_LENGTH(a) * 4,
+                        PyUnicode_GET_LENGTH(b) * 4);
+            PyMem_Free(ua);
+            PyMem_Free(ub);
+        }
     }
     /* fallback to buffer interface for bytes, bytesarray and other */
     else {

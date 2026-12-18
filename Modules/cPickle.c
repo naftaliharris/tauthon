@@ -1325,18 +1325,25 @@ save_string(Picklerobject *self, PyObject *args, int doput)
 /* A copy of PyUnicode_EncodeRawUnicodeEscape() that also translates
    backslash and newline characters to \uXXXX escapes. */
 static PyObject *
-modified_EncodeRawUnicodeEscape(const Py_UNICODE *s, Py_ssize_t size)
+modified_EncodeRawUnicodeEscape(PyObject *obj)
 {
+    /* Python 2 with PEP 393: reads the code points of obj; characters above
+       U+FFFF are written as '\Uxxxxxxxx' on every build */
     PyObject *repr;
     char *p;
     char *q;
+    int kind;
+    void *data;
+    Py_ssize_t i, size;
 
     static const char *hexdigit = "0123456789abcdef";
-#ifdef Py_UNICODE_WIDE
     const Py_ssize_t expandsize = 10;
-#else
-    const Py_ssize_t expandsize = 6;
-#endif
+
+    if (PyUnicode_READY(obj) == -1)
+        return NULL;
+    kind = PyUnicode_KIND(obj);
+    data = PyUnicode_DATA(obj);
+    size = PyUnicode_GET_LENGTH(obj);
 
     if (size > PY_SSIZE_T_MAX / expandsize)
         return PyErr_NoMemory();
@@ -1348,9 +1355,8 @@ modified_EncodeRawUnicodeEscape(const Py_UNICODE *s, Py_ssize_t size)
         return repr;
 
     p = q = PyString_AS_STRING(repr);
-    while (size-- > 0) {
-        Py_UNICODE ch = *s++;
-#ifdef Py_UNICODE_WIDE
+    for (i = 0; i < size; i++) {
+        Py_UCS4 ch = PyUnicode_READ(kind, data, i);
         /* Map 32-bit characters to '\Uxxxxxxxx' */
         if (ch >= 0x10000) {
             *p++ = '\\';
@@ -1364,36 +1370,8 @@ modified_EncodeRawUnicodeEscape(const Py_UNICODE *s, Py_ssize_t size)
             *p++ = hexdigit[(ch >> 4) & 0xf];
             *p++ = hexdigit[ch & 15];
         }
-        else
-#else
-        /* Map UTF-16 surrogate pairs to '\U00xxxxxx' */
-        if (ch >= 0xD800 && ch < 0xDC00) {
-            Py_UNICODE ch2;
-            Py_UCS4 ucs;
-
-            ch2 = *s++;
-            size--;
-            if (ch2 >= 0xDC00 && ch2 <= 0xDFFF) {
-                ucs = (((ch & 0x03FF) << 10) | (ch2 & 0x03FF)) + 0x00010000;
-                *p++ = '\\';
-                *p++ = 'U';
-                *p++ = hexdigit[(ucs >> 28) & 0xf];
-                *p++ = hexdigit[(ucs >> 24) & 0xf];
-                *p++ = hexdigit[(ucs >> 20) & 0xf];
-                *p++ = hexdigit[(ucs >> 16) & 0xf];
-                *p++ = hexdigit[(ucs >> 12) & 0xf];
-                *p++ = hexdigit[(ucs >> 8) & 0xf];
-                *p++ = hexdigit[(ucs >> 4) & 0xf];
-                *p++ = hexdigit[ucs & 0xf];
-                continue;
-            }
-            /* Fall through: isolated surrogates are copied as-is */
-            s--;
-            size++;
-        }
-#endif
         /* Map 16-bit characters to '\uxxxx' */
-        if (ch >= 256 || ch == '\\' || ch == '\n') {
+        else if (ch >= 256 || ch == '\\' || ch == '\n') {
             *p++ = '\\';
             *p++ = 'u';
             *p++ = hexdigit[(ch >> 12) & 0xf];
@@ -1423,8 +1401,7 @@ save_unicode(Picklerobject *self, PyObject *args, int doput)
         char *repr_str;
         static char string = UNICODE;
 
-        repr = modified_EncodeRawUnicodeEscape(
-            PyUnicode_AS_UNICODE(args), PyUnicode_GET_SIZE(args));
+        repr = modified_EncodeRawUnicodeEscape(args);
         if (!repr)
             return -1;
 
