@@ -98,6 +98,16 @@ PyAPI_FUNC(void *) PyObject_Malloc(size_t);
 PyAPI_FUNC(void *) PyObject_Realloc(void *, size_t);
 PyAPI_FUNC(void) PyObject_Free(void *);
 
+/* Tauthon: the allocator of unicode objects.  They come from pools of
+   their own, so that the switch to the Python 2.7 ABI finds them all.
+   _PyObject_UnicodePoolLimit() is the largest request the pools hold, 0
+   when there are none (without pymalloc, under Valgrind). */
+PyAPI_FUNC(void *) _PyObject_UnicodeMalloc(size_t);
+PyAPI_FUNC(void *) _PyObject_UnicodeRealloc(void *, size_t);
+PyAPI_FUNC(void) _PyObject_UnicodeFree(void *);
+PyAPI_FUNC(size_t) _PyObject_UnicodePoolLimit(void);
+PyAPI_FUNC(int) _PyObject_VisitUnicodePools(visitproc, void *);
+
 
 /* Macros */
 #ifdef WITH_PYMALLOC
@@ -324,6 +334,10 @@ PyAPI_FUNC(PyVarObject *) _PyObject_GC_NewVar(PyTypeObject *, Py_ssize_t);
 PyAPI_FUNC(void) PyObject_GC_Track(void *);
 PyAPI_FUNC(void) PyObject_GC_UnTrack(void *);
 PyAPI_FUNC(void) PyObject_GC_Del(void *);
+
+/* Tauthon: call visit for every object the collector tracks until it
+   returns non-zero (the switch of unicode objects to the Python 2.7 ABI) */
+PyAPI_FUNC(int) _PyGC_VisitTracked(visitproc, void *);
 
 #define PyObject_GC_New(type, typeobj) \
                 ( (type *) _PyObject_GC_New(typeobj) )

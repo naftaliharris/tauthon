@@ -1754,6 +1754,27 @@ test_widechar(PyObject *self)
     Py_RETURN_NONE;
 }
 
+static int
+append_unicode_object(PyObject *op, void *list)
+{
+    return PyList_Append((PyObject *)list, op);
+}
+
+/* Tauthon: the unicode objects that the switch to the Python 2.7 ABI
+   finds */
+static PyObject *
+unicode_all_objects(PyObject *self)
+{
+    PyObject *list = PyList_New(0);
+    if (list == NULL)
+        return NULL;
+    if (_PyUnicode_VisitAll(append_unicode_object, list) != 0) {
+        Py_DECREF(list);
+        return NULL;
+    }
+    return list;
+}
+
 static PyObject *
 unicode_encodedecimal(PyObject *self, PyObject *args)
 {
@@ -2783,6 +2804,7 @@ static PyMethodDef TestMethods[] = {
      (PyCFunction)codec_incrementaldecoder,      METH_VARARGS},
     {"test_u_code",             (PyCFunction)test_u_code,        METH_NOARGS},
     {"test_widechar",           (PyCFunction)test_widechar,      METH_NOARGS},
+    {"unicode_all_objects",     (PyCFunction)unicode_all_objects, METH_NOARGS},
     {"unicode_encodedecimal",   unicode_encodedecimal,           METH_VARARGS},
 #endif
 #ifdef WITH_THREAD

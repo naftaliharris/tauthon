@@ -2002,6 +2002,27 @@ class CAPITest(unittest.TestCase):
                     self.assertEqual(got, want, (name, args))
 
     @test_support.cpython_only
+    def test_all_objects(self):
+        # Tauthon: the switch to the Python 2.7 ABI finds every unicode
+        # object, wherever it lives
+        from _testcapi import unicode_all_objects
+        from ctypes import pythonapi, py_object, c_void_p, c_ssize_t
+        class S(unicode):
+            pass
+        FromUnicode = pythonapi.PyUnicode_FromUnicode
+        FromUnicode.argtypes = (c_void_p, c_ssize_t)
+        FromUnicode.restype = py_object
+        made = [u'', u'a', unichr(0xe9), u'abc' * 3, unichr(0xe9) * 7,
+                unichr(0x20ac) * 9, unichr(0x1f600) * 3,
+                S(u'sub'), S(u'z' * 2000), FromUnicode(None, 5)]
+        objects = unicode_all_objects()
+        found = set(map(id, objects))
+        for i, s in enumerate(made):
+            # not repr(s): the string from FromUnicode() is not filled in
+            self.assertIn(id(s), found, i)
+        self.assertTrue(all(isinstance(o, unicode) for o in objects))
+        self.assertEqual(len(found), len(objects))
+
     def test_legacy_keeps_buffer(self):
         # A string filled by Python 2 code keeps its Py_UNICODE buffer as
         # its data, also after it is made ready, so pointers into it stay

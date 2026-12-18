@@ -298,6 +298,24 @@ gc_list_size(PyGC_Head *list)
     return n;
 }
 
+/* Tauthon: see Include/objimpl.h.  The objects of a collection that is
+   running are on lists of its own and not visited. */
+int
+_PyGC_VisitTracked(visitproc visit, void *arg)
+{
+    int i, r;
+
+    for (i = 0; i < NUM_GENERATIONS; i++) {
+        PyGC_Head *gc, *head = GEN_HEAD(i);
+        for (gc = head->gc.gc_next; gc != head; gc = gc->gc.gc_next) {
+            r = visit(FROM_GC(gc), arg);
+            if (r != 0)
+                return r;
+        }
+    }
+    return 0;
+}
+
 /* Append objects in a GC list to a Python list.
  * Return 0 if all OK, < 0 if error (out of memory for list).
  */

@@ -457,36 +457,48 @@ on that C doesn't insert any padding anywhere in a pool_header at or before
 the prevpool member.
 **************************************************************************** */
 
-#define PTA(x)  ((poolp )((uchar *)&(usedpools[2*(x)]) - 2*sizeof(block *)))
-#define PT(x)   PTA(x), PTA(x)
-
-static poolp usedpools[2 * ((NB_SMALL_SIZE_CLASSES + 7) / 8) * 8] = {
-    PT(0), PT(1), PT(2), PT(3), PT(4), PT(5), PT(6), PT(7)
-#if NB_SMALL_SIZE_CLASSES > 8
-    , PT(8), PT(9), PT(10), PT(11), PT(12), PT(13), PT(14), PT(15)
-#if NB_SMALL_SIZE_CLASSES > 16
-    , PT(16), PT(17), PT(18), PT(19), PT(20), PT(21), PT(22), PT(23)
-#if NB_SMALL_SIZE_CLASSES > 24
-    , PT(24), PT(25), PT(26), PT(27), PT(28), PT(29), PT(30), PT(31)
-#if NB_SMALL_SIZE_CLASSES > 32
-    , PT(32), PT(33), PT(34), PT(35), PT(36), PT(37), PT(38), PT(39)
-#if NB_SMALL_SIZE_CLASSES > 40
-    , PT(40), PT(41), PT(42), PT(43), PT(44), PT(45), PT(46), PT(47)
-#if NB_SMALL_SIZE_CLASSES > 48
-    , PT(48), PT(49), PT(50), PT(51), PT(52), PT(53), PT(54), PT(55)
-#if NB_SMALL_SIZE_CLASSES > 56
-    , PT(56), PT(57), PT(58), PT(59), PT(60), PT(61), PT(62), PT(63)
+#define PTA(pools, x)  ((poolp )((uchar *)&(pools[2*(x)]) - 2*sizeof(block *)))
+#define PT8(x)  PT(x), PT(x + 1), PT(x + 2), PT(x + 3), \
+                PT(x + 4), PT(x + 5), PT(x + 6), PT(x + 7)
 #if NB_SMALL_SIZE_CLASSES > 64
 #error "NB_SMALL_SIZE_CLASSES should be less than 64"
-#endif /* NB_SMALL_SIZE_CLASSES > 64 */
-#endif /* NB_SMALL_SIZE_CLASSES > 56 */
-#endif /* NB_SMALL_SIZE_CLASSES > 48 */
-#endif /* NB_SMALL_SIZE_CLASSES > 40 */
-#endif /* NB_SMALL_SIZE_CLASSES > 32 */
-#endif /* NB_SMALL_SIZE_CLASSES > 24 */
-#endif /* NB_SMALL_SIZE_CLASSES > 16 */
-#endif /* NB_SMALL_SIZE_CLASSES >  8 */
+#elif NB_SMALL_SIZE_CLASSES > 56
+#define PT_ALL  PT8(0), PT8(8), PT8(16), PT8(24), PT8(32), PT8(40), PT8(48), PT8(56)
+#elif NB_SMALL_SIZE_CLASSES > 48
+#define PT_ALL  PT8(0), PT8(8), PT8(16), PT8(24), PT8(32), PT8(40), PT8(48)
+#elif NB_SMALL_SIZE_CLASSES > 40
+#define PT_ALL  PT8(0), PT8(8), PT8(16), PT8(24), PT8(32), PT8(40)
+#elif NB_SMALL_SIZE_CLASSES > 32
+#define PT_ALL  PT8(0), PT8(8), PT8(16), PT8(24), PT8(32)
+#elif NB_SMALL_SIZE_CLASSES > 24
+#define PT_ALL  PT8(0), PT8(8), PT8(16), PT8(24)
+#elif NB_SMALL_SIZE_CLASSES > 16
+#define PT_ALL  PT8(0), PT8(8), PT8(16)
+#elif NB_SMALL_SIZE_CLASSES > 8
+#define PT_ALL  PT8(0), PT8(8)
+#else
+#define PT_ALL  PT8(0)
+#endif
+
+#define PT(x)   PTA(usedpools, x), PTA(usedpools, x)
+static poolp usedpools[2 * ((NB_SMALL_SIZE_CLASSES + 7) / 8) * 8] = {
+    PT_ALL
 };
+#undef PT
+
+/* Tauthon: unicode objects (PEP 393) have pools of their own, marked by
+   UNICODE_POOL in szidx, so that the switch of unicode objects to the
+   Python 2.7 ABI finds every one of them by walking these pools (see
+   _PyObject_VisitUnicodePools() and Objects/unicodeobject.c).  Only the
+   allocation and the rare path of a full pool getting a free block again
+   look at the mark. */
+#define UNICODE_POOL    0x100
+
+#define PT(x)   PTA(unicodepools, x), PTA(unicodepools, x)
+static poolp unicodepools[2 * ((NB_SMALL_SIZE_CLASSES + 7) / 8) * 8] = {
+    PT_ALL
+};
+#undef PT
 
 /*==========================================================================
 Arena management.
@@ -791,9 +803,9 @@ int Py_ADDRESS_IN_RANGE(void *P, poolp pool) Py_NO_INLINE;
  * Unless the optimizer reorders everything, being too smart...
  */
 
-#undef PyObject_Malloc
-void *
-PyObject_Malloc(size_t nbytes)
+/* The pools of pools[] (usedpools or unicodepools) carry mark in szidx. */
+Py_LOCAL_INLINE(void *)
+pymalloc_alloc(size_t nbytes, poolp *pools, uint mark)
 {
     block *bp;
     poolp pool;
@@ -825,7 +837,7 @@ PyObject_Malloc(size_t nbytes)
          * Most frequent paths first
          */
         size = (uint)(nbytes - 1) >> ALIGNMENT_SHIFT;
-        pool = usedpools[size + size];
+        pool = pools[size + size];
         if (pool != pool->nextpool) {
             /*
              * There is a used pool for this size class.
@@ -867,12 +879,18 @@ PyObject_Malloc(size_t nbytes)
 #ifdef WITH_MEMORY_LIMITS
             if (narenas_currently_allocated >= MAX_ARENAS) {
                 UNLOCK();
+                if (mark)
+                    return NULL;
                 goto redirect;
             }
 #endif
             usable_arenas = new_arena();
             if (usable_arenas == NULL) {
                 UNLOCK();
+                /* Tauthon: an object of the unicode pools must be in one,
+                   for _PyObject_VisitUnicodePools() */
+                if (mark)
+                    return NULL;
                 goto redirect;
             }
             usable_arenas->nextarena =
@@ -920,13 +938,13 @@ PyObject_Malloc(size_t nbytes)
             }
         init_pool:
             /* Frontlink to used pools. */
-            next = usedpools[size + size]; /* == prev */
+            next = pools[size + size]; /* == prev */
             pool->nextpool = next;
             pool->prevpool = next;
             next->nextpool = pool;
             next->prevpool = pool;
             pool->ref.count = 1;
-            if (pool->szidx == size) {
+            if (pool->szidx == (size | mark)) {
                 /* Luckily, this pool last contained blocks
                  * of the same size class, so its header
                  * and free list are already initialized.
@@ -941,7 +959,7 @@ PyObject_Malloc(size_t nbytes)
              * contain just the second block, and return the first
              * block.
              */
-            pool->szidx = size;
+            pool->szidx = size | mark;
             size = INDEX2SIZE(size);
             bp = (block *)pool + POOL_OVERHEAD;
             pool->nextoffset = POOL_OVERHEAD + (size << 1);
@@ -990,6 +1008,19 @@ redirect:
     if (nbytes == 0)
         nbytes = 1;
     return (void *)malloc(nbytes);
+}
+
+#undef PyObject_Malloc
+void *
+PyObject_Malloc(size_t nbytes)
+{
+    return pymalloc_alloc(nbytes, usedpools, 0);
+}
+
+static void *
+unicode_pool_malloc(size_t nbytes)
+{
+    return pymalloc_alloc(nbytes, unicodepools, UNICODE_POOL);
 }
 
 /* free */
@@ -1202,7 +1233,12 @@ PyObject_Free(void *p)
         --pool->ref.count;
         assert(pool->ref.count > 0);            /* else the pool is empty */
         size = pool->szidx;
-        next = usedpools[size + size];
+        if (size & UNICODE_POOL) {
+            size &= ~UNICODE_POOL;
+            next = unicodepools[size + size];
+        }
+        else
+            next = usedpools[size + size];
         prev = next->prevpool;
         /* insert pool before next:   prev <-> pool <-> next */
         pool->nextpool = next;
@@ -1225,10 +1261,9 @@ redirect:
  * return a non-NULL result.
  */
 
-#undef PyObject_Realloc
 ATTRIBUTE_NO_ADDRESS_SAFETY_ANALYSIS
-void *
-PyObject_Realloc(void *p, size_t nbytes)
+Py_LOCAL_INLINE(void *)
+pymalloc_realloc(void *p, size_t nbytes, poolp *pools, uint mark)
 {
     void *bp;
     poolp pool;
@@ -1238,7 +1273,7 @@ PyObject_Realloc(void *p, size_t nbytes)
 #endif
 
     if (p == NULL)
-        return PyObject_Malloc(nbytes);
+        return pymalloc_alloc(nbytes, pools, mark);
 
     /*
      * Limit ourselves to PY_SSIZE_T_MAX bytes to prevent security holes.
@@ -1258,7 +1293,7 @@ PyObject_Realloc(void *p, size_t nbytes)
     pool = POOL_ADDR(p);
     if (Py_ADDRESS_IN_RANGE(p, pool)) {
         /* We're in charge of this block */
-        size = INDEX2SIZE(pool->szidx);
+        size = INDEX2SIZE(pool->szidx & ~UNICODE_POOL);
         if (nbytes <= size) {
             /* The block is staying the same or shrinking.  If
              * it's shrinking, there's a tradeoff:  it costs
@@ -1275,7 +1310,7 @@ PyObject_Realloc(void *p, size_t nbytes)
             }
             size = nbytes;
         }
-        bp = PyObject_Malloc(nbytes);
+        bp = pymalloc_alloc(nbytes, pools, mark);
         if (bp != NULL) {
             memcpy(bp, p, size);
             PyObject_Free(p);
@@ -1307,6 +1342,101 @@ PyObject_Realloc(void *p, size_t nbytes)
     return bp ? bp : p;
 }
 
+#undef PyObject_Realloc
+void *
+PyObject_Realloc(void *p, size_t nbytes)
+{
+    return pymalloc_realloc(p, nbytes, usedpools, 0);
+}
+
+static void *
+unicode_pool_realloc(void *p, size_t nbytes)
+{
+    return pymalloc_realloc(p, nbytes, unicodepools, UNICODE_POOL);
+}
+
+/* Objects in the unicode pools: past the header of the debug allocator */
+#ifdef PYMALLOC_DEBUG
+#define UNICODE_OBJECT_OFFSET   (2 * SIZEOF_SIZE_T)
+#else
+#define UNICODE_OBJECT_OFFSET   0
+#endif
+
+size_t
+_PyObject_UnicodePoolLimit(void)
+{
+#ifdef WITH_VALGRIND
+    if (UNLIKELY(running_on_valgrind == -1))
+        running_on_valgrind = RUNNING_ON_VALGRIND;
+    if (UNLIKELY(running_on_valgrind))
+        return 0;
+#endif
+    return SMALL_REQUEST_THRESHOLD - 2 * UNICODE_OBJECT_OFFSET;
+}
+
+/* Call visit for every object in the unicode pools until it returns
+   non-zero.  visit must not allocate or free unicode objects. */
+int
+_PyObject_VisitUnicodePools(visitproc visit, void *arg)
+{
+    uint i;
+
+    for (i = 0; i < maxarenas; ++i) {
+        uptr base = arenas[i].address;
+
+        if (base == (uptr)NULL)
+            continue;
+        if (base & (uptr)POOL_SIZE_MASK) {
+            base &= ~(uptr)POOL_SIZE_MASK;
+            base += POOL_SIZE;
+        }
+        for (; base < (uptr)arenas[i].pool_address; base += POOL_SIZE) {
+            poolp pool = (poolp)base;
+            uchar isfree[POOL_SIZE >> ALIGNMENT_SHIFT];
+            block *bp;
+            uint size, offset, n;
+            int r;
+
+            if (pool->ref.count == 0 || !(pool->szidx & UNICODE_POOL))
+                continue;
+            size = INDEX2SIZE(pool->szidx & ~UNICODE_POOL);
+            memset(isfree, 0, sizeof(isfree));
+            for (bp = pool->freeblock; bp != NULL; bp = *(block **)bp)
+                isfree[((block *)bp - (block *)pool - POOL_OVERHEAD) / size] = 1;
+            for (offset = POOL_OVERHEAD, n = 0; offset < pool->nextoffset;
+                 offset += size, n++) {
+                if (isfree[n])
+                    continue;
+                r = visit((PyObject *)((block *)pool + offset +
+                                       UNICODE_OBJECT_OFFSET), arg);
+                if (r != 0)
+                    return r;
+            }
+        }
+    }
+    return 0;
+}
+
+#ifndef PYMALLOC_DEBUG
+void *
+_PyObject_UnicodeMalloc(size_t nbytes)
+{
+    return unicode_pool_malloc(nbytes);
+}
+
+void *
+_PyObject_UnicodeRealloc(void *p, size_t nbytes)
+{
+    return unicode_pool_realloc(p, nbytes);
+}
+
+void
+_PyObject_UnicodeFree(void *p)
+{
+    PyObject_Free(p);
+}
+#endif
+
 #else   /* ! WITH_PYMALLOC */
 
 /*==========================================================================*/
@@ -1330,6 +1460,37 @@ PyObject_Free(void *p)
 {
     PyMem_FREE(p);
 }
+
+/* Tauthon: without pools, unicodeobject.c lists the unicode objects */
+void *
+_PyObject_UnicodeMalloc(size_t n)
+{
+    return PyMem_MALLOC(n);
+}
+
+void *
+_PyObject_UnicodeRealloc(void *p, size_t n)
+{
+    return PyMem_REALLOC(p, n);
+}
+
+void
+_PyObject_UnicodeFree(void *p)
+{
+    PyMem_FREE(p);
+}
+
+size_t
+_PyObject_UnicodePoolLimit(void)
+{
+    return 0;
+}
+
+int
+_PyObject_VisitUnicodePools(visitproc visit, void *arg)
+{
+    return 0;
+}
 #endif /* WITH_PYMALLOC */
 
 #ifdef PYMALLOC_DEBUG
@@ -1352,6 +1513,7 @@ PyObject_Free(void *p)
 /* We tag each block with an API ID in order to tag API violations */
 #define _PYMALLOC_MEM_ID 'm'   /* the PyMem_Malloc() API */
 #define _PYMALLOC_OBJ_ID 'o'   /* The PyObject_Malloc() API */
+#define _PYMALLOC_UNICODE_ID 'u'   /* _PyObject_UnicodeMalloc() */
 
 static size_t serialno = 0;     /* incremented on each debug {m,re}alloc */
 
@@ -1514,6 +1676,23 @@ _PyObject_DebugCheckAddress(const void *p)
     _PyObject_DebugCheckAddressApi(_PYMALLOC_OBJ_ID, p);
 }
 
+/* debug versions of the allocator of unicode objects */
+void *
+_PyObject_UnicodeMalloc(size_t nbytes)
+{
+    return _PyObject_DebugMallocApi(_PYMALLOC_UNICODE_ID, nbytes);
+}
+void *
+_PyObject_UnicodeRealloc(void *p, size_t nbytes)
+{
+    return _PyObject_DebugReallocApi(_PYMALLOC_UNICODE_ID, p, nbytes);
+}
+void
+_PyObject_UnicodeFree(void *p)
+{
+    _PyObject_DebugFreeApi(_PYMALLOC_UNICODE_ID, p);
+}
+
 
 /* generic debug memory api, with an "id" to identify the API in use */
 void *
@@ -1531,6 +1710,9 @@ _PyObject_DebugMallocApi(char api, size_t nbytes)
 
     if (api == _PYMALLOC_OBJ_ID) {
         p = (uchar *)PyObject_Malloc(total);
+    }
+    else if (api == _PYMALLOC_UNICODE_ID) {
+        p = (uchar *)unicode_pool_malloc(total);
     }
     else {
         p = (uchar *)_PyMem_Malloc(total);
@@ -1572,7 +1754,7 @@ _PyObject_DebugFreeApi(char api, void *p)
     nbytes += 4*SST;
     if (nbytes > 0)
         memset(q, DEADBYTE, nbytes);
-    if (api == _PYMALLOC_OBJ_ID) {
+    if (api == _PYMALLOC_OBJ_ID || api == _PYMALLOC_UNICODE_ID) {
         PyObject_Free(q);
     }
     else {
@@ -1611,6 +1793,9 @@ _PyObject_DebugReallocApi(char api, void *p, size_t nbytes)
      */
     if (api == _PYMALLOC_OBJ_ID) {
         q = (uchar *)PyObject_Realloc(q - 2*SST, total);
+    }
+    else if (api == _PYMALLOC_UNICODE_ID) {
+        q = (uchar *)unicode_pool_realloc(q - 2*SST, total);
     }
     else {
         q = (uchar *)_PyMem_Realloc(q - 2*SST, total);
@@ -1906,7 +2091,7 @@ _PyObject_DebugMallocStats(void)
                     base < (uptr) arenas[i].pool_address;
                     ++j, base += POOL_SIZE) {
             poolp p = (poolp)base;
-            const uint sz = p->szidx;
+            const uint sz = p->szidx & ~UNICODE_POOL;
             uint freeblocks;
 
             if (p->ref.count == 0) {
@@ -1920,7 +2105,8 @@ _PyObject_DebugMallocStats(void)
             numfreeblocks[sz] += freeblocks;
 #ifdef Py_DEBUG
             if (freeblocks > 0)
-                assert(pool_is_in_list(p, usedpools[sz + sz]));
+                assert(pool_is_in_list(p, (p->szidx & UNICODE_POOL ?
+                                           unicodepools : usedpools)[sz + sz]));
 #endif
         }
     }
