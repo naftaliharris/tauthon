@@ -37,6 +37,18 @@ extern PyObject* _PyIOBase_check_closed(PyObject *self, PyObject *args);
    is alive again. */
 extern int _PyIOBase_finalize(PyObject *self);
 
+/* Whether the tp_clear of a buffered object or a TextIOWrapper closes it
+   and lets go of the stream it wraps, as in Python 2.7.  It does so for an
+   instance of a Python class derived from them, whose close() and flush()
+   may use the instance dict that tp_clear empties.  An instance of the io
+   types themselves keeps the stream: the garbage collector needs tp_clear
+   only to break reference cycles, and the references of io objects to the
+   streams they wrap form none.  It is closed when it is deallocated, after
+   the objects that wrap it and before those it wraps, as without a cycle,
+   so the data that a wrapper still buffers reaches the file. */
+#define _PyIO_CLEAR_CLOSES(self) \
+    PyType_HasFeature(Py_TYPE(self), Py_TPFLAGS_HEAPTYPE)
+
 /* Returns true if the given FileIO object is closed.
    Doesn't check the argument type, so be careful! */
 extern int _PyFileIO_closed(PyObject *self);

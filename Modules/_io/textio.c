@@ -1125,6 +1125,10 @@ textiowrapper_traverse(textio *self, visitproc visit, void *arg)
 static int
 textiowrapper_clear(textio *self)
 {
+    if (!_PyIO_CLEAR_CLOSES(self)) {
+        Py_CLEAR(self->dict);
+        return 0;
+    }
     if (self->ok && _PyIOBase_finalize((PyObject *) self) < 0)
         return -1;
     _textiowrapper_clear(self);
@@ -1311,6 +1315,17 @@ textiowrapper_write(textio *self, PyObject *args)
         Py_DECREF(b);
         return NULL;
     }
+    if (!PyBytes_CheckExact(b)) {
+        /* An instance of a subclass may have an instance dict, and so be
+           part of a reference cycle, which the untracked list below would
+           hide from the garbage collector: keep its bytes only */
+        PyObject *bytes = PyBytes_FromStringAndSize(PyBytes_AS_STRING(b),
+                                                    PyBytes_GET_SIZE(b));
+        Py_DECREF(b);
+        if (bytes == NULL)
+            return NULL;
+        b = bytes;
+    }
 
     if (self->pending_bytes == NULL) {
         self->pending_bytes = PyList_New(0);
@@ -1318,6 +1333,10 @@ textiowrapper_write(textio *self, PyObject *args)
             Py_DECREF(b);
             return NULL;
         }
+        /* It holds only bytes and so is part of no reference cycle.
+           Untracked, the garbage collector does not empty it before the
+           wrapper has written it out. */
+        PyObject_GC_UnTrack(self->pending_bytes);
         self->pending_bytes_count = 0;
     }
     if (PyList_Append(self->pending_bytes, b) < 0) {
