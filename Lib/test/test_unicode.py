@@ -603,6 +603,12 @@ class UnicodeTest(
         self.assertRaises(TypeError, u"abc".__contains__)
         self.assertRaises(TypeError, u"abc".__contains__, object())
 
+    def test_formatting_int(self):
+        # Tauthon: %d, %i and %u write the digits of an int directly
+        for v in (0, 7, -7, sys.maxint, -sys.maxint - 1, True, False):
+            for f in (u'%d', u'%i', u'%u', u'<%d>', u'%5d', u'%+d'):
+                self.assertEqual(f % v, unicode(str(f) % v))
+
     def test_formatting(self):
         string_tests.MixinStrUnicodeUserStringTest.test_formatting(self)
         # Testing Unicode formatting strings...

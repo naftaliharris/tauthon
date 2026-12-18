@@ -13614,6 +13614,24 @@ _PyUnicodeWriter_WriteChar(_PyUnicodeWriter *writer, Py_UCS4 ch)
     return _PyUnicodeWriter_WriteCharInline(writer, ch);
 }
 
+/* Tauthon: copy len characters of str from start to the writer.
+   _PyUnicodeWriter_Prepare() has made room for them in a kind at least as
+   wide.  The same kind needs no conversion. */
+Py_LOCAL_INLINE(void)
+unicode_writer_copy(_PyUnicodeWriter *writer, PyObject *str,
+                    Py_ssize_t start, Py_ssize_t len)
+{
+    int kind = PyUnicode_KIND(str);
+
+    if (kind == writer->kind)
+        Py_MEMCPY((char *)writer->data + kind * writer->pos,
+                  (char *)PyUnicode_DATA(str) + kind * start, kind * len);
+    else
+        _PyUnicode_FastCopyCharacters(writer->buffer, writer->pos,
+                                      str, start, len);
+    writer->pos += len;
+}
+
 int
 _PyUnicodeWriter_WriteStr(_PyUnicodeWriter *writer, PyObject *str)
 {
@@ -13638,9 +13656,7 @@ _PyUnicodeWriter_WriteStr(_PyUnicodeWriter *writer, PyObject *str)
         if (_PyUnicodeWriter_PrepareInternal(writer, len, maxchar) == -1)
             return -1;
     }
-    _PyUnicode_FastCopyCharacters(writer->buffer, writer->pos,
-                                  str, 0, len);
-    writer->pos += len;
+    unicode_writer_copy(writer, str, 0, len);
     return 0;
 }
 
@@ -13673,9 +13689,7 @@ _PyUnicodeWriter_WriteSubstring(_PyUnicodeWriter *writer, PyObject *str,
     if (_PyUnicodeWriter_Prepare(writer, len, maxchar) < 0)
         return -1;
 
-    _PyUnicode_FastCopyCharacters(writer->buffer, writer->pos,
-                                  str, start, len);
-    writer->pos += len;
+    unicode_writer_copy(writer, str, start, len);
     return 0;
 }
 
@@ -14295,6 +14309,28 @@ mainformatlong(PyObject *v,
         }
         if (iobj == NULL)
             goto wrongtype;
+    }
+    if (PyInt_Check(iobj) && arg->width == -1 && arg->prec == -1
+        && !(arg->flags & (F_SIGN | F_BLANK))
+        && (arg->ch == 'd' || arg->ch == 'u')) {
+        /* Fast path, like CPython 3.4 has for its int: write the digits
+           directly to the writer */
+        long x = PyInt_AS_LONG(iobj);
+        unsigned long u = x < 0 ? 0UL - (unsigned long)x : (unsigned long)x;
+        char buf[sizeof(long) * CHAR_BIT / 3 + 3];
+        char *p = buf + sizeof(buf);
+
+        Py_DECREF(iobj);
+        do {
+            *--p = (char)('0' + u % 10);
+            u /= 10;
+        } while (u != 0);
+        if (x < 0)
+            *--p = '-';
+        if (_PyUnicodeWriter_WriteASCIIString(writer, p,
+                                              buf + sizeof(buf) - p) < 0)
+            return -1;
+        return 1;
     }
     if (PyInt_Check(iobj))
         res = formatint(iobj, arg);
@@ -14939,8 +14975,17 @@ PyUnicode_Format(PyObject *format, PyObject *args)
                 ctx.writer.overallocate = 0;
             }
 
-            if (_PyUnicodeWriter_WriteSubstring(&ctx.writer, ctx.fmtstr,
-                                                nonfmtpos, ctx.fmtpos) < 0)
+            /* Tauthon: fast path for a single character between the arguments,
+               as in u'<%s>' or u'%s=%s' */
+            if (ctx.fmtpos - nonfmtpos == 1) {
+                if (_PyUnicodeWriter_WriteCharInline(&ctx.writer,
+                        PyUnicode_READ(ctx.fmtkind, ctx.fmtdata,
+                                       nonfmtpos)) < 0)
+                    goto onError;
+            }
+            else if (_PyUnicodeWriter_WriteSubstring(&ctx.writer, ctx.fmtstr,
+                                                     nonfmtpos,
+                                                     ctx.fmtpos) < 0)
                 goto onError;
         }
         else {
