@@ -1889,11 +1889,15 @@ class CAPITest(unittest.TestCase):
     @test_support.cpython_only
     def test_encode_decimal_with_surrogates(self):
         from _testcapi import unicode_encodedecimal
+        import array
         tests = [(u'\U0001f49d', '&#128157;'),
                  (u'\ud83d', '&#55357;'),
                  (u'\udc9d', '&#56477;'),
                 ]
-        if u'\ud83d\udc9d' != u'\U0001f49d':
+        # Python 2: with a 16-bit Py_UNICODE (--enable-unicode=ucs2), a
+        # surrogate pair and the character above U+FFFF have the same units
+        if (u'\ud83d\udc9d' != u'\U0001f49d' and
+            array.array('u').itemsize == 4):
             tests += [(u'\ud83d\udc9d', '&#55357;&#56477;')]
         for s, exp in tests:
             self.assertEqual(
