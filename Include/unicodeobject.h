@@ -456,9 +456,9 @@ PyAPI_FUNC(void *) _PyUnicode_SideData(PyObject *unicode);
 PyAPI_FUNC(int) _PyUnicode_VisitAll(visitproc visit, void *arg);
 
 /* Tauthon: enter Python 2.7 ABI mode for good, when the first extension
-   compiled for Python 2.7 is loaded.  From then on every string, old or new,
-   has the Py_UNICODE representation that such extensions read straight from
-   the object. */
+   compiled for Python 2.7 is loaded or calls a function that returns a string
+   or its buffer.  From then on every string, old or new, has the Py_UNICODE
+   representation that such extensions read straight from the object. */
 PyAPI_FUNC(int) _PyUnicode_EnterABI27(void);
 
 /* Tauthon: like PyUnicode_New() (see there), but the caller finishes the
