@@ -1140,16 +1140,29 @@ load_source_module(char *name, char *pathname, FILE *fp)
         (fpc = check_compiled_module(pathname, mtime, cpathname))) {
         co = read_compiled_module(cpathname, fpc);
         fclose(fpc);
-        if (co == NULL)
-            goto error_exit;
-        if (update_compiled_module(co, pathname) < 0)
-            goto error_exit;
-        if (Py_VerboseFlag)
-            PySys_WriteStderr("import %s # precompiled from %s\n",
-                name, cpathname);
-        pathname = cpathname;
+        if (co == NULL) {
+            /* The header is right, but the code is cut short or garbled,
+               as when another process writes the .pyc at this moment.
+               Compile the source instead, as for a bad magic number. */
+            if (!PyErr_ExceptionMatches(PyExc_EOFError) &&
+                !PyErr_ExceptionMatches(PyExc_ValueError) &&
+                !PyErr_ExceptionMatches(PyExc_TypeError) &&
+                !PyErr_ExceptionMatches(PyExc_ImportError))
+                goto error_exit;
+            PyErr_Clear();
+            if (Py_VerboseFlag)
+                PySys_WriteStderr("# %s has bad data\n", cpathname);
+        }
+        else {
+            if (update_compiled_module(co, pathname) < 0)
+                goto error_exit;
+            if (Py_VerboseFlag)
+                PySys_WriteStderr("import %s # precompiled from %s\n",
+                    name, cpathname);
+            pathname = cpathname;
+        }
     }
-    else {
+    if (co == NULL) {
         co = parse_source_module(pathname, fp);
         if (co == NULL)
             goto error_exit;

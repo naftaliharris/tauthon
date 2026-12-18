@@ -1,0 +1,4 @@
+Importing a module whose ``.pyc`` has the right header but code cut short or
+garbled, as when another process writes it at the same moment, compiles the
+source again, as for a ``.pyc`` with a bad magic number. It failed with
+:exc:`EOFError` or :exc:`ValueError` before.
