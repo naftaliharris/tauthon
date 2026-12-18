@@ -144,10 +144,6 @@ _bz2
     Tauthon wrapper for version 1.0.8 of the libbzip2 compression library
     Homepage:
         http://www.bzip.org/
-_lzma
-    Tauthon wrapper for version 5.2.2 of the liblzma compression library
-    Homepage:
-        http://tukaani.org/xz/
 _ssl
     Tauthon wrapper for version 3.5 of the OpenSSL secure sockets
     library, which is downloaded from our binaries repository at
