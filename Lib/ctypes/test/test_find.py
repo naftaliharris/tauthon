@@ -2,6 +2,7 @@ import unittest
 import os.path
 import subprocess
 import sys
+from distutils.spawn import find_executable
 from test import test_support
 from ctypes import *
 import ctypes.util
@@ -134,10 +135,13 @@ class FindLibraryLinux(unittest.TestCase):
             # LD_LIBRARY_PATH)
             self.assertEqual(find_library(libname), 'lib%s.so' % libname)
 
+    @unittest.skipUnless(find_executable('gcc') or find_executable('cc'),
+                         'needs gcc or cc')
     def test_find_library_with_gcc(self):
         with test_support.swap_attr(ctypes.util, "_findSoname_ldconfig", lambda *args: None):
             self.assertNotEqual(find_library('c'), None)
 
+    @unittest.skipUnless(find_executable('ld'), 'needs ld')
     def test_find_library_with_ld(self):
         with test_support.swap_attr(ctypes.util, "_findSoname_ldconfig", lambda *args: None), \
              test_support.swap_attr(ctypes.util, "_findLib_gcc", lambda *args: None):
