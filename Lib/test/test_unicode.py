@@ -1949,6 +1949,7 @@ class CAPITest(unittest.TestCase):
 
     @test_support.cpython_only
     def test_legacy_from_unicode(self):
+        test_support.import_module('ctypes')
         from ctypes import pythonapi, py_object, c_void_p, c_ssize_t
         FromUnicode = pythonapi.PyUnicode_FromUnicode
         FromUnicode.restype = py_object
@@ -1968,6 +1969,7 @@ class CAPITest(unittest.TestCase):
 
     @test_support.cpython_only
     def test_legacy_filled_in(self):
+        test_support.import_module('ctypes')
         from ctypes import (pythonapi, py_object, c_void_p, c_size_t,
                             c_ssize_t, cast, POINTER, sizeof)
         class U(unicode):
@@ -2026,6 +2028,7 @@ class CAPITest(unittest.TestCase):
     def test_all_objects(self):
         # Tauthon: the switch to the Python 2.7 ABI finds every unicode
         # object, wherever it lives
+        test_support.import_module('ctypes')
         from _testcapi import unicode_all_objects
         from ctypes import pythonapi, py_object, c_void_p, c_ssize_t
         class S(unicode):
@@ -2091,6 +2094,7 @@ class CAPITest(unittest.TestCase):
         # Tauthon: strings that change after the switch to the Python 2.7
         # ABI, because they were being built then or are changed by the C
         # API, get a Py_UNICODE representation that follows the change
+        test_support.import_module('ctypes')
         from test.support import script_helper
         code = r'''if 1:
             import sys, array, _testcapi
@@ -2184,6 +2188,7 @@ class CAPITest(unittest.TestCase):
         # Tauthon: Py_InitModule4() of a compiled extension for Python 2.7
         # (API version 1013) enters the mode of the Python 2.7 ABI, in which
         # PyUnicode_New() refuses to make strings for others
+        test_support.import_module('ctypes')
         from test.support import script_helper
         code = r'''if 1:
             import sys
@@ -2319,6 +2324,7 @@ class CAPITest(unittest.TestCase):
         # its data, also after it is made ready, so pointers into it stay
         # valid as in Python 2.7; it then compares with strings stored in
         # other widths by their characters.
+        test_support.import_module('ctypes')
         from ctypes import pythonapi, py_object, c_void_p, c_ssize_t, addressof
         FromUnicode = pythonapi.PyUnicode_FromUnicode
         FromUnicode.restype = py_object
@@ -2349,6 +2355,7 @@ class CAPITest(unittest.TestCase):
 
     @test_support.cpython_only
     def test_legacy_as_unicode(self):
+        test_support.import_module('ctypes')
         from ctypes import pythonapi, py_object, c_ssize_t, POINTER
         AsUnicode = pythonapi.PyUnicode_AsUnicode
         AsUnicode.restype = POINTER(self._py_unicode())
