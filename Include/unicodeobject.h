@@ -61,36 +61,45 @@ Copyright (c) Corporation for National Research Initiatives.
 
 /* --- Internal Unicode Format -------------------------------------------- */
 
-/* Python 3.x requires unicode */
+/* Python 2: configure defines Py_USING_UNICODE (--disable-unicode is not
+   supported with PEP 393) */
+#ifndef Py_USING_UNICODE
 #define Py_USING_UNICODE
-
-#ifndef SIZEOF_WCHAR_T
-#error Must define SIZEOF_WCHAR_T
 #endif
 
-#define Py_UNICODE_SIZE SIZEOF_WCHAR_T
+/* Python 2: Py_UNICODE keeps its size from --enable-unicode=ucs2|ucs4, the
+   C ABI of Python 2.7 for this installation.  The characters themselves
+   are stored as in PEP 393; Py_UNICODE is only the width of the legacy
+   representation (wstr, the str member of Python 2.7). */
+#ifndef Py_UNICODE_SIZE
+#error Must define Py_UNICODE_SIZE
+#endif
 
-/* If wchar_t can be used for UCS-4 storage, set Py_UNICODE_WIDE.
-   Otherwise, Unicode strings are stored as UCS-2 (with limited support
-   for UTF-16) */
+/* Setting Py_UNICODE_WIDE means Py_UNICODE is UCS-4.  Otherwise it is
+   UCS-2 (UTF-16 with surrogate pairs) */
 
 #if Py_UNICODE_SIZE >= 4
 #define Py_UNICODE_WIDE
 #endif
 
 /* Set these flags if the platform has "wchar.h" and the
-   wchar_t type is a 16-bit unsigned type */
+   wchar_t type is an unsigned type of the size of Py_UNICODE */
 /* #define HAVE_WCHAR_H */
 /* #define HAVE_USABLE_WCHAR_T */
 
-/* Py_UNICODE was the native Unicode storage format (code unit) used by
-   Python and represents a single Unicode element in the Unicode type.
-   With PEP 393, Py_UNICODE is deprecated and replaced with a
-   typedef to wchar_t. */
+/* Defaults for various platforms, as in Python 2.7 */
+#ifndef PY_UNICODE_TYPE
 
-#ifndef Py_LIMITED_API
-#define PY_UNICODE_TYPE wchar_t
-typedef wchar_t Py_UNICODE;
+/* Windows has a usable wchar_t type (unless we're using UCS-4) */
+# if defined(MS_WIN32) && Py_UNICODE_SIZE == 2
+#  define HAVE_USABLE_WCHAR_T
+#  define PY_UNICODE_TYPE wchar_t
+# endif
+
+# if defined(Py_UNICODE_WIDE)
+#  define PY_UNICODE_TYPE Py_UCS4
+# endif
+
 #endif
 
 /* If the compiler provides a wchar_t type we try to support it
@@ -132,6 +141,10 @@ typedef unsigned short Py_UCS2;
 #endif
 
 typedef unsigned char Py_UCS1;
+
+#ifndef Py_LIMITED_API
+typedef PY_UNICODE_TYPE Py_UNICODE;
+#endif
 
 /* --- Internal Unicode Operations ---------------------------------------- */
 
@@ -240,8 +253,8 @@ typedef struct {
          * utf8 is not shared with data
          * utf8_length = 0 if utf8 is NULL
          * wstr is shared with data and wstr_length=length
-           if kind=PyUnicode_2BYTE_KIND and sizeof(wchar_t)=2
-           or if kind=PyUnicode_4BYTE_KIND and sizeof(wchar_t)=4
+           if kind=PyUnicode_2BYTE_KIND and sizeof(Py_UNICODE)=2
+           or if kind=PyUnicode_4BYTE_KIND and sizeof(Py_UNICODE)=4
          * wstr_length = 0 if wstr is NULL
          * (data starts just after the structure)
 
@@ -270,10 +283,10 @@ typedef struct {
            data.any of CPython)
          * utf8 is shared with the characters if ascii = 1, otherwise it
            is in the extras of unicodeobject.c
-         * wstr is the wchar_t representation too
-           if kind=PyUnicode_2BYTE_KIND and sizeof(wchar_t)=2
-           or if kind=PyUnicode_4BYTE_KIND and sizeof(wchar_t)=4,
-           otherwise the wchar_t representation is in the extras
+         * wstr is the Py_UNICODE representation too
+           if kind=PyUnicode_2BYTE_KIND and sizeof(Py_UNICODE)=2
+           or if kind=PyUnicode_4BYTE_KIND and sizeof(Py_UNICODE)=4,
+           otherwise the Py_UNICODE representation is in the extras
 
        Compact strings use only one memory block (structure + characters),
        whereas legacy strings use one block for the structure and one block
@@ -297,7 +310,7 @@ typedef struct {
     */
     PyObject_HEAD
     Py_ssize_t length;          /* Number of code points in the string */
-    wchar_t *wstr;              /* wchar_t representation (null-terminated) */
+    Py_UNICODE *wstr;           /* Py_UNICODE representation (null-terminated) */
     Py_hash_t hash;             /* Hash value; -1 if not set */
     struct {
         /*
@@ -313,7 +326,7 @@ typedef struct {
 
            - PyUnicode_WCHAR_KIND (0):
 
-             * character type = wchar_t (16 or 32 bits, depending on the
+             * character type = Py_UNICODE (16 or 32 bits, depending on the
                platform)
 
            - PyUnicode_1BYTE_KIND (1):
@@ -395,15 +408,15 @@ PyAPI_DATA(PyTypeObject) PyUnicode_Type;
 /* Fast access macros */
 #ifndef Py_LIMITED_API
 
-/* Python 2: true if the member wstr holds the wchar_t representation.  A
+/* Python 2: true if the member wstr holds the Py_UNICODE representation.  A
    ready legacy string keeps its characters there (see PyASCIIObject). */
 #define _PyUnicode_HAS_WSTR(op)                                 \
     (((PyASCIIObject*)(op))->wstr != NULL &&                    \
      (PyUnicode_IS_COMPACT(op) ||                               \
       !PyUnicode_IS_READY(op) ||                                \
-      ((PyASCIIObject*)(op))->state.kind == sizeof(wchar_t)))
+      ((PyASCIIObject*)(op))->state.kind == sizeof(Py_UNICODE)))
 
-/* Python 2: the length of the wchar_t representation of a ready legacy
+/* Python 2: the length of the Py_UNICODE representation of a ready legacy
    string that keeps it in the extras, or 0 */
 PyAPI_FUNC(Py_ssize_t) _PyUnicode_LegacyWstrLength(PyObject *unicode);
 

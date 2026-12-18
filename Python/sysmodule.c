@@ -1693,8 +1693,9 @@ _PySys_Init(void)
     SET_SYS_FROM_STRING("long_info",
                         PyLong_GetInfo());
 #ifdef Py_USING_UNICODE
+    /* every build holds all code points (PEP 393) */
     SET_SYS_FROM_STRING("maxunicode",
-                        PyInt_FromLong(PyUnicode_GetMax()));
+                        PyInt_FromLong(0x10FFFF));
 #endif
     SET_SYS_FROM_STRING("builtin_module_names",
                         list_builtin_module_names());
