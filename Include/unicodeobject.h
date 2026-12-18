@@ -225,7 +225,9 @@ extern "C" {
 /* ASCII-only strings created through PyUnicode_New use the PyASCIIObject
    structure. state.ascii and state.compact are set, and the data
    immediately follow the structure. utf8_length and wstr_length can be found
-   in the length field; the utf8 pointer is equal to the data pointer. */
+   in the length field; the utf8 pointer is equal to the data pointer.
+   Tauthon: a string too large for the unicode pools of pymalloc is a legacy
+   string instead.  It is ready from the start, whatever its characters. */
 typedef struct {
     /* There are 4 forms of Unicode strings:
 

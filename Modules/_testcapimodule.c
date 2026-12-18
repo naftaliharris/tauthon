@@ -1774,6 +1774,14 @@ unicode_all_objects(PyObject *self)
     return list;
 }
 
+/* Tauthon: the largest unicode object that fits the unicode pools, 0 without
+   pools.  Larger strings have the Python 2.7 layout. */
+static PyObject *
+unicode_pool_limit(PyObject *self)
+{
+    return PyInt_FromSize_t(_PyObject_UnicodePoolLimit());
+}
+
 static PyObject *
 unicode_encodedecimal(PyObject *self, PyObject *args)
 {
@@ -2804,6 +2812,7 @@ static PyMethodDef TestMethods[] = {
     {"test_u_code",             (PyCFunction)test_u_code,        METH_NOARGS},
     {"test_widechar",           (PyCFunction)test_widechar,      METH_NOARGS},
     {"unicode_all_objects",     (PyCFunction)unicode_all_objects, METH_NOARGS},
+    {"unicode_pool_limit",      (PyCFunction)unicode_pool_limit, METH_NOARGS},
     {"unicode_encodedecimal",   unicode_encodedecimal,           METH_VARARGS},
 #endif
 #ifdef WITH_THREAD
