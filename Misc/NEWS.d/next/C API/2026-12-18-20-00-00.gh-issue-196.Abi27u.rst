@@ -1,0 +1,14 @@
+The C API of :pep:`393` is available: :c:func:`PyUnicode_New`,
+:c:func:`PyUnicode_KIND`, :c:func:`PyUnicode_DATA`, :c:func:`PyUnicode_READ`
+and the other functions and macros of CPython 3.4.  The ``Py_UNICODE`` API of
+Python 2.7 remains, with the width that ``--enable-unicode`` chooses as
+before.  Extension modules compiled for Python 2.7, or for an earlier
+Tauthon, keep working without being built again: they pass the API version
+1013 to :c:func:`Py_InitModule4` (Tauthon's headers now say 1014), which
+gives every string the ``Py_UNICODE`` representation those modules read
+straight from the object, and they find the functions under their names of
+Python 2.7 (``PyUnicodeUCS2_*`` or ``PyUnicodeUCS4_*``); those of them that
+give a string do the same, for modules that make strings before
+:c:func:`Py_InitModule4`.  While such a module is loaded,
+:c:func:`PyUnicode_New` raises :exc:`RuntimeError`, as the strings it makes
+would lack that representation; use :c:func:`PyUnicode_FromKindAndData` then.

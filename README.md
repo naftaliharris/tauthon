@@ -790,6 +790,27 @@ What's new in Tauthon
     their source, also from zip files: the bytecode of Python 2.7 is a
     subset of Tauthon's. Tauthon writes `.pyc` files of its own.
 
+* ### Flexible String Representation
+
+    Unicode strings take 1, 2 or 4 bytes per character, as many as their
+    widest character needs, and every build handles all of Unicode:
+
+    ```python
+    >>> import sys
+    >>> sys.getsizeof(u'a' * 100), sys.getsizeof(u'\u20ac' * 100)
+    (149, 274)
+    >>> len(u'\U0001f600'), sys.maxunicode
+    (1, 1114111)
+    ```
+
+    Python 2.7 needs 250 bytes (UCS2 builds) or 452 bytes (UCS4 builds) for
+    `u'a' * 100`. On UCS2 builds, a character above U+FFFF is one character
+    now, not a surrogate pair. Extension modules compiled for Python 2.7 keep
+    working without being rebuilt: Tauthon recognizes them and gives their
+    strings the representation they read.
+
+    *More info: [PEP 393](https://www.python.org/dev/peps/pep-0393/)*
+
 * ### module/function aliases and wrappers matching Python3's module renaming and reorganization
 
     ```python

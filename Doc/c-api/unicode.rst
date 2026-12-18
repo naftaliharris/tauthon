@@ -10,6 +10,21 @@ Unicode Objects and Codecs
 Unicode Objects
 ^^^^^^^^^^^^^^^
 
+Unicode objects use the flexible string representation of :pep:`393`, as in
+Python 3.3 and later: a string keeps its characters in 1, 2 or 4 bytes each,
+after its widest character, so that it handles the complete range of Unicode
+(code points below 1114112) and stays memory efficient.
+
+The :c:type:`Py_UNICODE` representation of Python 2.7 and the UTF-8
+representation are made when they are asked for and kept in the object.
+Strings made with :c:func:`PyUnicode_FromUnicode` with a *NULL* buffer, which
+the caller fills in, only bear the :c:type:`Py_UNICODE` representation until
+:c:func:`PyUnicode_READY` is called on them; every other API takes care of
+that.
+
+.. versionchanged:: 2.8
+   Strings use the representation of :pep:`393`.
+
 
 Unicode Type
 """"""""""""
@@ -18,27 +33,51 @@ These are the basic Unicode object types used for the Unicode implementation in
 Python:
 
 
+.. c:type:: Py_UCS4
+            Py_UCS2
+            Py_UCS1
+
+   These types are typedefs for unsigned integer types wide enough to contain
+   characters of 32 bits, 16 bits and 8 bits, respectively.  When dealing with
+   single Unicode characters, use :c:type:`Py_UCS4`.
+
+   .. versionadded:: 2.8
+
+
 .. c:type:: Py_UNICODE
 
-   This type represents the storage type which is used by Python internally as
-   basis for holding Unicode ordinals.  Python's default builds use a 16-bit type
-   for :c:type:`Py_UNICODE` and store Unicode values internally as UCS2. It is also
-   possible to build a UCS4 version of Python (most recent Linux distributions come
-   with UCS4 builds of Python). These builds then use a 32-bit type for
-   :c:type:`Py_UNICODE` and store Unicode data internally as UCS4. On platforms
-   where :c:type:`wchar_t` is available and compatible with the chosen Python
-   Unicode build variant, :c:type:`Py_UNICODE` is a typedef alias for
-   :c:type:`wchar_t` to enhance native platform compatibility. On all other
-   platforms, :c:type:`Py_UNICODE` is a typedef alias for either :c:type:`unsigned
-   short` (UCS2) or :c:type:`unsigned long` (UCS4).
+   This type is the storage type of the :c:type:`Py_UNICODE` representation of
+   Python 2.7.  Python's default builds use a 16-bit type for
+   :c:type:`Py_UNICODE`, in which characters above U+FFFF are surrogate pairs.
+   It is also possible to build a UCS4 version of Python
+   (``--enable-unicode=ucs4``, which most Linux distributions use).  These
+   builds then use a 32-bit type for :c:type:`Py_UNICODE`.  On platforms where
+   :c:type:`wchar_t` is available and compatible with the chosen Python Unicode
+   build variant, :c:type:`Py_UNICODE` is a typedef alias for :c:type:`wchar_t`
+   to enhance native platform compatibility.  On all other platforms,
+   :c:type:`Py_UNICODE` is a typedef alias for either :c:type:`unsigned short`
+   (UCS2) or :c:type:`unsigned long` (UCS4).
 
-Note that UCS2 and UCS4 Python builds are not binary compatible. Please keep
-this in mind when writing extensions or interfaces.
+   .. versionchanged:: 2.8
+      The width of :c:type:`Py_UNICODE` no longer limits the characters of a
+      string: all builds handle the complete range of Unicode.
+
+Note that extensions built for UCS2 and UCS4 Python builds are not binary
+compatible. Please keep this in mind when writing extensions or interfaces.
 
 
-.. c:type:: PyUnicodeObject
+.. c:type:: PyASCIIObject
+            PyCompactUnicodeObject
+            PyUnicodeObject
 
-   This subtype of :c:type:`PyObject` represents a Python Unicode object.
+   These subtypes of :c:type:`PyObject` represent a Python Unicode object.  In
+   almost all cases, they shouldn't be used directly, since all API functions
+   that deal with Unicode objects take and return :c:type:`PyObject` pointers.
+
+   .. versionchanged:: 2.8
+      :c:type:`PyASCIIObject` and :c:type:`PyCompactUnicodeObject` were added;
+      :c:type:`PyUnicodeObject` has the size and the members of Python 2.7 at
+      the places of Python 2.7.
 
 
 .. c:var:: PyTypeObject PyUnicode_Type
@@ -67,20 +106,125 @@ access internal read-only data of Unicode objects:
    .. versionadded:: 2.2
 
 
+.. c:function:: int PyUnicode_READY(PyObject *o)
+
+   Ensure the string object *o* is in the representation of :pep:`393`.  This
+   is required before using any of the access macros described below on a
+   string made with :c:func:`PyUnicode_FromUnicode` with a *NULL* buffer.
+
+   Returns 0 on success and -1 with an exception set on failure, which in
+   particular happens if memory allocation fails.
+
+   .. versionadded:: 2.8
+
+
+.. c:function:: Py_ssize_t PyUnicode_GET_LENGTH(PyObject *o)
+
+   Return the length of the Unicode string, in code points.  *o* has to be a
+   Unicode object in the representation of :pep:`393` (not checked).
+
+   .. versionadded:: 2.8
+
+
+.. c:function:: Py_UCS1* PyUnicode_1BYTE_DATA(PyObject *o)
+                Py_UCS2* PyUnicode_2BYTE_DATA(PyObject *o)
+                Py_UCS4* PyUnicode_4BYTE_DATA(PyObject *o)
+
+   Return a pointer to the characters cast to UCS1, UCS2 or UCS4 integer types
+   for direct character access.  No checks are performed if the characters have
+   the correct size; use :c:func:`PyUnicode_KIND` to select the right macro.
+   Make sure :c:func:`PyUnicode_READY` has been called before accessing this.
+
+   .. versionadded:: 2.8
+
+
+.. c:macro:: PyUnicode_WCHAR_KIND
+             PyUnicode_1BYTE_KIND
+             PyUnicode_2BYTE_KIND
+             PyUnicode_4BYTE_KIND
+
+   Return values of the :c:func:`PyUnicode_KIND` macro.
+
+   .. versionadded:: 2.8
+
+
+.. c:function:: int PyUnicode_KIND(PyObject *o)
+
+   Return one of the PyUnicode kind constants (see above) that indicate how many
+   bytes per character this Unicode object uses to store its data.  *o* has to
+   be a Unicode object in the representation of :pep:`393` (not checked).  Use
+   the kind of the string, not one derived from its characters: a string may
+   be stored wider than its widest character needs (see below).
+
+   .. versionadded:: 2.8
+
+
+.. c:function:: void* PyUnicode_DATA(PyObject *o)
+
+   Return a void pointer to the raw unicode buffer.  *o* has to be a Unicode
+   object in the representation of :pep:`393` (not checked).
+
+   .. versionadded:: 2.8
+
+
+.. c:function:: void PyUnicode_WRITE(int kind, void *data, Py_ssize_t index, \
+                                     Py_UCS4 value)
+
+   Write into the characters *data* (as obtained with
+   :c:func:`PyUnicode_DATA`).  This macro does not do any sanity checks and is
+   intended for usage in loops.  The caller should cache the *kind* value and
+   *data* pointer as obtained from other macro calls.  *index* is the index in
+   the string (starts at 0) and *value* is the new code point value which should
+   be written to that location.
+
+   .. versionadded:: 2.8
+
+
+.. c:function:: Py_UCS4 PyUnicode_READ(int kind, void *data, Py_ssize_t index)
+
+   Read a code point from the characters *data* (as obtained with
+   :c:func:`PyUnicode_DATA`).  No checks or ready calls are performed.
+
+   .. versionadded:: 2.8
+
+
+.. c:function:: Py_UCS4 PyUnicode_READ_CHAR(PyObject *o, Py_ssize_t index)
+
+   Read a character from a Unicode object *o*, which must be in the
+   representation of :pep:`393`.  This is less efficient than
+   :c:func:`PyUnicode_READ` if you do multiple consecutive reads.
+
+   .. versionadded:: 2.8
+
+
+.. c:function:: PyUnicode_MAX_CHAR_VALUE(PyObject *o)
+
+   Return the maximum code point that is suitable for creating another string
+   based on *o*, which must be in the representation of :pep:`393`.  This is
+   always an approximation but more efficient than iterating over the string.
+
+   .. versionadded:: 2.8
+
+
 .. c:function:: Py_ssize_t PyUnicode_GET_SIZE(PyObject *o)
 
-   Return the size of the object.  *o* has to be a :c:type:`PyUnicodeObject` (not
-   checked).
+   Return the size of the :c:type:`Py_UNICODE` representation, in code units
+   (this includes surrogate pairs as 2 units).  *o* has to be a Unicode object
+   (not checked).
 
    .. versionchanged:: 2.5
       This function returned an :c:type:`int` type. This might require changes
       in your code for properly supporting 64-bit systems.
 
+   .. versionchanged:: 2.8
+      The :c:type:`Py_UNICODE` representation is made if needed.  Use
+      :c:func:`PyUnicode_GET_LENGTH` for the length in code points.
+
 
 .. c:function:: Py_ssize_t PyUnicode_GET_DATA_SIZE(PyObject *o)
 
-   Return the size of the object's internal buffer in bytes.  *o* has to be a
-   :c:type:`PyUnicodeObject` (not checked).
+   Return the size of the :c:type:`Py_UNICODE` representation in bytes.  *o*
+   has to be a Unicode object (not checked).
 
    .. versionchanged:: 2.5
       This function returned an :c:type:`int` type. This might require changes
@@ -88,15 +232,19 @@ access internal read-only data of Unicode objects:
 
 
 .. c:function:: Py_UNICODE* PyUnicode_AS_UNICODE(PyObject *o)
+                const char* PyUnicode_AS_DATA(PyObject *o)
 
-   Return a pointer to the internal :c:type:`Py_UNICODE` buffer of the object.  *o*
-   has to be a :c:type:`PyUnicodeObject` (not checked).
+   Return a pointer to the :c:type:`Py_UNICODE` representation of the object.
+   The returned buffer is always terminated with an extra null code point.  It
+   may also contain embedded null code points, which would cause the string to
+   be truncated when used in most C functions.  The ``AS_DATA`` form casts the
+   pointer to :c:type:`const char *`.  The *o* argument has to be a Unicode
+   object (not checked).
 
-
-.. c:function:: const char* PyUnicode_AS_DATA(PyObject *o)
-
-   Return a pointer to the internal buffer of the object. *o* has to be a
-   :c:type:`PyUnicodeObject` (not checked).
+   .. versionchanged:: 2.8
+      The representation is made if needed, which can fail (return *NULL* with
+      an exception set) and takes memory beside the characters of the string;
+      the :pep:`393` macros read the characters directly.
 
 
 .. c:function:: int PyUnicode_ClearFreeList()
@@ -104,6 +252,37 @@ access internal read-only data of Unicode objects:
    Clear the free list. Return the total number of freed items.
 
    .. versionadded:: 2.6
+
+
+Extensions compiled for Python 2.7
+""""""""""""""""""""""""""""""""""
+
+Extensions compiled for Python 2.7, or with the headers of an earlier Tauthon,
+read the :c:type:`Py_UNICODE` representation and its length straight from the
+object, with the macros :c:func:`PyUnicode_AS_UNICODE` and
+:c:func:`PyUnicode_GET_SIZE` of their headers.  Tauthon recognizes them by the
+API version 1013 they pass to :c:func:`Py_InitModule4` (Tauthon's headers say
+1014) and from then on gives every string that representation: the strings
+that exist get it beside their characters, new strings are stored in the width
+of :c:type:`Py_UNICODE`, so that their characters are that representation, as
+in Python 2.7.  Such extensions call the functions under their names of Python
+2.7 (``PyUnicodeUCS2_*`` or ``PyUnicodeUCS4_*``), which Tauthon keeps for the
+width of :c:type:`Py_UNICODE` it was built with.  Those of them that give a
+string or its :c:type:`Py_UNICODE` buffer enter the mode as well, as an
+extension can make strings before it calls :c:func:`Py_InitModule4`.  With a
+2-byte :c:type:`Py_UNICODE` a string with characters above U+FFFF has the
+representation beside them; the functions give such a new string filled in,
+as :c:func:`PyUnicode_FromUnicode` with *u* set to *NULL* does, and read its
+characters when it is first used, so that the extension can still change them.
+
+Code built with Tauthon's headers keeps working in this mode, with one
+exception: :c:func:`PyUnicode_New` raises :exc:`RuntimeError`, and so does
+``PyUnicode_Resize()`` when it would enlarge a ready string, because their
+caller writes the characters without telling Tauthon when the string is
+complete.  :c:func:`PyUnicode_FromKindAndData` and the other constructors
+work as always.
+
+.. versionadded:: 2.8
 
 
 Unicode Character Properties
@@ -197,6 +376,161 @@ These APIs can be used for fast direct character conversions:
 
    Return the character *ch* converted to a double. Return ``-1.0`` if this is not
    possible.  This macro does not raise exceptions.
+
+
+Creating and accessing Unicode strings
+""""""""""""""""""""""""""""""""""""""
+
+These APIs of :pep:`393` create Unicode objects and access their characters.
+
+.. c:function:: PyObject* PyUnicode_New(Py_ssize_t size, Py_UCS4 maxchar)
+
+   Create a new Unicode object.  *maxchar* should be the true maximum code point
+   to be placed in the string.  As an approximation, it can be rounded up to the
+   nearest value in the sequence 127, 255, 65535, 1114111.  Write the characters
+   with the kind of the new string (:c:func:`PyUnicode_KIND`).
+
+   Objects created using this function are not resizable.
+
+   While an extension compiled for Python 2.7 is loaded (see above), this
+   function raises :exc:`RuntimeError` for a *size* above 0.
+
+   .. versionadded:: 2.8
+
+
+.. c:function:: PyObject* PyUnicode_FromKindAndData(int kind, const void *buffer, \
+                                                    Py_ssize_t size)
+
+   Create a new Unicode object with the given *kind* (possible values are
+   :c:macro:`PyUnicode_1BYTE_KIND` etc., as returned by
+   :c:func:`PyUnicode_KIND`).  The *buffer* must point to an array of *size*
+   units of 1, 2 or 4 bytes per character, as given by the kind.
+
+   .. versionadded:: 2.8
+
+
+.. c:function:: Py_ssize_t PyUnicode_GetLength(PyObject *unicode)
+
+   Return the length of the Unicode object, in code points.
+
+   .. versionadded:: 2.8
+
+
+.. c:function:: int PyUnicode_CopyCharacters(PyObject *to, Py_ssize_t to_start, \
+                    PyObject *from, Py_ssize_t from_start, Py_ssize_t how_many)
+
+   Copy characters from one Unicode object into another.  This function performs
+   character conversion when necessary and falls back to :c:func:`memcpy` if
+   possible.  Returns ``-1`` and sets an exception on error, otherwise returns
+   ``0``.
+
+   .. versionadded:: 2.8
+
+
+.. c:function:: Py_ssize_t PyUnicode_Fill(PyObject *unicode, Py_ssize_t start, \
+                        Py_ssize_t length, Py_UCS4 fill_char)
+
+   Fill a string with a character: write *fill_char* into
+   ``unicode[start:start+length]``.
+
+   Fail if *fill_char* is bigger than the string maximum character, or if the
+   string has more than 1 reference.
+
+   Return the number of written character, or return ``-1`` and raise an
+   exception on error.
+
+   .. versionadded:: 2.8
+
+
+.. c:function:: int PyUnicode_WriteChar(PyObject *unicode, Py_ssize_t index, \
+                                        Py_UCS4 character)
+
+   Write a character to a string.  The string must have been created through
+   :c:func:`PyUnicode_New`.  Since Unicode strings are supposed to be immutable,
+   the string must not be shared, or have been hashed yet.
+
+   This function checks that *unicode* is a Unicode object, that the index is
+   not out of bounds, and that the object can be modified safely (i.e. that
+   its reference count is one), in contrast to the macro
+   :c:func:`PyUnicode_WRITE`.
+
+   .. versionadded:: 2.8
+
+
+.. c:function:: Py_UCS4 PyUnicode_ReadChar(PyObject *unicode, Py_ssize_t index)
+
+   Read a character from a string.  This function checks that *unicode* is a
+   Unicode object and the index is not out of bounds, in contrast to the macro
+   version :c:func:`PyUnicode_READ_CHAR`.
+
+   .. versionadded:: 2.8
+
+
+.. c:function:: PyObject* PyUnicode_Substring(PyObject *str, Py_ssize_t start, \
+                                              Py_ssize_t end)
+
+   Return a substring of *str*, from character index *start* (included) to
+   character index *end* (excluded).  Negative indices are not supported.
+
+   .. versionadded:: 2.8
+
+
+.. c:function:: Py_ssize_t PyUnicode_FindChar(PyObject *str, Py_UCS4 ch, \
+                        Py_ssize_t start, Py_ssize_t end, int direction)
+
+   Return the first position of the character *ch* in ``str[start:end]`` using
+   the given *direction* (*direction* == 1 means to do a forward search,
+   *direction* == -1 a backward search).  The return value is the index of the
+   first match; a value of ``-1`` indicates that no match was found, and ``-2``
+   indicates that an error occurred and an exception has been set.
+
+   .. versionadded:: 2.8
+
+
+.. c:function:: Py_UCS4* PyUnicode_AsUCS4(PyObject *u, Py_UCS4 *buffer, \
+                                          Py_ssize_t buflen, int copy_null)
+
+   Copy the string *u* into a UCS4 buffer, including a null character, if
+   *copy_null* is set.  Returns *NULL* and sets an exception on error (in
+   particular, a :exc:`ValueError` if *buflen* is smaller than the length of
+   *u*).  *buffer* is returned on success.
+
+   .. versionadded:: 2.8
+
+
+.. c:function:: Py_UCS4* PyUnicode_AsUCS4Copy(PyObject *u)
+
+   Copy the string *u* into a new UCS4 buffer that is allocated using
+   :c:func:`PyMem_Malloc`.  If this fails, *NULL* is returned with a
+   :exc:`MemoryError` set.  The returned buffer always has an extra
+   null code point appended.
+
+   .. versionadded:: 2.8
+
+
+.. c:function:: char* PyUnicode_AsUTF8AndSize(PyObject *unicode, Py_ssize_t *size)
+
+   Return a pointer to the UTF-8 encoding of the Unicode object, and store the
+   size of the encoded representation (in bytes) in *size*.  The *size* argument
+   can be *NULL*; in this case no size will be stored.  The returned buffer
+   always has an extra null byte appended (not included in *size*), regardless
+   of whether there are any other null code points.
+
+   In the case of an error, *NULL* is returned with an exception set and no
+   *size* is stored.
+
+   This caches the UTF-8 representation of the string in the Unicode object,
+   and subsequent calls will return a pointer to the same buffer.  The caller
+   is not responsible for deallocating the buffer.
+
+   .. versionadded:: 2.8
+
+
+.. c:function:: char* PyUnicode_AsUTF8(PyObject *unicode)
+
+   As :c:func:`PyUnicode_AsUTF8AndSize`, but does not store the size.
+
+   .. versionadded:: 2.8
 
 
 Plain Py_UNICODE
