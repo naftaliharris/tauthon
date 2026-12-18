@@ -445,6 +445,12 @@ PyAPI_FUNC(void *) _PyUnicode_SideData(PyObject *unicode);
    visit must not create or free unicode objects. */
 PyAPI_FUNC(int) _PyUnicode_VisitAll(visitproc visit, void *arg);
 
+/* Tauthon: like PyUnicode_New(), but the caller finishes the string with
+   _PyUnicode_Finish() after writing its characters.  _PyUnicode_Finish()
+   steals the reference. */
+PyAPI_FUNC(PyObject *) _PyUnicode_Create(Py_ssize_t size, Py_UCS4 maxchar);
+PyAPI_FUNC(PyObject *) _PyUnicode_Finish(PyObject *unicode);
+
 #define PyUnicode_WSTR_LENGTH(op) \
     (PyUnicode_IS_COMPACT_ASCII(op) ?                  \
      ((PyASCIIObject*)op)->length :                    \

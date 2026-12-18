@@ -177,11 +177,10 @@ static PyObject *unicode_empty = NULL;
         if (unicode_empty != NULL)                      \
             Py_INCREF(unicode_empty);                   \
         else {                                          \
-            unicode_empty = PyUnicode_New(0, 0);        \
-            if (unicode_empty != NULL) {                \
-                Py_INCREF(unicode_empty);               \
-                assert(_PyUnicode_CheckConsistency(unicode_empty, 1)); \
-            }                                           \
+            unicode_empty = _PyUnicode_Create(0, 0);    \
+            if (unicode_empty != NULL)                  \
+                unicode_empty = unicode_finish(unicode_empty); \
+            Py_XINCREF(unicode_empty);                  \
         }                                               \
     } while (0)
 
@@ -539,6 +538,15 @@ _PyUnicode_VisitAll(visitproc visit, void *arg)
    characters instead (see _PyUnicode_Ready()). */
 static int unicode_mixed_widths = 0;
 
+/* Every constructor ends here: the new string is complete.  Steals the
+   reference. */
+Py_LOCAL_INLINE(PyObject *)
+unicode_finish(PyObject *unicode)
+{
+    assert(_PyUnicode_CheckConsistency(unicode, 1));
+    return unicode;
+}
+
 /* Return a new reference to the characters of a ready string in their
    smallest width.  With unicode_mixed_widths, a search in a narrower string
    needs this. */
@@ -800,7 +808,9 @@ unicode_result_ready(PyObject *unicode)
                 return latin1_char;
             }
             else {
-                assert(_PyUnicode_CheckConsistency(unicode, 1));
+                unicode = unicode_finish(unicode);
+                if (unicode == NULL)
+                    return NULL;
                 Py_INCREF(unicode);
                 unicode_latin1[ch] = unicode;
                 return unicode;
@@ -808,8 +818,7 @@ unicode_result_ready(PyObject *unicode)
         }
     }
 
-    assert(_PyUnicode_CheckConsistency(unicode, 1));
-    return unicode;
+    return unicode_finish(unicode);
 }
 
 static PyObject*
@@ -1174,7 +1183,7 @@ resize_copy(PyObject *unicode, Py_ssize_t length)
         if (PyUnicode_READY(unicode) == -1)
             return NULL;
 
-        copy = PyUnicode_New(length, PyUnicode_MAX_CHAR_VALUE(unicode));
+        copy = _PyUnicode_Create(length, PyUnicode_MAX_CHAR_VALUE(unicode));
         if (copy == NULL)
             return NULL;
 
@@ -1395,7 +1404,7 @@ unicode_new_large(Py_ssize_t size, int kind, int is_ascii)
 }
 
 PyObject *
-PyUnicode_New(Py_ssize_t size, Py_UCS4 maxchar)
+_PyUnicode_Create(Py_ssize_t size, Py_UCS4 maxchar)
 {
     PyObject *obj;
     PyCompactUnicodeObject *unicode;
@@ -1510,6 +1519,18 @@ PyUnicode_New(Py_ssize_t size, Py_UCS4 maxchar)
 #endif
     assert(_PyUnicode_CheckConsistency((PyObject*)unicode, 0));
     return obj;
+}
+
+PyObject *
+PyUnicode_New(Py_ssize_t size, Py_UCS4 maxchar)
+{
+    return _PyUnicode_Create(size, maxchar);
+}
+
+PyObject *
+_PyUnicode_Finish(PyObject *unicode)
+{
+    return unicode_finish(unicode);
 }
 
 #if Py_UNICODE_SIZE == 2
@@ -2118,11 +2139,13 @@ get_latin1_char(unsigned char ch)
 {
     PyObject *unicode = unicode_latin1[ch];
     if (!unicode) {
-        unicode = PyUnicode_New(1, ch);
+        unicode = _PyUnicode_Create(1, ch);
         if (!unicode)
             return NULL;
         PyUnicode_1BYTE_DATA(unicode)[0] = ch;
-        assert(_PyUnicode_CheckConsistency(unicode, 1));
+        unicode = unicode_finish(unicode);
+        if (!unicode)
+            return NULL;
         unicode_latin1[ch] = unicode;
     }
     Py_INCREF(unicode);
@@ -2139,7 +2162,7 @@ unicode_char(Py_UCS4 ch)
     if (ch < 256)
         return get_latin1_char(ch);
 
-    unicode = PyUnicode_New(1, ch);
+    unicode = _PyUnicode_Create(1, ch);
     if (unicode == NULL)
         return NULL;
     switch (PyUnicode_KIND(unicode)) {
@@ -2153,8 +2176,7 @@ unicode_char(Py_UCS4 ch)
         assert(PyUnicode_KIND(unicode) == PyUnicode_4BYTE_KIND);
         PyUnicode_4BYTE_DATA(unicode)[0] = ch;
     }
-    assert(_PyUnicode_CheckConsistency(unicode, 1));
-    return unicode;
+    return unicode_finish(unicode);
 }
 
 PyObject *
@@ -2185,7 +2207,7 @@ PyUnicode_FromUnicode(const Py_UNICODE *u, Py_ssize_t size)
                                 &maxchar, &num_surrogates) == -1)
         return NULL;
 
-    unicode = PyUnicode_New(size - num_surrogates, maxchar);
+    unicode = _PyUnicode_Create(size - num_surrogates, maxchar);
     if (!unicode)
         return NULL;
 
@@ -2257,12 +2279,11 @@ _PyUnicode_FromASCII(const char *buffer, Py_ssize_t size)
 #endif
         return get_latin1_char(s[0]);
     }
-    unicode = PyUnicode_New(size, 127);
+    unicode = _PyUnicode_Create(size, 127);
     if (!unicode)
         return NULL;
     memcpy(PyUnicode_1BYTE_DATA(unicode), s, size);
-    assert(_PyUnicode_CheckConsistency(unicode, 1));
-    return unicode;
+    return unicode_finish(unicode);
 }
 
 static Py_UCS4
@@ -2307,12 +2328,11 @@ _PyUnicode_FromUCS1(const Py_UCS1* u, Py_ssize_t size)
         return get_latin1_char(u[0]);
 
     max_char = ucs1lib_find_max_char(u, u + size);
-    res = PyUnicode_New(size, max_char);
+    res = _PyUnicode_Create(size, max_char);
     if (!res)
         return NULL;
     memcpy(PyUnicode_1BYTE_DATA(res), u, size);
-    assert(_PyUnicode_CheckConsistency(res, 1));
-    return res;
+    return unicode_finish(res);
 }
 
 static PyObject*
@@ -2328,7 +2348,7 @@ _PyUnicode_FromUCS2(const Py_UCS2 *u, Py_ssize_t size)
         return unicode_char(u[0]);
 
     max_char = ucs2lib_find_max_char(u, u + size);
-    res = PyUnicode_New(size, max_char);
+    res = _PyUnicode_Create(size, max_char);
     if (!res)
         return NULL;
     if (max_char >= 256)
@@ -2337,8 +2357,7 @@ _PyUnicode_FromUCS2(const Py_UCS2 *u, Py_ssize_t size)
         _PyUnicode_CONVERT_BYTES(
             Py_UCS2, Py_UCS1, u, u + size, PyUnicode_1BYTE_DATA(res));
     }
-    assert(_PyUnicode_CheckConsistency(res, 1));
-    return res;
+    return unicode_finish(res);
 }
 
 static PyObject*
@@ -2354,7 +2373,7 @@ _PyUnicode_FromUCS4(const Py_UCS4 *u, Py_ssize_t size)
         return unicode_char(u[0]);
 
     max_char = ucs4lib_find_max_char(u, u + size);
-    res = PyUnicode_New(size, max_char);
+    res = _PyUnicode_Create(size, max_char);
     if (!res)
         return NULL;
     if (max_char < 256)
@@ -2365,8 +2384,7 @@ _PyUnicode_FromUCS4(const Py_UCS4 *u, Py_ssize_t size)
                                  PyUnicode_2BYTE_DATA(res));
     else
         memcpy(PyUnicode_4BYTE_DATA(res), u, sizeof(Py_UCS4)*size);
-    assert(_PyUnicode_CheckConsistency(res, 1));
-    return res;
+    return unicode_finish(res);
 }
 
 PyObject*
@@ -2464,7 +2482,7 @@ unicode_adjust_maxchar(PyObject **p_unicode)
         if (max_char >= 0x10000)
             return;
     }
-    copy = PyUnicode_New(len, max_char);
+    copy = _PyUnicode_Create(len, max_char);
     if (copy != NULL)
         _PyUnicode_FastCopyCharacters(copy, 0, unicode, 0, len);
     Py_DECREF(unicode);
@@ -2485,15 +2503,14 @@ _PyUnicode_Copy(PyObject *unicode)
         return NULL;
 
     length = PyUnicode_GET_LENGTH(unicode);
-    copy = PyUnicode_New(length, PyUnicode_MAX_CHAR_VALUE(unicode));
+    copy = _PyUnicode_Create(length, PyUnicode_MAX_CHAR_VALUE(unicode));
     if (!copy)
         return NULL;
     assert(PyUnicode_KIND(copy) == PyUnicode_KIND(unicode));
 
     Py_MEMCPY(PyUnicode_DATA(copy), PyUnicode_DATA(unicode),
               length * PyUnicode_KIND(unicode));
-    assert(_PyUnicode_CheckConsistency(copy, 1));
-    return copy;
+    return unicode_finish(copy);
 }
 
 
@@ -8645,7 +8662,7 @@ PyUnicode_TransformDecimalToASCII(Py_UNICODE *s,
     }
 
     /* Copy to a new string */
-    decimal = PyUnicode_New(length, maxchar);
+    decimal = _PyUnicode_Create(length, maxchar);
     if (decimal == NULL)
         return decimal;
     kind = PyUnicode_KIND(decimal);
@@ -9283,11 +9300,11 @@ fixup(PyObject *self,
     maxchar_new = align_maxchar(maxchar_new);
 
     if (maxchar_new == maxchar_old)
-        return u;
+        return unicode_finish(u);
 
     /* In case the maximum character changed, we need to
        convert the string to the new category. */
-    v = PyUnicode_New(PyUnicode_GET_LENGTH(self), maxchar_new);
+    v = _PyUnicode_Create(PyUnicode_GET_LENGTH(self), maxchar_new);
     if (v == NULL) {
         Py_DECREF(u);
         return NULL;
@@ -9306,8 +9323,7 @@ fixup(PyObject *self,
                                       u, 0, PyUnicode_GET_LENGTH(self));
     }
     Py_DECREF(u);
-    assert(_PyUnicode_CheckConsistency(v, 1));
-    return v;
+    return unicode_finish(v);
 }
 
 static PyObject *
@@ -9317,7 +9333,7 @@ ascii_upper_or_lower(PyObject *self, int lower)
     char *resdata, *data = PyUnicode_DATA(self);
     PyObject *res;
 
-    res = PyUnicode_New(len, 127);
+    res = _PyUnicode_Create(len, 127);
     if (res == NULL)
         return NULL;
     resdata = PyUnicode_DATA(res);
@@ -9325,7 +9341,7 @@ ascii_upper_or_lower(PyObject *self, int lower)
         _Py_bytes_lower(resdata, data, len);
     else
         _Py_bytes_upper(resdata, data, len);
-    return res;
+    return unicode_finish(res);
 }
 
 /* Python 2: use the simple one-to-one case mappings of the Unicode database
@@ -9439,7 +9455,7 @@ case_operation(PyObject *self,
     if (tmp == NULL)
         return PyErr_NoMemory();
     newlength = perform(kind, data, length, tmp, &maxchar);
-    res = PyUnicode_New(newlength, maxchar);
+    res = _PyUnicode_Create(newlength, maxchar);
     if (res == NULL)
         goto leave;
     tmpend = tmp + newlength;
@@ -9461,7 +9477,7 @@ case_operation(PyObject *self,
     }
   leave:
     PyMem_FREE(tmp);
-    return res;
+    return res != NULL ? unicode_finish(res) : NULL;
 }
 
 PyObject *
@@ -9605,7 +9621,7 @@ PyUnicode_Join(PyObject *separator, PyObject *seq)
         last_obj = item;
     }
 
-    res = PyUnicode_New(sz, maxchar);
+    res = _PyUnicode_Create(sz, maxchar);
     if (res == NULL)
         goto onError;
 
@@ -9667,8 +9683,7 @@ PyUnicode_Join(PyObject *separator, PyObject *seq)
     Py_DECREF(fseq);
     Py_XDECREF(sep);
     Py_XDECREF(converted);
-    assert(_PyUnicode_CheckConsistency(res, 1));
-    return res;
+    return unicode_finish(res);
 
   onError:
     Py_DECREF(fseq);
@@ -9777,7 +9792,7 @@ pad(PyObject *self,
     }
     maxchar = PyUnicode_MAX_CHAR_VALUE(self);
     maxchar = Py_MAX(maxchar, fill);
-    u = PyUnicode_New(left + _PyUnicode_LENGTH(self) + right, maxchar);
+    u = _PyUnicode_Create(left + _PyUnicode_LENGTH(self) + right, maxchar);
     if (!u)
         return NULL;
 
@@ -9788,8 +9803,7 @@ pad(PyObject *self,
     if (right)
         FILL(kind, data, fill, left + _PyUnicode_LENGTH(self), right);
     _PyUnicode_FastCopyCharacters(u, left, self, 0, _PyUnicode_LENGTH(self));
-    assert(_PyUnicode_CheckConsistency(u, 1));
-    return u;
+    return unicode_finish(u);
 }
 
 PyObject *
@@ -10145,7 +10159,7 @@ replace(PyObject *self, PyObject *str1,
             if (pos < 0)
                 goto nothing;
             u2 = PyUnicode_READ(kind2, buf2, 0);
-            u = PyUnicode_New(slen, maxchar);
+            u = _PyUnicode_Create(slen, maxchar);
             if (!u)
                 goto error;
 
@@ -10184,7 +10198,7 @@ replace(PyObject *self, PyObject *str1,
                 if (!buf1) goto error;
                 release1 = 1;
             }
-            u = PyUnicode_New(slen, maxchar);
+            u = _PyUnicode_Create(slen, maxchar);
             if (!u)
                 goto error;
             assert(PyUnicode_KIND(u) == rkind);
@@ -10263,7 +10277,7 @@ replace(PyObject *self, PyObject *str1,
                             "replace string is too long");
             goto error;
         }
-        u = PyUnicode_New(new_size, maxchar);
+        u = _PyUnicode_Create(new_size, maxchar);
         if (!u)
             goto error;
         assert(PyUnicode_KIND(u) == rkind);
@@ -10333,8 +10347,7 @@ replace(PyObject *self, PyObject *str1,
         PyMem_FREE(buf1);
     if (release2)
         PyMem_FREE(buf2);
-    assert(_PyUnicode_CheckConsistency(u, 1));
-    return u;
+    return unicode_finish(u);
 
   nothing:
     /* nothing to replace; return original string (when possible) */
@@ -10896,15 +10909,14 @@ PyUnicode_Concat(PyObject *left, PyObject *right)
     maxchar = Py_MAX(maxchar, maxchar2);
 
     /* Concat the two Unicode strings */
-    w = PyUnicode_New(new_len, maxchar);
+    w = _PyUnicode_Create(new_len, maxchar);
     if (w == NULL)
         goto onError;
     _PyUnicode_FastCopyCharacters(w, 0, u, 0, u_len);
     _PyUnicode_FastCopyCharacters(w, u_len, v, 0, v_len);
     Py_DECREF(u);
     Py_DECREF(v);
-    assert(_PyUnicode_CheckConsistency(w, 1));
-    return w;
+    return unicode_finish(w);
 
   onError:
     Py_XDECREF(u);
@@ -10978,7 +10990,7 @@ PyUnicode_Append(PyObject **p_left, PyObject *right)
         maxchar = Py_MAX(maxchar, maxchar2);
 
         /* Concat the two Unicode strings */
-        res = PyUnicode_New(new_len, maxchar);
+        res = _PyUnicode_Create(new_len, maxchar);
         if (res == NULL)
             goto error;
         _PyUnicode_FastCopyCharacters(res, 0, left, 0, left_len);
@@ -10986,7 +10998,7 @@ PyUnicode_Append(PyObject **p_left, PyObject *right)
         Py_DECREF(left);
         *p_left = res;
     }
-    assert(_PyUnicode_CheckConsistency(*p_left, 1));
+    *p_left = unicode_finish(*p_left);
     return;
 
 error:
@@ -11217,7 +11229,7 @@ unicode_expandtabs(PyObject *self, PyObject *args, PyObject *kwds)
         return unicode_result_unchanged(self);
 
     /* Second pass: create output string and fill it */
-    u = PyUnicode_New(j, PyUnicode_MAX_CHAR_VALUE(self));
+    u = _PyUnicode_Create(j, PyUnicode_MAX_CHAR_VALUE(self));
     if (!u)
         return NULL;
     dest_data = PyUnicode_DATA(u);
@@ -12088,7 +12100,7 @@ unicode_repeat(PyObject *str, Py_ssize_t len)
     }
     nchars = len * PyUnicode_GET_LENGTH(str);
 
-    u = PyUnicode_New(nchars, PyUnicode_MAX_CHAR_VALUE(str));
+    u = _PyUnicode_Create(nchars, PyUnicode_MAX_CHAR_VALUE(str));
     if (!u)
         return NULL;
     assert(PyUnicode_KIND(u) == PyUnicode_KIND(str));
@@ -12125,8 +12137,7 @@ unicode_repeat(PyObject *str, Py_ssize_t len)
         }
     }
 
-    assert(_PyUnicode_CheckConsistency(u, 1));
-    return u;
+    return unicode_finish(u);
 }
 
 PyObject *
@@ -12813,8 +12824,7 @@ unicode_zfill(PyObject *self, PyObject *args)
         PyUnicode_WRITE(kind, data, fill, '0');
     }
 
-    assert(_PyUnicode_CheckConsistency(u, 1));
-    return u;
+    return unicode_finish(u);
 }
 
 #if 0
@@ -12988,7 +12998,7 @@ _PyUnicodeWriter_PrepareInternal(_PyUnicodeWriter *writer,
         if (newlen < writer->min_length)
             newlen = writer->min_length;
 
-        writer->buffer = PyUnicode_New(newlen, maxchar);
+        writer->buffer = _PyUnicode_Create(newlen, maxchar);
         if (writer->buffer == NULL)
             return -1;
     }
@@ -13004,7 +13014,7 @@ _PyUnicodeWriter_PrepareInternal(_PyUnicodeWriter *writer,
         if (maxchar > writer->maxchar || writer->readonly) {
             /* resize + widen */
             maxchar = Py_MAX(maxchar, writer->maxchar);
-            newbuffer = PyUnicode_New(newlen, maxchar);
+            newbuffer = _PyUnicode_Create(newlen, maxchar);
             if (newbuffer == NULL)
                 return -1;
             _PyUnicode_FastCopyCharacters(newbuffer, 0,
@@ -13021,7 +13031,7 @@ _PyUnicodeWriter_PrepareInternal(_PyUnicodeWriter *writer,
     }
     else if (maxchar > writer->maxchar) {
         assert(!writer->readonly);
-        newbuffer = PyUnicode_New(writer->size, maxchar);
+        newbuffer = _PyUnicode_Create(writer->size, maxchar);
         if (newbuffer == NULL)
             return -1;
         _PyUnicode_FastCopyCharacters(newbuffer, 0,
@@ -13503,7 +13513,7 @@ unicode_subscript(PyObject* self, PyObject* item)
         }
         else
             max_char = 127;
-        result = PyUnicode_New(slicelength, max_char);
+        result = _PyUnicode_Create(slicelength, max_char);
         if (result == NULL)
             return NULL;
         dest_kind = PyUnicode_KIND(result);
@@ -13513,8 +13523,7 @@ unicode_subscript(PyObject* self, PyObject* item)
             Py_UCS4 ch = PyUnicode_READ(src_kind, src_data, cur);
             PyUnicode_WRITE(dest_kind, dest_data, i, ch);
         }
-        assert(_PyUnicode_CheckConsistency(result, 1));
-        return result;
+        return unicode_finish(result);
     } else {
         PyErr_SetString(PyExc_TypeError, "string indices must be integers");
         return NULL;
@@ -14568,12 +14577,11 @@ unicode_subtype_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
 
     Py_MEMCPY(data, PyUnicode_DATA(unicode),
               kind * (length + 1));
-    assert(_PyUnicode_CheckConsistency(self, 1));
 #ifdef Py_DEBUG
     _PyUnicode_HASH(self) = _PyUnicode_HASH(unicode);
 #endif
     Py_DECREF(unicode);
-    return self;
+    return unicode_finish(self);
 
 onError:
     Py_DECREF(unicode);
