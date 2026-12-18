@@ -1914,6 +1914,14 @@ class CAPITest(unittest.TestCase):
                     for i in range(0, len(b), 2)]
         return [ord(c) for c in s]
 
+    def test_numbers_without_py_unicode(self):
+        # Tauthon: int(), long(), float() and complex() read the characters
+        # of a string, without making its Py_UNICODE representation
+        s = u'1' * 20
+        size = sys.getsizeof(s)
+        int(s), long(s), float(s), complex(s)
+        self.assertEqual(sys.getsizeof(s), size)
+
     @test_support.cpython_only
     def test_legacy_from_unicode(self):
         from ctypes import pythonapi, py_object, c_void_p, c_ssize_t

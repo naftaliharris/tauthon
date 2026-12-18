@@ -528,8 +528,9 @@ PyObject_Unicode(PyObject *v)
         if (PyUnicode_Check(v)) {
             /* For a Unicode subtype that's didn't overwrite __unicode__,
                return a true Unicode object with the same data. */
-            return PyUnicode_FromUnicode(PyUnicode_AS_UNICODE(v),
-                                         PyUnicode_GET_SIZE(v));
+            if (PyUnicode_READY(v) == -1)
+                return NULL;
+            return _PyUnicode_Copy(v);
         }
         if (PyString_CheckExact(v)) {
             Py_INCREF(v);

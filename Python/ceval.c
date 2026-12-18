@@ -2145,11 +2145,13 @@ PyEval_EvalFrameEx(PyFrameObject *f, int throwflag)
                 }
 #ifdef Py_USING_UNICODE
                 else if (PyUnicode_Check(v)) {
-                    Py_UNICODE *s = PyUnicode_AS_UNICODE(v);
-                    Py_ssize_t len = PyUnicode_GET_SIZE(v);
-                    if (len == 0 ||
-                        !Py_UNICODE_ISSPACE(s[len-1]) ||
-                        s[len-1] == ' ')
+                    Py_ssize_t len = PyUnicode_GetLength(v);
+                    Py_UCS4 last;
+                    if (len < 0)
+                        PyErr_Clear();  /* a failed READY, as for len 0 */
+                    if (len <= 0 ||
+                        !Py_UNICODE_ISSPACE(last = PyUnicode_READ_CHAR(v, len-1)) ||
+                        last == ' ')
                         PyFile_SoftSpace(w, 1);
                 }
 #endif

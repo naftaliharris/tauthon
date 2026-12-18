@@ -8472,7 +8472,9 @@ PyUnicode_TransformDecimalToASCII(Py_UNICODE *s,
 /* --- Decimal Encoder ---------------------------------------------------- */
 
 /* Python 2: the error handlers work as in Python 2.7 (CPython 3.3 made
-   every error strict); the characters are code points. */
+   every error strict); the characters are code points.  The output gets at
+   most one byte per character with the strict, replace and ignore
+   handlers, plus the terminating NUL. */
 int
 PyUnicode_EncodeDecimal(Py_UNICODE *s,
                         Py_ssize_t length,
@@ -8480,7 +8482,23 @@ PyUnicode_EncodeDecimal(Py_UNICODE *s,
                         const char *errors)
 {
     PyObject *unicode;
-    Py_ssize_t i, collstart, collend, newpos, k, repsize;
+    int res;
+
+    unicode = PyUnicode_FromUnicode(s, length);
+    if (unicode == NULL)
+        return -1;
+    res = _PyUnicode_EncodeDecimalObject(unicode, output, errors);
+    Py_DECREF(unicode);
+    return res;
+}
+
+/* The same for a unicode object, without a Py_UNICODE copy of it */
+int
+_PyUnicode_EncodeDecimalObject(PyObject *unicode,
+                               char *output,
+                               const char *errors)
+{
+    Py_ssize_t i, length, collstart, collend, newpos, k, repsize;
     enum PyUnicode_Kind kind;
     void *data;
     PyObject *errorHandler = NULL;
@@ -8497,9 +8515,6 @@ PyUnicode_EncodeDecimal(Py_UNICODE *s,
         return -1;
     }
 
-    unicode = PyUnicode_FromUnicode(s, length);
-    if (unicode == NULL)
-        return -1;
     if (PyUnicode_READY(unicode) == -1)
         goto onError;
     kind = PyUnicode_KIND(unicode);
@@ -8608,13 +8623,11 @@ PyUnicode_EncodeDecimal(Py_UNICODE *s,
     *output++ = '\0';
     Py_XDECREF(exc);
     Py_XDECREF(errorHandler);
-    Py_DECREF(unicode);
     return 0;
 
   onError:
     Py_XDECREF(exc);
     Py_XDECREF(errorHandler);
-    Py_DECREF(unicode);
     return -1;
 }
 

@@ -523,6 +523,27 @@ PyInt_FromUnicode(Py_UNICODE *s, Py_ssize_t length, int base)
     PyMem_FREE(buffer);
     return result;
 }
+
+/* PyInt_FromUnicode() for a unicode object, without a Py_UNICODE copy */
+PyObject *
+_PyInt_FromUnicodeObject(PyObject *u, int base)
+{
+    PyObject *result;
+    char *buffer;
+
+    if (PyUnicode_READY(u) == -1)
+        return NULL;
+    buffer = (char *)PyMem_MALLOC(PyUnicode_GET_LENGTH(u) + 1);
+    if (buffer == NULL)
+        return PyErr_NoMemory();
+    if (_PyUnicode_EncodeDecimalObject(u, buffer, NULL)) {
+        PyMem_FREE(buffer);
+        return NULL;
+    }
+    result = PyInt_FromString(buffer, NULL, base);
+    PyMem_FREE(buffer);
+    return result;
+}
 #endif
 
 /* Methods */
@@ -1206,9 +1227,7 @@ int_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
     }
 #ifdef Py_USING_UNICODE
     if (PyUnicode_Check(x))
-        return PyInt_FromUnicode(PyUnicode_AS_UNICODE(x),
-                                 PyUnicode_GET_SIZE(x),
-                                 base);
+        return _PyInt_FromUnicodeObject(x, base);
 #endif
     PyErr_SetString(PyExc_TypeError,
                     "int() can't convert non-string with explicit base");

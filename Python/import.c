@@ -1514,8 +1514,8 @@ find_module(char *fullname, char *subname, PyObject *path, char *buf,
             goto error_exit;
 #ifdef Py_USING_UNICODE
         if (PyUnicode_Check(v)) {
-            copy = PyUnicode_Encode(PyUnicode_AS_UNICODE(v),
-                PyUnicode_GET_SIZE(v), Py_FileSystemDefaultEncoding, NULL);
+            copy = PyUnicode_AsEncodedString(v,
+                Py_FileSystemDefaultEncoding, NULL);
             if (copy == NULL)
                 goto error_exit;
             v = copy;

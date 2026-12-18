@@ -3725,7 +3725,9 @@ object_format(PyObject *self, PyObject *args)
         return NULL;
 #ifdef Py_USING_UNICODE
     if (PyUnicode_Check(format_spec)) {
-        format_len = PyUnicode_GET_SIZE(format_spec);
+        format_len = PyUnicode_GetLength(format_spec);
+        if (format_len < 0)
+            return NULL;
         self_as_str = PyObject_Unicode(self);
     } else if (PyString_Check(format_spec)) {
 #else

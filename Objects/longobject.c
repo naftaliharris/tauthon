@@ -2086,6 +2086,27 @@ PyLong_FromUnicode(Py_UNICODE *u, Py_ssize_t length, int base)
     PyMem_FREE(buffer);
     return result;
 }
+
+/* From CPython 3.3; the digits are read as by PyLong_FromUnicode() */
+PyObject *
+PyLong_FromUnicodeObject(PyObject *u, int base)
+{
+    PyObject *result;
+    char *buffer;
+
+    if (PyUnicode_READY(u) == -1)
+        return NULL;
+    buffer = (char *)PyMem_MALLOC(PyUnicode_GET_LENGTH(u) + 1);
+    if (buffer == NULL)
+        return PyErr_NoMemory();
+    if (_PyUnicode_EncodeDecimalObject(u, buffer, NULL)) {
+        PyMem_FREE(buffer);
+        return NULL;
+    }
+    result = PyLong_FromString(buffer, NULL, base);
+    PyMem_FREE(buffer);
+    return result;
+}
 #endif
 
 /* forward */
@@ -4123,9 +4144,7 @@ long_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
     }
 #ifdef Py_USING_UNICODE
     else if (PyUnicode_Check(x))
-        return PyLong_FromUnicode(PyUnicode_AS_UNICODE(x),
-                                  PyUnicode_GET_SIZE(x),
-                                  base);
+        return PyLong_FromUnicodeObject(x, base);
 #endif
     else {
         PyErr_SetString(PyExc_TypeError,

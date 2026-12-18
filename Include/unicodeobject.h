@@ -1784,6 +1784,15 @@ PyAPI_FUNC(int) PyUnicode_EncodeDecimal(
     char *output,               /* Output buffer; must have size >= length */
     const char *errors          /* error handling */
     );
+
+#ifndef Py_LIMITED_API
+/* Python 2: PyUnicode_EncodeDecimal() for a unicode object */
+PyAPI_FUNC(int) _PyUnicode_EncodeDecimalObject(
+    PyObject *unicode,          /* Unicode object */
+    char *output,               /* Output buffer; must have size >= length + 1 */
+    const char *errors          /* error handling */
+    );
+#endif
 #endif
 
 /* Transforms code points that have decimal digit property to the
