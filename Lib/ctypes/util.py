@@ -63,6 +63,19 @@ elif os.name == "posix":
                 raise
             return False
 
+    def _elf_target(filename):
+        # The ELF class, byte order, machine and flags of the file, which
+        # together tell the ABI it was built for.
+        try:
+            with open(filename, 'rb') as f:
+                header = f.read(52)
+        except IOError:
+            return None
+        if len(header) < 52 or header[:4] != b'\x7fELF':
+            return None
+        flags = 36 if header[4] == b'\x01' else 48
+        return header[4:6] + header[18:20] + header[flags:flags + 4]
+
     def _findLib_gcc(name):
         # Run GCC's linker with the -t (aka --trace) option and examine the
         # library name it prints out. The GCC command will fail because we
@@ -259,8 +272,15 @@ elif os.name == "posix":
             cmd = ['ld', '-t']
             libpath = os.environ.get('LD_LIBRARY_PATH')
             if libpath:
+                # ld skips libraries that are not for its default target,
+                # such as those of a 32-bit interpreter on a 64-bit system.
+                # Look for this interpreter's as the dynamic loader does.
+                target = _elf_target(sys.executable)
                 for d in libpath.split(':'):
                     cmd.extend(['-L', d])
+                    file = os.path.join(d, 'lib%s.so' % name)
+                    if target and _elf_target(file) == target:
+                        return file
             cmd.extend(['-o', os.devnull, '-l%s' % name])
             result = None
             try:

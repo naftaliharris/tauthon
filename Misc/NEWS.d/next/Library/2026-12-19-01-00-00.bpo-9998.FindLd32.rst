@@ -1,0 +1,2 @@
+:func:`ctypes.util.find_library` also finds the libraries of a multilib
+interpreter, such as a 32-bit one on a 64-bit system, in ``LD_LIBRARY_PATH``.
