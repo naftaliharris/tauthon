@@ -759,7 +759,7 @@ class ElementTreeTest(unittest.TestCase):
             'iso2022-jp', 'iso2022-jp-1', 'iso2022-jp-2', 'iso2022-jp-2004',
             'iso2022-jp-3', 'iso2022-jp-ext',
             'koi8-r', 'koi8-u',
-            'ptcp154',
+            'hz', 'ptcp154',
         ]
         for encoding in supported_encodings:
             self.assertEqual(ET.tostring(ET.XML(bxml(encoding))), b'<xml />')
@@ -769,7 +769,7 @@ class ElementTreeTest(unittest.TestCase):
             'cp932', 'cp949', 'cp950',
             'euc-jp', 'euc-jis-2004', 'euc-jisx0213', 'euc-kr',
             'gb2312', 'gbk', 'gb18030',
-            'iso2022-kr', 'johab', 'hz',
+            'iso2022-kr', 'johab',
             'shift-jis', 'shift-jis-2004', 'shift-jisx0213',
             'utf-7',
         ]
