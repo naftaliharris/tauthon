@@ -1775,6 +1775,68 @@ unicode_all_objects(PyObject *self)
     return list;
 }
 
+/* Tauthon: the mode of the Python 2.7 ABI, and the strings whose
+   Py_UNICODE representation, read as compiled extensions for Python 2.7
+   read it (str and length of their PyUnicodeObject), differs from their
+   characters */
+static PyObject *
+unicode_enter_abi27(PyObject *self)
+{
+    if (_PyUnicode_EnterABI27() < 0)
+        return NULL;
+    Py_RETURN_NONE;
+}
+
+static int
+check_abi27(PyObject *op, void *list)
+{
+    PyASCIIObject *ascii = (PyASCIIObject *)op;
+    Py_UNICODE *w = ascii->wstr;
+    Py_ssize_t units = ascii->length, length, i, j = 0;
+    int kind;
+    void *data;
+
+    if (!PyUnicode_IS_READY(op))
+        return 0;           /* filled in by 2.7 code: str is its buffer */
+    if (w == NULL)
+        return PyList_Append((PyObject *)list, op);
+    length = PyUnicode_GET_LENGTH(op);
+    kind = PyUnicode_KIND(op);
+    data = PyUnicode_DATA(op);
+    for (i = 0; i < length; i++) {
+        Py_UCS4 ch = PyUnicode_READ(kind, data, i);
+#if Py_UNICODE_SIZE == 2
+        if (ch > 0xFFFF) {
+            if (j + 1 >= units ||
+                w[j] != Py_UNICODE_HIGH_SURROGATE(ch) ||
+                w[j + 1] != Py_UNICODE_LOW_SURROGATE(ch))
+                return PyList_Append((PyObject *)list, op);
+            j += 2;
+            continue;
+        }
+#endif
+        if (j >= units || w[j] != ch)
+            return PyList_Append((PyObject *)list, op);
+        j++;
+    }
+    if (j != units || w[units] != 0)
+        return PyList_Append((PyObject *)list, op);
+    return 0;
+}
+
+static PyObject *
+unicode_check_abi27(PyObject *self)
+{
+    PyObject *list = PyList_New(0);
+    if (list == NULL)
+        return NULL;
+    if (_PyUnicode_VisitAll(check_abi27, list) != 0) {
+        Py_DECREF(list);
+        return NULL;
+    }
+    return list;
+}
+
 /* Tauthon: the largest unicode object the unicode pools hold, 0 without
    pools; larger strings have the form of Python 2.7 */
 static PyObject *
@@ -2814,6 +2876,8 @@ static PyMethodDef TestMethods[] = {
     {"test_widechar",           (PyCFunction)test_widechar,      METH_NOARGS},
     {"unicode_all_objects",     (PyCFunction)unicode_all_objects, METH_NOARGS},
     {"unicode_pool_limit",      (PyCFunction)unicode_pool_limit, METH_NOARGS},
+    {"unicode_enter_abi27",     (PyCFunction)unicode_enter_abi27, METH_NOARGS},
+    {"unicode_check_abi27",     (PyCFunction)unicode_check_abi27, METH_NOARGS},
     {"unicode_encodedecimal",   unicode_encodedecimal,           METH_VARARGS},
 #endif
 #ifdef WITH_THREAD

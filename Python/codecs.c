@@ -663,15 +663,14 @@ PyObject *PyCodec_ReplaceErrors(PyObject *exc)
         if (PyUnicodeEncodeError_GetEnd(exc, &end))
             return NULL;
         len = end - start;
-        res = PyUnicode_New(len, '?');
+        res = _PyUnicode_Create(len, '?');
         if (res == NULL)
             return NULL;
         kind = PyUnicode_KIND(res);
         data = PyUnicode_DATA(res);
         for (i = 0; i < len; ++i)
             PyUnicode_WRITE(kind, data, i, '?');
-        assert(_PyUnicode_CheckConsistency(res, 1));
-        return Py_BuildValue("(Nn)", res, end);
+        return Py_BuildValue("(Nn)", _PyUnicode_Finish(res), end);
     }
     else if (PyObject_TypeCheck(exc, (PyTypeObject *)PyExc_UnicodeDecodeError)) {
         if (PyUnicodeDecodeError_GetEnd(exc, &end))
@@ -690,15 +689,14 @@ PyObject *PyCodec_ReplaceErrors(PyObject *exc)
         if (PyUnicodeTranslateError_GetEnd(exc, &end))
             return NULL;
         len = end - start;
-        res = PyUnicode_New(len, Py_UNICODE_REPLACEMENT_CHARACTER);
+        res = _PyUnicode_Create(len, Py_UNICODE_REPLACEMENT_CHARACTER);
         if (res == NULL)
             return NULL;
         kind = PyUnicode_KIND(res);
         data = PyUnicode_DATA(res);
         for (i=0; i < len; i++)
             PyUnicode_WRITE(kind, data, i, Py_UNICODE_REPLACEMENT_CHARACTER);
-        assert(_PyUnicode_CheckConsistency(res, 1));
-        return Py_BuildValue("(Nn)", res, end);
+        return Py_BuildValue("(Nn)", _PyUnicode_Finish(res), end);
     }
     else {
         wrong_exception_type(exc);
@@ -745,7 +743,7 @@ PyObject *PyCodec_XMLCharRefReplaceErrors(PyObject *exc)
                 ressize += 2+7+1;
         }
         /* allocate replacement */
-        res = PyUnicode_New(ressize, 127);
+        res = _PyUnicode_Create(ressize, 127);
         if (res == NULL) {
             Py_DECREF(object);
             return NULL;
@@ -793,8 +791,7 @@ PyObject *PyCodec_XMLCharRefReplaceErrors(PyObject *exc)
             }
             *outp++ = ';';
         }
-        assert(_PyUnicode_CheckConsistency(res, 1));
-        restuple = Py_BuildValue("(Nn)", res, end);
+        restuple = Py_BuildValue("(Nn)", _PyUnicode_Finish(res), end);
         Py_DECREF(object);
         return restuple;
     }
@@ -836,7 +833,7 @@ PyObject *PyCodec_BackslashReplaceErrors(PyObject *exc)
             else
                 ressize += 1+1+2;
         }
-        res = PyUnicode_New(ressize, 127);
+        res = _PyUnicode_Create(ressize, 127);
         if (res == NULL) {
             Py_DECREF(object);
             return NULL;
@@ -865,8 +862,7 @@ PyObject *PyCodec_BackslashReplaceErrors(PyObject *exc)
             *outp++ = Py_hexdigits[c&0xf];
         }
 
-        assert(_PyUnicode_CheckConsistency(res, 1));
-        restuple = Py_BuildValue("(Nn)", res, end);
+        restuple = Py_BuildValue("(Nn)", _PyUnicode_Finish(res), end);
         Py_DECREF(object);
         return restuple;
     }

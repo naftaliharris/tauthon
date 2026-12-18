@@ -2030,6 +2030,134 @@ class CAPITest(unittest.TestCase):
         self.assertTrue(all(isinstance(o, unicode) for o in objects))
         self.assertEqual(len(found), len(objects))
 
+    @test_support.cpython_only
+    def test_abi27(self):
+        # Tauthon: in the mode of the Python 2.7 ABI every string has the
+        # Py_UNICODE representation that compiled extensions for Python 2.7
+        # read straight from the object, strings from before the switch and
+        # new ones alike
+        from test.support import script_helper
+        code = r'''if 1:
+            import _testcapi
+            class S(unicode):
+                pass
+            def strings():
+                return [u'', u'abc', unichr(0xe9) * 3, unichr(0x20ac) * 9,
+                        unichr(0x1f600) + u'a', u'x' * 1000,
+                        unichr(0x20ac) * 700, S(u'sub'),
+                        S(unichr(0x1f600) * 2), u'abc'.upper(),
+                        u','.join([u'a', unichr(0xe9)]),
+                        u'%s-%s' % (u'p', unichr(0x1f600)),
+                        u'abc'.replace(u'b', unichr(0x20ac)),
+                        u'q'.center(30), (u'y' * 1000).lower()]
+            before = strings()
+            _testcapi.unicode_enter_abi27()
+            assert _testcapi.unicode_check_abi27() == []
+            after = strings()
+            s = u'a'
+            for i in range(300):
+                s += unichr(0x100 + i)
+            after.append(s)
+            assert _testcapi.unicode_check_abi27() == []
+            assert before == after[:-1]
+            assert s[1] == unichr(0x100) and len(s) == 301
+            assert len(after[4]) == 2 and after[4][0] == unichr(0x1f600)
+            '''
+        script_helper.assert_python_ok('-c', code)
+
+    @test_support.cpython_only
+    def test_abi27_changing_strings(self):
+        # Tauthon: strings that change after the switch to the Python 2.7
+        # ABI, because they were being built then or are changed by the C
+        # API, get a Py_UNICODE representation that follows the change
+        from test.support import script_helper
+        code = r'''if 1:
+            import sys, array, _testcapi
+            from ctypes import (pythonapi, py_object, c_void_p, c_ssize_t,
+                                c_uint, POINTER, byref, cast)
+            new = pythonapi.PyUnicode_New
+            new.restype = py_object
+            new.argtypes = (c_ssize_t, c_uint)
+            write = pythonapi.PyUnicode_WriteChar
+            write.argtypes = (c_void_p, c_ssize_t, c_uint)
+            # PyUnicode_New() makes large strings in the form of Python 2.7
+            for n in (10, 2000):
+                u = new(n, 127)
+                for i in range(n):
+                    write(id(u), i, 0x61)
+                assert u == u'a' * n
+            resize = pythonapi.PyUnicode_Resize
+            resize.argtypes = (POINTER(c_void_p), c_ssize_t)
+            incref = pythonapi.Py_IncRef
+            incref.argtypes = (py_object,)
+            decref = pythonapi.Py_DecRef
+            decref.argtypes = (c_void_p,)
+            def resized(s, n):
+                p = c_void_p(id(s))
+                incref(s)           # the reference that it takes
+                try:
+                    resize(byref(p), n)
+                except RuntimeError:
+                    decref(id(s))
+                    raise
+                r = cast(p, py_object).value
+                decref(p.value)
+                return r
+            class Lazy(object):
+                def __unicode__(self):
+                    _testcapi.unicode_enter_abi27()
+                    return u'XYZ'
+            wide = array.array('u').itemsize
+            astral = unichr(0x1f600) * 600
+            size = sys.getsizeof(astral)
+            big = u'abc' * 200
+            r = u'%s%s%s' % (u'a' * 600, Lazy(), u'b' * 600)
+            assert r == u'a' * 600 + u'XYZ' + u'b' * 600
+            # with a 4-byte Py_UNICODE the characters are the view
+            extra = 0 if wide == 4 else (1200 + 1) * 2
+            assert sys.getsizeof(astral) == size + extra
+            assert big.encode('utf-8') == 'abc' * 200
+            assert u'abc%sdef' % (Lazy(),) == u'abcXYZdef'
+            assert u'abc{0}def'.format(u'XYZ') == u'abcXYZdef'
+            p = u'+' + unichr(0x10000)
+            assert p.zfill(5) == u'+000' + unichr(0x10000)
+            assert (unichr(0x1f600) + u'abc').upper() == unichr(0x1f600) + u'ABC'
+            for s in (p, big, astral, unichr(0xe9) * 3):
+                assert resized(s, 2) == s[:2]
+                try:
+                    resized(s, 5000)
+                except RuntimeError:
+                    pass
+                else:
+                    raise AssertionError('enlarged in the mode of the 2.7 ABI')
+            assert _testcapi.unicode_check_abi27() == []
+            '''
+        script_helper.assert_python_ok('-c', code)
+
+    @test_support.cpython_only
+    def test_abi27_late(self):
+        # Tauthon: strings from before the mode of the Python 2.7 ABI keep
+        # their width; the strings made later are wider and still found in
+        # them
+        from test.support import script_helper
+        code = r'''if 1:
+            import _testcapi
+            strings = [u'abc', u'ab' + unichr(0xe9), u'a' + unichr(0x20ac),
+                       u'a' + unichr(0x1f600)]
+            _testcapi.unicode_enter_abi27()
+            for s in strings:
+                for sub in (s[1:], s[:1], s[-1:]):
+                    i = s.find(sub)
+                    j = i + len(sub)
+                    assert i >= 0 and sub in s, (s, sub)
+                    assert s.count(sub) == 1 and s.rfind(sub) == i
+                    assert s.replace(sub, u'') == s[:i] + s[j:]
+                    assert s.split(sub) == [s[:i], s[j:]]
+                    assert s.partition(sub) == (s[:i], sub, s[j:])
+                    assert s.startswith(sub, i) and s.endswith(sub, 0, j)
+            '''
+        script_helper.assert_python_ok('-c', code)
+
     def test_legacy_keeps_buffer(self):
         # A string filled by Python 2 code keeps its Py_UNICODE buffer as
         # its data, also after it is made ready, so pointers into it stay

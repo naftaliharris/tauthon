@@ -294,8 +294,8 @@ _PyIncrementalNewlineDecoder_decode(PyObject *myself,
         PyObject *modified;
         char *out;
 
-        modified = PyUnicode_New(output_len + 1,
-                                 PyUnicode_MAX_CHAR_VALUE(output));
+        modified = _PyUnicode_Create(output_len + 1,
+                                     PyUnicode_MAX_CHAR_VALUE(output));
         if (modified == NULL)
             goto error;
         kind = PyUnicode_KIND(modified);
@@ -303,7 +303,9 @@ _PyIncrementalNewlineDecoder_decode(PyObject *myself,
         PyUnicode_WRITE(kind, PyUnicode_DATA(modified), 0, '\r');
         memcpy(out + kind, PyUnicode_DATA(output), kind * output_len);
         Py_DECREF(output);
-        output = modified; /* output remains ready */
+        output = _PyUnicode_Finish(modified); /* output remains ready */
+        if (output == NULL)
+            return NULL;
         self->pendingcr = 0;
         output_len++;
     }

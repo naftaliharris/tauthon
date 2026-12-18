@@ -376,9 +376,15 @@ typedef struct {
            neither in the unicode pools nor tracked by the collector, which
            the switch to the Python 2.7 ABI walks (see unicodeobject.c). */
         unsigned int listed:1;
+        /* Tauthon, Py_UNICODE of 2 bytes: in the mode of the Python 2.7 ABI,
+           length holds the length of the Py_UNICODE representation of a
+           string with characters above U+FFFF, as compiled extensions for
+           Python 2.7 read it, and wstr_length (in the extras for legacy
+           strings) its length in code points. */
+        unsigned int lenswap:1;
         /* Padding to ensure that PyUnicode_DATA() is always aligned to
            4 bytes (see issue #19537 on m68k). */
-        unsigned int :21;
+        unsigned int :20;
     } state;
 } PyASCIIObject;
 
@@ -435,11 +441,38 @@ PyAPI_FUNC(Py_ssize_t) _PyUnicode_LegacyWstrLength(PyObject *unicode);
 PyAPI_FUNC(void *) _PyUnicode_SideData(PyObject *unicode);
 
 /* Tauthon: call visit for every unicode object until it returns non-zero;
-   visit must not create or free unicode objects */
+   visit must not create or free unicode objects.  Left out are objects of
+   a subtype that a running collection examines (see _PyGC_VisitTracked())
+   and large strings widened in the mode of the Python 2.7 ABI, which has
+   no more use for this then. */
 PyAPI_FUNC(int) _PyUnicode_VisitAll(visitproc visit, void *arg);
 
+/* Tauthon: enter the mode of the Python 2.7 ABI for good, when the first
+   compiled extension for Python 2.7 is loaded: every string, now and
+   later, gets the Py_UNICODE representation such extensions read straight
+   from the object */
+PyAPI_FUNC(int) _PyUnicode_EnterABI27(void);
+
+/* Tauthon: PyUnicode_New() for code that ends the string with
+   _PyUnicode_Finish() once its characters are written (see
+   PyUnicode_New()); _PyUnicode_Finish() steals the reference */
+PyAPI_FUNC(PyObject *) _PyUnicode_Create(Py_ssize_t size, Py_UCS4 maxchar);
+PyAPI_FUNC(PyObject *) _PyUnicode_Finish(PyObject *unicode);
+
+#if Py_UNICODE_SIZE == 2
+#define _PyUnicode_LENSWAP(op) (((PyASCIIObject *)(op))->state.lenswap)
+#else
+#define _PyUnicode_LENSWAP(op) 0
+#endif
+
+/* Tauthon: the length in code points of a string with state.lenswap */
+#define _PyUnicode_SWAPPED_LENGTH(op)                          \
+    (PyUnicode_IS_COMPACT(op) ?                                \
+     ((PyCompactUnicodeObject *)(op))->wstr_length :           \
+     _PyUnicode_LegacyWstrLength((PyObject *)(op)))
+
 #define PyUnicode_WSTR_LENGTH(op) \
-    (PyUnicode_IS_COMPACT_ASCII(op) ?                  \
+    (PyUnicode_IS_COMPACT_ASCII(op) || _PyUnicode_LENSWAP(op) ? \
      ((PyASCIIObject*)op)->length :                    \
      PyUnicode_IS_COMPACT(op) ?                        \
      ((PyCompactUnicodeObject*)op)->wstr_length :      \
@@ -608,6 +641,8 @@ enum PyUnicode_Kind {
 #define PyUnicode_GET_LENGTH(op)                \
     (assert(PyUnicode_Check(op)),               \
      assert(PyUnicode_IS_READY(op)),            \
+     _PyUnicode_LENSWAP(op) ?                   \
+     _PyUnicode_SWAPPED_LENGTH(op) :            \
      ((PyASCIIObject *)(op))->length)
 
 
