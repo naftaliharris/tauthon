@@ -149,7 +149,7 @@ _lzma
     Homepage:
         http://tukaani.org/xz/
 _ssl
-    Tauthon wrapper for version 1.1.1k of the OpenSSL secure sockets
+    Tauthon wrapper for version 3.5 of the OpenSSL secure sockets
     library, which is downloaded from our binaries repository at
     https://github.com/python/cpython-bin-deps.
 
