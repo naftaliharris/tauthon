@@ -3,6 +3,12 @@ import unittest
 import codecs
 import locale
 import sys, StringIO
+import array
+
+# unicode_internal is the Py_UNICODE representation, whose size is that of
+# the items of array('u') (--enable-unicode=ucs2|ucs4); the characters cover
+# all code points on every build
+PY_UNICODE_WIDE = array.array('u').itemsize == 4
 
 def coding_checker(self, coder):
     def check(input, expect):
@@ -1079,7 +1085,7 @@ class UnicodeInternalTest(unittest.TestCase):
     def test_bug1251300(self):
         # Decoding with unicode_internal used to not correctly handle "code
         # points" above 0x10ffff on UCS-4 builds.
-        if sys.maxunicode > 0xffff:
+        if PY_UNICODE_WIDE:
             ok = [
                 ("\x00\x10\xff\xff", u"\U0010ffff"),
                 ("\x00\x00\x01\x01", u"\U00000101"),
@@ -1103,7 +1109,7 @@ class UnicodeInternalTest(unittest.TestCase):
                     "unicode_internal")
 
     def test_decode_error_attributes(self):
-        if sys.maxunicode > 0xffff:
+        if PY_UNICODE_WIDE:
             try:
                 "\x00\x00\x00\x00\x00\x11\x11\x00".decode("unicode_internal")
             except UnicodeDecodeError, ex:
@@ -1115,7 +1121,7 @@ class UnicodeInternalTest(unittest.TestCase):
                 self.fail()
 
     def test_decode_callback(self):
-        if sys.maxunicode > 0xffff:
+        if PY_UNICODE_WIDE:
             codecs.register_error("UnicodeInternalTest", codecs.ignore_errors)
             decoder = codecs.getdecoder("unicode_internal")
             ab = u"ab".encode("unicode_internal")

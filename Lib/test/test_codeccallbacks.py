@@ -1,5 +1,10 @@
 import test.test_support, unittest
 import sys, codecs, htmlentitydefs, unicodedata
+import array
+
+# unicode_internal is the Py_UNICODE representation, whose size is that of
+# the items of array('u') (--enable-unicode=ucs2|ucs4)
+PY_UNICODE_WIDE = array.array('u').itemsize == 4
 
 class PosReturn:
     # this can be used for configurable callbacks
@@ -227,7 +232,7 @@ class CodecCallbackTest(unittest.TestCase):
             "\x00\x00\x00\x00\x00".decode,
             "unicode-internal",
         )
-        if sys.maxunicode > 0xffff:
+        if PY_UNICODE_WIDE:
             def handler_unicodeinternal(exc):
                 if not isinstance(exc, UnicodeDecodeError):
                     raise TypeError("don't know how to handle %r" % exc)
