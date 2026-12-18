@@ -313,7 +313,8 @@ typedef struct {
        See also _PyUnicode_CheckConsistency().
     */
     PyObject_HEAD
-    Py_ssize_t length;          /* Number of code points in the string */
+    Py_ssize_t length;          /* Number of code points in the string, or of
+                                 * Py_UNICODE units with state.lenswap */
     Py_UNICODE *wstr;           /* Py_UNICODE representation (null-terminated) */
     Py_hash_t hash;             /* Hash value; -1 if not set */
     struct {
@@ -385,9 +386,15 @@ typedef struct {
            the collector, so it is in the list that the switch to Python 2.7
            ABI mode walks (see unicodeobject.c). */
         unsigned int listed:1;
+        /* Tauthon: only with a 2-byte Py_UNICODE.  In Python 2.7 ABI mode, a
+           string with characters above U+FFFF has the length of its Py_UNICODE
+           representation in the length field, where extensions compiled for
+           Python 2.7 read it.  Its length in code points is in wstr_length (in
+           the extras for legacy strings). */
+        unsigned int lenswap:1;
         /* Padding to ensure that PyUnicode_DATA() is always aligned to
            4 bytes (see issue #19537 on m68k). */
-        unsigned int :21;
+        unsigned int :20;
     } state;
 } PyASCIIObject;
 
@@ -442,17 +449,38 @@ PyAPI_FUNC(Py_ssize_t) _PyUnicode_LegacyWstrLength(PyObject *unicode);
 PyAPI_FUNC(void *) _PyUnicode_SideData(PyObject *unicode);
 
 /* Tauthon: call visit for every unicode object until it returns non-zero.
-   visit must not create or free unicode objects. */
+   visit must not create or free unicode objects.  This misses instances of
+   subtypes that a running collection is examining (see _PyGC_VisitTracked())
+   and large strings widened in Python 2.7 ABI mode, which no longer needs it
+   by then. */
 PyAPI_FUNC(int) _PyUnicode_VisitAll(visitproc visit, void *arg);
 
-/* Tauthon: like PyUnicode_New(), but the caller finishes the string with
-   _PyUnicode_Finish() after writing its characters.  _PyUnicode_Finish()
-   steals the reference. */
+/* Tauthon: enter Python 2.7 ABI mode for good, when the first extension
+   compiled for Python 2.7 is loaded.  From then on every string, old or new,
+   has the Py_UNICODE representation that such extensions read straight from
+   the object. */
+PyAPI_FUNC(int) _PyUnicode_EnterABI27(void);
+
+/* Tauthon: like PyUnicode_New() (see there), but the caller finishes the
+   string with _PyUnicode_Finish() after writing its characters.
+   _PyUnicode_Finish() steals the reference. */
 PyAPI_FUNC(PyObject *) _PyUnicode_Create(Py_ssize_t size, Py_UCS4 maxchar);
 PyAPI_FUNC(PyObject *) _PyUnicode_Finish(PyObject *unicode);
 
+#if Py_UNICODE_SIZE == 2
+#define _PyUnicode_LENSWAP(op) (((PyASCIIObject *)(op))->state.lenswap)
+#else
+#define _PyUnicode_LENSWAP(op) 0
+#endif
+
+/* Tauthon: the length in code points of a string with state.lenswap */
+#define _PyUnicode_SWAPPED_LENGTH(op)                          \
+    (PyUnicode_IS_COMPACT(op) ?                                \
+     ((PyCompactUnicodeObject *)(op))->wstr_length :           \
+     _PyUnicode_LegacyWstrLength((PyObject *)(op)))
+
 #define PyUnicode_WSTR_LENGTH(op) \
-    (PyUnicode_IS_COMPACT_ASCII(op) ?                  \
+    (PyUnicode_IS_COMPACT_ASCII(op) || _PyUnicode_LENSWAP(op) ? \
      ((PyASCIIObject*)op)->length :                    \
      PyUnicode_IS_COMPACT(op) ?                        \
      ((PyCompactUnicodeObject*)op)->wstr_length :      \
@@ -621,6 +649,8 @@ enum PyUnicode_Kind {
 #define PyUnicode_GET_LENGTH(op)                \
     (assert(PyUnicode_Check(op)),               \
      assert(PyUnicode_IS_READY(op)),            \
+     _PyUnicode_LENSWAP(op) ?                   \
+     _PyUnicode_SWAPPED_LENGTH(op) :            \
      ((PyASCIIObject *)(op))->length)
 
 

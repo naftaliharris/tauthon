@@ -346,7 +346,7 @@ legacy_utf8(PyObject *op, Py_ssize_t *psize)
     if (PyUnicode_IS_ASCII(op)) {
         if (psize != NULL)
             *psize = _PyUnicode_LENGTH(op);
-        return (char *)_PyUnicode_WSTR(op);
+        return (char *)PyUnicode_DATA(op);
     }
     if (!_PyUnicode_STATE(op).extras || (e = extras_lookup(op)) == NULL)
         return NULL;
@@ -490,6 +490,7 @@ unicode_alloc(size_t size)
         return PyErr_NoMemory();
     (void)PyObject_INIT(op, &PyUnicode_Type);
     _PyUnicode_STATE(op).listed = 0;
+    _PyUnicode_STATE(op).lenswap = 0;
     if (listed)
         unicode_list_add(op);
     return op;
@@ -538,24 +539,51 @@ _PyUnicode_VisitAll(visitproc visit, void *arg)
    characters instead (see _PyUnicode_Ready()). */
 static int unicode_mixed_widths = 0;
 
+/* Tauthon: Python 2.7 ABI mode, entered for good when the first extension
+   compiled for Python 2.7 is loaded (see Py_InitModule4()).  Such extensions
+   read strings straight from the object.  So from then on, wstr (str in Python
+   2.7) of every string is its Py_UNICODE buffer, and the length field has the
+   length of that buffer.
+
+   _PyUnicode_EnterABI27() does this for existing strings, and unicode_finish()
+   at the end of every constructor for new ones.  New strings are widened to
+   the kind of Py_UNICODE, so that their characters are that buffer, as in
+   Python 2.7.  This sets unicode_mixed_widths. */
+static int unicode_abi27 = 0;
+
+static PyObject *unicode_widen(PyObject *unicode);
+static int unicode_give_view(PyObject *unicode, void *unused);
+static void unicode_drop_view(PyObject *unicode);
+
 /* Every constructor ends here: the new string is complete.  Steals the
-   reference. */
+   reference.  If the switch to Python 2.7 ABI mode happened while the string
+   was being built, its Py_UNICODE representation is out of date and is made
+   again. */
 Py_LOCAL_INLINE(PyObject *)
 unicode_finish(PyObject *unicode)
 {
     assert(_PyUnicode_CheckConsistency(unicode, 1));
+    if (unicode_abi27) {
+        if (Py_REFCNT(unicode) == 1 && PyUnicode_CheckExact(unicode) &&
+            !PyUnicode_CHECK_INTERNED(unicode))
+            unicode_drop_view(unicode);
+        return unicode_widen(unicode);
+    }
     return unicode;
 }
 
-/* Return a new reference to the characters of a ready string in their
-   smallest width.  With unicode_mixed_widths, a search in a narrower string
-   needs this. */
+static void unicode_adjust_maxchar(PyObject **p_unicode);
+
+/* Return a new reference to the characters of a ready string in their smallest
+   width.  With unicode_mixed_widths, a search in a narrower string needs this.
+   Don't pass the result to unicode_finish(): in Python 2.7 ABI mode that would
+   widen it again, while strings from before that mode keep their width. */
 static PyObject *
 unicode_smallest_width(PyObject *unicode)
 {
-    return PyUnicode_FromKindAndData(PyUnicode_KIND(unicode),
-                                     PyUnicode_DATA(unicode),
-                                     PyUnicode_GET_LENGTH(unicode));
+    Py_INCREF(unicode);
+    unicode_adjust_maxchar(&unicode);
+    return unicode;
 }
 
 /* Fast detection of the most frequent whitespace characters */
@@ -593,6 +621,9 @@ const unsigned char _Py_ascii_whitespace[] = {
 static PyUnicodeObject *_PyUnicode_New(Py_ssize_t length);
 static PyObject* get_latin1_char(unsigned char ch);
 static int unicode_modifiable(PyObject *unicode);
+#if Py_UNICODE_SIZE == 2
+static void unicode_swap_lengths(PyObject *op);
+#endif
 
 
 static PyObject *
@@ -1036,6 +1067,11 @@ resize_compact(PyObject *unicode, Py_ssize_t length)
 #ifdef Py_DEBUG
     Py_ssize_t old_length = _PyUnicode_LENGTH(unicode);
 #endif
+
+    /* Tauthon: drop the Py_UNICODE representation that a string still being
+       built got at the switch to Python 2.7 ABI mode (see unicode_finish()) */
+    if (unicode_abi27)
+        unicode_drop_view(unicode);
 
     /* Tauthon: a large string has the Python 2.7 layout (see
        unicode_new_large()) */
@@ -1521,9 +1557,22 @@ _PyUnicode_Create(Py_ssize_t size, Py_UCS4 maxchar)
     return obj;
 }
 
+/* Tauthon: in Python 2.7 ABI mode (see unicode_abi27), a string needs its
+   Py_UNICODE representation as soon as its characters are written.  Tauthon's
+   own code says when that is, with _PyUnicode_Create() and
+   _PyUnicode_Finish().  Callers of PyUnicode_New() don't, so they get an error
+   in that mode and have to use PyUnicode_FromKindAndData() or another
+   constructor. */
 PyObject *
 PyUnicode_New(Py_ssize_t size, Py_UCS4 maxchar)
 {
+    if (unicode_abi27 && size > 0) {
+        PyErr_SetString(PyExc_RuntimeError,
+                        "PyUnicode_New() cannot make strings while compiled "
+                        "extensions for Python 2.7 are loaded; use "
+                        "PyUnicode_FromKindAndData()");
+        return NULL;
+    }
     return _PyUnicode_Create(size, maxchar);
 }
 
@@ -1932,6 +1981,9 @@ _PyUnicode_Ready(PyObject *unicode)
         _PyUnicode_STATE(unicode).ready = 1;
         unicode_convert_wchar_to_ucs4(wstr, end, unicode);
         data[length_wo_surrogates] = 0;
+        /* Tauthon: 2.7 code reads length as the length of wstr */
+        if (unicode_abi27)
+            unicode_swap_lengths(unicode);
     }
 #endif
     _PyUnicode_STATE(unicode).ready = 1;
@@ -2008,6 +2060,13 @@ unicode_modifiable(PyObject *unicode)
         return 0;
     if (!PyUnicode_CheckExact(unicode))
         return 0;
+    /* Python 2: a separate Py_UNICODE representation would not follow the
+       change (see unicode_abi27) */
+    if (_PyUnicode_STATE(unicode).sidedata ||
+        _PyUnicode_LENSWAP(unicode) ||
+        (PyUnicode_IS_COMPACT(unicode) && _PyUnicode_WSTR(unicode) != NULL &&
+         _PyUnicode_WSTR(unicode) != PyUnicode_DATA(unicode)))
+        return 0;
 #ifdef Py_DEBUG
     /* singleton refcount is greater than 1 */
     assert(!unicode_is_singleton(unicode));
@@ -2078,6 +2137,21 @@ PyUnicode_Resize(PyObject **p_unicode, Py_ssize_t length)
     {
         PyErr_BadInternalCall();
         return -1;
+    }
+    /* Tauthon: in Python 2.7 ABI mode a ready string can't grow, for the same
+       reason that PyUnicode_New() fails: the caller would write the new
+       characters without saying when the string is complete.  A string that
+       shrinks is complete and gets its Py_UNICODE representation. */
+    if (unicode_abi27 && PyUnicode_IS_READY(unicode)) {
+        if (length > PyUnicode_GET_LENGTH(unicode)) {
+            PyErr_SetString(PyExc_RuntimeError,
+                            "PyUnicode_Resize() cannot enlarge strings while "
+                            "compiled extensions for Python 2.7 are loaded");
+            return -1;
+        }
+        if (unicode_resize(p_unicode, length) < 0)
+            return -1;
+        return unicode_give_view(*p_unicode, NULL);
     }
     return unicode_resize(p_unicode, length);
 }
@@ -3875,6 +3949,260 @@ Py_UNICODE *
 PyUnicode_AsUnicode(PyObject *unicode)
 {
     return PyUnicode_AsUnicodeAndSize(unicode, NULL);
+}
+
+/* --- Python 2.7 ABI mode (see unicode_abi27) --------------------------- */
+
+#if Py_UNICODE_SIZE == 2
+/* Put the length of the Py_UNICODE representation of a string with characters
+   above U+FFFF into the length field, where extensions compiled for Python 2.7
+   read it.  The length in code points takes its old place (state.lenswap). */
+static void
+unicode_swap_lengths(PyObject *op)
+{
+    Py_ssize_t units;
+
+    if (_PyUnicode_STATE(op).lenswap ||
+        PyUnicode_KIND(op) != PyUnicode_4BYTE_KIND)
+        return;
+    units = PyUnicode_WSTR_LENGTH(op);
+    if (units == _PyUnicode_LENGTH(op))
+        return;
+    if (PyUnicode_IS_COMPACT(op))
+        ((PyCompactUnicodeObject *)op)->wstr_length = _PyUnicode_LENGTH(op);
+    else
+        extras_lookup(op)->wstr_length = _PyUnicode_LENGTH(op);
+    _PyUnicode_LENGTH(op) = units;
+    _PyUnicode_STATE(op).lenswap = 1;
+}
+#endif
+
+/* Give an existing string a Py_UNICODE representation in addition to its
+   characters.  A string with the Python 2.7 layout moves its characters to the
+   extras (state.sidedata).  This is a visitor for _PyUnicode_VisitAll(). */
+static int
+unicode_give_view(PyObject *op, void *unused)
+{
+    Py_UNICODE *w;
+    Py_ssize_t n;
+
+    if (!PyUnicode_IS_READY(op))
+        return 0;   /* filled in by Python 2.7 code: wstr is its buffer */
+    if (PyUnicode_IS_COMPACT(op)) {
+        if (_PyUnicode_WSTR(op) == NULL) {
+            w = unicode_new_wstr(op, &n);
+            if (w == NULL)
+                return -1;
+            _PyUnicode_WSTR(op) = w;
+            if (!PyUnicode_IS_ASCII(op))
+                _PyUnicode_WSTR_LENGTH(op) = n;
+        }
+    }
+    else if (!_PyUnicode_HAS_WSTR(op)) {
+        unicode_extras_entry *e = extras_get(op);
+        if (e == NULL)
+            return -1;
+        if (e->wstr != NULL) {
+            w = e->wstr;
+            n = e->wstr_length;
+            e->wstr = NULL;
+        }
+        else {
+            w = unicode_new_wstr(op, &n);
+            if (w == NULL)
+                return -1;
+        }
+        e->data = _PyUnicode_WSTR(op);
+        e->wstr_length = n;
+        _PyUnicode_WSTR(op) = w;
+        _PyUnicode_STATE(op).sidedata = 1;
+    }
+#if Py_UNICODE_SIZE == 2
+    unicode_swap_lengths(op);
+#endif
+    return 0;
+}
+
+/* Undo unicode_give_view() for a string whose characters are about to change.
+   The separate Py_UNICODE representation would not follow, so drop it.  A
+   string with the Python 2.7 layout gets its characters back into wstr. */
+static void
+unicode_drop_view(PyObject *op)
+{
+    if (!PyUnicode_IS_READY(op))
+        return;
+#if Py_UNICODE_SIZE == 2
+    if (_PyUnicode_STATE(op).lenswap) {
+        _PyUnicode_LENGTH(op) = _PyUnicode_SWAPPED_LENGTH(op);
+        _PyUnicode_STATE(op).lenswap = 0;
+    }
+#endif
+    if (PyUnicode_IS_COMPACT(op)) {
+        if (_PyUnicode_WSTR(op) != NULL &&
+            _PyUnicode_WSTR(op) != PyUnicode_DATA(op)) {
+            PyObject_FREE(_PyUnicode_WSTR(op));
+            _PyUnicode_WSTR(op) = NULL;
+            if (!PyUnicode_IS_ASCII(op))
+                _PyUnicode_WSTR_LENGTH(op) = 0;
+        }
+    }
+    else if (_PyUnicode_STATE(op).sidedata) {
+        unicode_extras_entry *e = extras_lookup(op);
+        PyObject_FREE(_PyUnicode_WSTR(op));
+        _PyUnicode_WSTR(op) = e->data;
+        e->data = NULL;
+        e->wstr_length = 0;
+        _PyUnicode_STATE(op).sidedata = 0;
+    }
+    else if (_PyUnicode_STATE(op).extras) {
+        unicode_extras_entry *e = extras_lookup(op);
+        if (e != NULL && e->wstr != NULL) {
+            PyObject_FREE(e->wstr);
+            e->wstr = NULL;
+            e->wstr_length = 0;
+        }
+    }
+}
+
+/* Widen the characters at data from kind to Py_UNICODE.  This works backwards,
+   so that w may overlap data if data starts at or before w. */
+static void
+unicode_widen_chars(int kind, void *data, Py_UNICODE *w, Py_ssize_t length)
+{
+    Py_ssize_t i;
+
+    if (kind == PyUnicode_1BYTE_KIND)
+        for (i = length; i >= 0; i--)
+            w[i] = ((Py_UCS1 *)data)[i];
+    else
+        for (i = length; i >= 0; i--)
+            w[i] = ((Py_UCS2 *)data)[i];
+}
+
+/* Widen a new compact string of a kind smaller than Py_UNICODE.  Its block may
+   move. */
+static PyObject *
+unicode_widen_compact(PyObject *unicode)
+{
+    Py_ssize_t length = _PyUnicode_LENGTH(unicode);
+    int kind = PyUnicode_KIND(unicode);
+    int ascii = PyUnicode_IS_ASCII(unicode);
+    int listed = _PyUnicode_STATE(unicode).listed;
+    size_t offset = ascii ? sizeof(PyASCIIObject)
+                          : sizeof(PyCompactUnicodeObject);
+    char *utf8 = ascii ? NULL : _PyUnicode_UTF8(unicode);
+    Py_ssize_t utf8_length = ascii ? 0 : _PyUnicode_UTF8_LENGTH(unicode);
+    PyObject *wide;
+    Py_UNICODE *w;
+
+    if (length > ((PY_SSIZE_T_MAX - (Py_ssize_t)sizeof(PyCompactUnicodeObject))
+                  / Py_UNICODE_SIZE - 1)) {
+        PyErr_NoMemory();
+        return NULL;
+    }
+    if (listed && unicode_list_reserve() < 0)
+        return NULL;
+    /* the extras are keyed by address */
+    if (_PyUnicode_STATE(unicode).extras)
+        extras_clear(unicode);
+    _Py_DEC_REFTOTAL;
+    _Py_ForgetReference(unicode);
+    if (listed)
+        unicode_list_remove(unicode);
+    wide = (PyObject *)_PyObject_UnicodeRealloc(
+        unicode, sizeof(PyCompactUnicodeObject) +
+                 (length + 1) * Py_UNICODE_SIZE);
+    if (wide == NULL) {
+        _Py_NewReference(unicode);
+        if (listed)
+            unicode_list_add(unicode);
+        PyErr_NoMemory();
+        return NULL;
+    }
+    _Py_NewReference(wide);
+    if (listed)
+        unicode_list_add(wide);
+    w = (Py_UNICODE *)((PyCompactUnicodeObject *)wide + 1);
+    unicode_widen_chars(kind, (char *)wide + offset, w, length);
+    _PyUnicode_STATE(wide).kind = Py_UNICODE_SIZE;
+    _PyUnicode_STATE(wide).ascii = 0;
+    _PyUnicode_UTF8(wide) = utf8;
+    _PyUnicode_UTF8_LENGTH(wide) = utf8_length;
+    _PyUnicode_WSTR(wide) = w;
+    _PyUnicode_WSTR_LENGTH(wide) = length;
+    return wide;
+}
+
+/* Widen a new string with the Python 2.7 layout and a kind smaller than
+   Py_UNICODE.  Only the block with its characters is resized. */
+static int
+unicode_widen_legacy(PyObject *unicode)
+{
+    Py_ssize_t length = _PyUnicode_LENGTH(unicode);
+    int kind = PyUnicode_KIND(unicode);
+    Py_UNICODE *w;
+
+    if (length > PY_SSIZE_T_MAX / Py_UNICODE_SIZE - 1) {
+        PyErr_NoMemory();
+        return -1;
+    }
+    w = (Py_UNICODE *)PyObject_REALLOC(_PyUnicode_WSTR(unicode),
+                                       (length + 1) * Py_UNICODE_SIZE);
+    if (w == NULL) {
+        PyErr_NoMemory();
+        return -1;
+    }
+    /* the representations cached in the extras have the old width */
+    if (_PyUnicode_STATE(unicode).extras)
+        extras_clear(unicode);
+    unicode_widen_chars(kind, w, w, length);
+    _PyUnicode_WSTR(unicode) = w;
+    _PyUnicode_STATE(unicode).kind = Py_UNICODE_SIZE;
+    _PyUnicode_STATE(unicode).ascii = 0;
+    return 0;
+}
+
+/* Prepare a new string for Python 2.7 ABI mode.  It is widened to the kind of
+   Py_UNICODE, so that its characters are its Py_UNICODE representation.  If
+   that is not possible (a shared string, or characters above U+FFFF with a
+   2-byte Py_UNICODE), it gets a separate representation.  Steals the
+   reference. */
+static PyObject *
+unicode_widen(PyObject *unicode)
+{
+    if (PyUnicode_IS_READY(unicode) && !_PyUnicode_HAS_WSTR(unicode) &&
+        PyUnicode_KIND(unicode) < Py_UNICODE_SIZE &&
+        Py_REFCNT(unicode) == 1 && PyUnicode_CheckExact(unicode) &&
+        !PyUnicode_CHECK_INTERNED(unicode)) {
+        if (PyUnicode_IS_COMPACT(unicode)) {
+            PyObject *wide = unicode_widen_compact(unicode);
+            if (wide == NULL)
+                Py_DECREF(unicode);
+            return wide;
+        }
+        if (unicode_widen_legacy(unicode) < 0) {
+            Py_DECREF(unicode);
+            return NULL;
+        }
+        return unicode;
+    }
+    if (unicode_give_view(unicode, NULL) < 0) {
+        Py_DECREF(unicode);
+        return NULL;
+    }
+    return unicode;
+}
+
+int
+_PyUnicode_EnterABI27(void)
+{
+    if (unicode_abi27)
+        return 0;
+    unicode_mixed_widths = 1;
+    if (_PyUnicode_VisitAll(unicode_give_view, NULL) != 0)
+        return -1;
+    unicode_abi27 = 1;
+    return 0;
 }
 
 
@@ -9785,14 +10113,14 @@ pad(PyObject *self,
     if (left == 0 && right == 0)
         return unicode_result_unchanged(self);
 
-    if (left > PY_SSIZE_T_MAX - _PyUnicode_LENGTH(self) ||
-        right > PY_SSIZE_T_MAX - (left + _PyUnicode_LENGTH(self))) {
+    if (left > PY_SSIZE_T_MAX - PyUnicode_GET_LENGTH(self) ||
+        right > PY_SSIZE_T_MAX - (left + PyUnicode_GET_LENGTH(self))) {
         PyErr_SetString(PyExc_OverflowError, "padded string is too long");
         return NULL;
     }
     maxchar = PyUnicode_MAX_CHAR_VALUE(self);
     maxchar = Py_MAX(maxchar, fill);
-    u = _PyUnicode_Create(left + _PyUnicode_LENGTH(self) + right, maxchar);
+    u = _PyUnicode_Create(left + PyUnicode_GET_LENGTH(self) + right, maxchar);
     if (!u)
         return NULL;
 
@@ -9801,8 +10129,8 @@ pad(PyObject *self,
     if (left)
         FILL(kind, data, fill, 0, left);
     if (right)
-        FILL(kind, data, fill, left + _PyUnicode_LENGTH(self), right);
-    _PyUnicode_FastCopyCharacters(u, left, self, 0, _PyUnicode_LENGTH(self));
+        FILL(kind, data, fill, left + PyUnicode_GET_LENGTH(self), right);
+    _PyUnicode_FastCopyCharacters(u, left, self, 0, PyUnicode_GET_LENGTH(self));
     return unicode_finish(u);
 }
 
@@ -13314,7 +13642,7 @@ unicode__sizeof__(PyObject *v)
             /* with sidedata, the data above is in the extras and wstr
                holds the Py_UNICODE buffer */
             if (e != NULL && _PyUnicode_STATE(v).sidedata)
-                size += (e->wstr_length + 1) * sizeof(Py_UNICODE);
+                size += (PyUnicode_WSTR_LENGTH(v) + 1) * sizeof(Py_UNICODE);
         }
     }
     /* If the wstr pointer is present, account for it unless it is shared
@@ -14549,6 +14877,7 @@ unicode_subtype_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
     _PyUnicode_STATE(self).extras = 0;
     _PyUnicode_STATE(self).sidedata = 0;
     _PyUnicode_STATE(self).listed = 0;
+    _PyUnicode_STATE(self).lenswap = 0;
     _PyUnicode_WSTR(self) = NULL;
 
     /* Tauthon: listed unless the collector tracks it */
