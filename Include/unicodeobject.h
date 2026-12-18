@@ -379,9 +379,13 @@ typedef struct {
            2-byte Py_UNICODE with characters above U+FFFF), the data is in the
            extras. */
         unsigned int sidedata:1;
+        /* Tauthon: the object is neither in the unicode pools nor tracked by
+           the collector, so it is in the list that the switch to Python 2.7
+           ABI mode walks (see unicodeobject.c). */
+        unsigned int listed:1;
         /* Padding to ensure that PyUnicode_DATA() is always aligned to
            4 bytes (see issue #19537 on m68k). */
-        unsigned int :22;
+        unsigned int :21;
     } state;
 } PyASCIIObject;
 
@@ -434,6 +438,10 @@ PyAPI_FUNC(Py_ssize_t) _PyUnicode_LegacyWstrLength(PyObject *unicode);
 
 /* Python 2: the data of a legacy string with state.sidedata */
 PyAPI_FUNC(void *) _PyUnicode_SideData(PyObject *unicode);
+
+/* Tauthon: call visit for every unicode object until it returns non-zero.
+   visit must not create or free unicode objects. */
+PyAPI_FUNC(int) _PyUnicode_VisitAll(visitproc visit, void *arg);
 
 #define PyUnicode_WSTR_LENGTH(op) \
     (PyUnicode_IS_COMPACT_ASCII(op) ?                  \

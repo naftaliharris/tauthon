@@ -340,6 +340,10 @@ PyAPI_FUNC(void) PyObject_GC_Track(void *);
 PyAPI_FUNC(void) PyObject_GC_UnTrack(void *);
 PyAPI_FUNC(void) PyObject_GC_Del(void *);
 
+/* Tauthon: call visit for every object tracked by the collector until it
+   returns non-zero.  The switch to Python 2.7 ABI mode uses this. */
+PyAPI_FUNC(int) _PyGC_VisitTracked(visitproc, void *);
+
 #define PyObject_GC_New(type, typeobj) \
                 ( (type *) _PyObject_GC_New(typeobj) )
 #define PyObject_GC_NewVar(type, typeobj, n) \
