@@ -1905,25 +1905,33 @@ class CAPITest(unittest.TestCase):
     # extensions such as numpy fill it in themselves.
     def _unicode_object(self, s):
         from ctypes import (Structure, POINTER, c_char, c_ssize_t, c_long,
-                            c_void_p, c_wchar, sizeof)
+                            c_void_p, sizeof)
         class PyUnicodeObject(Structure):
             _fields_ = [('head', c_char * object.__basicsize__),
                         ('length', c_ssize_t),
-                        ('str', POINTER(c_wchar)),
+                        ('str', POINTER(self._py_unicode())),
                         ('hash', c_long),
                         ('defenc', c_void_p)]
         self.assertEqual(unicode.__basicsize__, sizeof(PyUnicodeObject))
         return PyUnicodeObject.from_address(id(s))
 
     @staticmethod
-    def _wchar_units(s):
-        # the Py_UNICODE (wchar_t) code units of s
-        from ctypes import c_wchar, sizeof
-        if sizeof(c_wchar) == 2:
+    def _py_unicode():
+        # the ctypes type of Py_UNICODE (--enable-unicode=ucs2|ucs4), which
+        # is also the item type of array('u')
+        import array
+        from ctypes import c_uint16, c_uint32
+        return c_uint16 if array.array('u').itemsize == 2 else c_uint32
+
+    @classmethod
+    def _units(cls, s):
+        # the Py_UNICODE code units of s
+        from ctypes import sizeof
+        if sizeof(cls._py_unicode()) == 2:
             b = s.encode('utf-16-le')
-            return [unichr(ord(b[i]) | ord(b[i + 1]) << 8)
+            return [ord(b[i]) | ord(b[i + 1]) << 8
                     for i in range(0, len(b), 2)]
-        return list(s)
+        return [ord(c) for c in s]
 
     @test_support.cpython_only
     def test_legacy_from_unicode(self):
@@ -1933,7 +1941,7 @@ class CAPITest(unittest.TestCase):
         FromUnicode.restype = py_object
         FromUnicode.argtypes = (c_void_p, c_ssize_t)
         expected = u'a\xe9\u20ac\U0001f600'
-        units = self._wchar_units(expected)
+        units = self._units(expected)
         s = FromUnicode(None, len(units))
         o = self._unicode_object(s)
         # the length is set right away, as in Python 2.7
@@ -1949,7 +1957,7 @@ class CAPITest(unittest.TestCase):
         # make an instance of a subtype like numpy 1.16 does for its unicode
         # scalars
         from ctypes import (pythonapi, py_object, c_void_p, c_size_t,
-                            c_ssize_t, c_wchar, cast, POINTER, sizeof)
+                            c_ssize_t, cast, POINTER, sizeof)
         class U(unicode):
             __slots__ = ()
         alloc = pythonapi.PyType_GenericAlloc
@@ -1962,14 +1970,15 @@ class CAPITest(unittest.TestCase):
             malloc = pythonapi.PyObject_Malloc
         malloc.restype = c_void_p
         malloc.argtypes = (c_size_t,)
-        units = self._wchar_units(expected)
+        units = self._units(expected)
         s = alloc(U, 0)
         o = self._unicode_object(s)
-        buf = cast(malloc((len(units) + 1) * sizeof(c_wchar)),
-                   POINTER(c_wchar))
+        unit = self._py_unicode()
+        buf = cast(malloc((len(units) + 1) * sizeof(unit)),
+                   POINTER(unit))
         for i, c in enumerate(units):
             buf[i] = c
-        buf[len(units)] = u'\0'
+        buf[len(units)] = 0
         o.str = buf
         o.length = len(units)
         o.hash = -1
@@ -2007,9 +2016,9 @@ class CAPITest(unittest.TestCase):
     @test_support.cpython_only
     def test_legacy_as_unicode(self):
         test_support.import_module('ctypes')
-        from ctypes import pythonapi, py_object, c_wchar_p, c_ssize_t
+        from ctypes import pythonapi, py_object, c_ssize_t, POINTER
         AsUnicode = pythonapi.PyUnicode_AsUnicode
-        AsUnicode.restype = c_wchar_p
+        AsUnicode.restype = POINTER(self._py_unicode())
         AsUnicode.argtypes = (py_object,)
         GetSize = pythonapi.PyUnicode_GetSize
         GetSize.restype = c_ssize_t
@@ -2018,8 +2027,10 @@ class CAPITest(unittest.TestCase):
             pass
         for expected in (u'abc', u'caf\xe9', u'\u20ac 5', u'x\U0001f600'):
             for s in (U(expected), expected * 1):
-                self.assertEqual(AsUnicode(s), expected)
-                self.assertEqual(GetSize(s), len(self._wchar_units(expected)))
+                units = self._units(expected)
+                p = AsUnicode(s)
+                self.assertEqual(GetSize(s), len(units))
+                self.assertEqual(p[:len(units) + 1], units + [0])
                 self.assertEqual(s, expected)
 
 def test_main():
