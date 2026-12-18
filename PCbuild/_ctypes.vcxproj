@@ -59,9 +59,13 @@
   <PropertyGroup>
     <_ProjectFileVersion>10.0.40219.1</_ProjectFileVersion>
   </PropertyGroup>
+  <PropertyGroup>
+    <libffiSrcDir>$(PySourcePath)Modules\_ctypes\libffi\</libffiSrcDir>
+  </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
-      <AdditionalIncludeDirectories>..\Modules\_ctypes\libffi_msvc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(libffiSrcDir)include;$(libffiSrcDir)src\x86;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>FFI_STATIC_BUILD;HAVE_FFI_PREP_CIF_VAR=1;HAVE_FFI_PREP_CLOSURE_LOC=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <Link>
       <AdditionalOptions>/EXPORT:DllGetClassObject,PRIVATE /EXPORT:DllCanUnloadNow,PRIVATE %(AdditionalOptions)</AdditionalOptions>
@@ -70,29 +74,44 @@
   <ItemGroup>
     <ClInclude Include="..\Modules\_ctypes\ctypes.h" />
     <ClInclude Include="..\Modules\_ctypes\ctypes_dlfcn.h" />
-    <ClInclude Include="..\Modules\_ctypes\libffi_msvc\ffi.h" />
-    <ClInclude Include="..\Modules\_ctypes\libffi_msvc\ffi_common.h" />
-    <ClInclude Include="..\Modules\_ctypes\libffi_msvc\fficonfig.h" />
-    <ClInclude Include="..\Modules\_ctypes\libffi_msvc\ffitarget.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="..\Modules\_ctypes\_ctypes.c" />
     <ClCompile Include="..\Modules\_ctypes\callbacks.c" />
     <ClCompile Include="..\Modules\_ctypes\callproc.c" />
     <ClCompile Include="..\Modules\_ctypes\cfield.c" />
-    <ClCompile Include="..\Modules\_ctypes\libffi_msvc\ffi.c" />
-    <ClCompile Include="..\Modules\_ctypes\malloc_closure.c" />
-    <ClCompile Include="..\Modules\_ctypes\libffi_msvc\prep_cif.c" />
     <ClCompile Include="..\Modules\_ctypes\stgdict.c" />
-    <ClCompile Include="..\Modules\_ctypes\libffi_msvc\win32.c">
+  </ItemGroup>
+  <!-- The bundled libffi, linked in statically. These are the files that
+       libffi's Makefile.am and configure.host build for MSVC. -->
+  <ItemGroup>
+    <ClCompile Include="..\Modules\_ctypes\libffi\src\closures.c" />
+    <ClCompile Include="..\Modules\_ctypes\libffi\src\java_raw_api.c" />
+    <ClCompile Include="..\Modules\_ctypes\libffi\src\prep_cif.c" />
+    <ClCompile Include="..\Modules\_ctypes\libffi\src\raw_api.c" />
+    <ClCompile Include="..\Modules\_ctypes\libffi\src\tramp.c" />
+    <ClCompile Include="..\Modules\_ctypes\libffi\src\types.c" />
+    <ClCompile Include="..\Modules\_ctypes\libffi\src\x86\ffi.c">
       <ExcludedFromBuild Condition="'$(Platform)'=='x64'">true</ExcludedFromBuild>
     </ClCompile>
-  </ItemGroup>
-  <ItemGroup>
-    <CustomBuild Include="..\Modules\_ctypes\libffi_msvc\win64.asm">
+    <ClCompile Include="..\Modules\_ctypes\libffi\src\x86\ffiw64.c">
       <ExcludedFromBuild Condition="'$(Platform)'=='Win32'">true</ExcludedFromBuild>
-      <Command>ml64 /nologo /c /Zi /Fo "$(IntDir)win64.obj" "%(FullPath)"</Command>
-      <Outputs>$(IntDir)win64.obj;%(Outputs)</Outputs>
+    </ClCompile>
+  </ItemGroup>
+  <!-- libffi's msvcc.sh runs its assembler sources through the C
+       preprocessor, then through MASM. -->
+  <ItemGroup>
+    <CustomBuild Include="..\Modules\_ctypes\libffi\src\x86\sysv_intel.S">
+      <ExcludedFromBuild Condition="'$(Platform)'=='x64'">true</ExcludedFromBuild>
+      <Command>cl /nologo /EP /I"$(IntDir)." /I"$(libffiSrcDir)include" /I"$(libffiSrcDir)src\x86" "%(FullPath)" &gt; "$(IntDir)sysv_intel.asm" &amp;&amp; ml /nologo /c /Zi /safeseh /Fo"$(IntDir)sysv_intel.obj" "$(IntDir)sysv_intel.asm"</Command>
+      <AdditionalInputs>$(IntDir)ffi.h;$(IntDir)fficonfig.h;%(AdditionalInputs)</AdditionalInputs>
+      <Outputs>$(IntDir)sysv_intel.obj;%(Outputs)</Outputs>
+    </CustomBuild>
+    <CustomBuild Include="..\Modules\_ctypes\libffi\src\x86\win64_intel.S">
+      <ExcludedFromBuild Condition="'$(Platform)'=='Win32'">true</ExcludedFromBuild>
+      <Command>cl /nologo /EP /I"$(IntDir)." /I"$(libffiSrcDir)include" /I"$(libffiSrcDir)src\x86" "%(FullPath)" &gt; "$(IntDir)win64_intel.asm" &amp;&amp; ml64 /nologo /c /Zi /Fo"$(IntDir)win64_intel.obj" "$(IntDir)win64_intel.asm"</Command>
+      <AdditionalInputs>$(IntDir)ffi.h;$(IntDir)fficonfig.h;%(AdditionalInputs)</AdditionalInputs>
+      <Outputs>$(IntDir)win64_intel.obj;%(Outputs)</Outputs>
     </CustomBuild>
   </ItemGroup>
   <ItemGroup>
@@ -103,4 +122,40 @@
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
+  <!-- Write ffi.h and fficonfig.h, which libffi's configure writes on
+       other systems. ffi.h is include/ffi.h.in with the values that
+       configure substitutes for MSVC, the version taken from configure.ac.
+       fficonfig.h holds what the files above read from it. -->
+  <Target Name="GenerateLibffiHeaders"
+          BeforeTargets="CustomBuild;ClCompile"
+          Inputs="$(libffiSrcDir)include\ffi.h.in;$(libffiSrcDir)configure.ac;$(MSBuildThisFileFullPath)"
+          Outputs="$(IntDir)ffi.h;$(IntDir)fficonfig.h">
+    <PropertyGroup>
+      <_LibffiVersion>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText(`$(libffiSrcDir)configure.ac`)), `AC_INIT\(\[libffi\],\s*\[([^\]]+)\]`).Groups[1].Value)</_LibffiVersion>
+      <_LibffiVersionNumber>$([MSBuild]::Add($([MSBuild]::Add(
+          $([MSBuild]::Multiply($([System.Text.RegularExpressions.Regex]::Match($(_LibffiVersion), `^(\d+)\.(\d+)\.(\d+)`).Groups[1].Value), 10000)),
+          $([MSBuild]::Multiply($([System.Text.RegularExpressions.Regex]::Match($(_LibffiVersion), `^(\d+)\.(\d+)\.(\d+)`).Groups[2].Value), 100)))),
+          $([System.Text.RegularExpressions.Regex]::Match($(_LibffiVersion), `^(\d+)\.(\d+)\.(\d+)`).Groups[3].Value)))</_LibffiVersionNumber>
+      <_LibffiTarget Condition="'$(Platform)' == 'Win32'">X86_WIN32</_LibffiTarget>
+      <_LibffiTarget Condition="'$(Platform)' == 'x64'">X86_WIN64</_LibffiTarget>
+      <_FfiH>$([System.IO.File]::ReadAllText(`$(libffiSrcDir)include\ffi.h.in`))</_FfiH>
+      <_FfiH>$(_FfiH.Replace(`@VERSION@`, `$(_LibffiVersion)`).Replace(`@TARGET@`, `$(_LibffiTarget)`).Replace(`@HAVE_LONG_DOUBLE@`, `0`).Replace(`@FFI_EXEC_TRAMPOLINE_TABLE@`, `0`).Replace(`@FFI_VERSION_STRING@`, `$(_LibffiVersion)`).Replace(`@FFI_VERSION_NUMBER@`, `$(_LibffiVersionNumber)`))</_FfiH>
+    </PropertyGroup>
+    <Error Condition="'$(_LibffiTarget)' == '' or $([System.Text.RegularExpressions.Regex]::IsMatch($(_FfiH), `@\w+@`))"
+           Text="ffi.h for $(Platform) needs values that _ctypes.vcxproj does not set" />
+    <WriteLinesToFile File="$(IntDir)ffi.h" Overwrite="true" Encoding="ascii"
+                      Lines="$(_FfiH)" />
+    <WriteLinesToFile File="$(IntDir)fficonfig.h" Overwrite="true" Encoding="ascii"
+                      Lines='/* Written by _ctypes.vcxproj /t:GenerateLibffiHeaders */
+#define STDC_HEADERS 1
+#ifdef LIBFFI_ASM
+#define FFI_HIDDEN(name)
+#else
+#define FFI_HIDDEN
+#endif
+' />
+    <ItemGroup>
+      <FileWrites Include="$(IntDir)ffi.h;$(IntDir)fficonfig.h" />
+    </ItemGroup>
+  </Target>
 </Project>

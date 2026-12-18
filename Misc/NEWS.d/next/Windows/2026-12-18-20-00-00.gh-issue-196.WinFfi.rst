@@ -1,0 +1,5 @@
+``_ctypes`` on Windows is built with the bundled libffi 3.8.3, like on the
+other systems, instead of the old ctypes copy of libffi in
+``Modules/_ctypes/libffi_msvc``. As in Python 3.8, :mod:`ctypes` no longer
+raises :exc:`ValueError` after a call with the wrong number of arguments or
+the wrong calling convention, which libffi cannot detect.

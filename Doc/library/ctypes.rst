@@ -152,38 +152,19 @@ as the NULL pointer)::
    0x1d000000
    >>>
 
-:mod:`ctypes` tries to protect you from calling functions with the wrong number
-of arguments or the wrong calling convention.  Unfortunately this only works on
-Windows.  It does this by examining the stack after the function returns, so
-although an error is raised the function *has* been called::
+:mod:`ctypes` cannot determine a function's calling convention or signature.
+Consult the function's C header file or documentation to choose the correct
+calling convention and set the :attr:`~_FuncPtr.argtypes` attribute, as
+described in :ref:`ctypes-specifying-required-argument-types`.  Without
+:attr:`~_FuncPtr.argtypes`, the number of arguments is not checked.  Calling a
+function with an incorrect calling convention or with incorrect arguments can
+corrupt memory or crash Python.
 
-   >>> windll.kernel32.GetModuleHandleA()      # doctest: +WINDOWS
-   Traceback (most recent call last):
-     File "<stdin>", line 1, in <module>
-   ValueError: Procedure probably called with not enough arguments (4 bytes missing)
-   >>> windll.kernel32.GetModuleHandleA(0, 0)  # doctest: +WINDOWS
-   Traceback (most recent call last):
-     File "<stdin>", line 1, in <module>
-   ValueError: Procedure probably called with too many arguments (4 bytes in excess)
-   >>>
-
-The same exception is raised when you call an ``stdcall`` function with the
-``cdecl`` calling convention, or vice versa::
-
-   >>> cdll.kernel32.GetModuleHandleA(None)  # doctest: +WINDOWS
-   Traceback (most recent call last):
-     File "<stdin>", line 1, in <module>
-   ValueError: Procedure probably called with not enough arguments (4 bytes missing)
-   >>>
-
-   >>> windll.msvcrt.printf("spam")  # doctest: +WINDOWS
-   Traceback (most recent call last):
-     File "<stdin>", line 1, in <module>
-   ValueError: Procedure probably called with too many arguments (4 bytes in excess)
-   >>>
-
-To find out the correct calling convention you have to look into the C header
-file or the documentation for the function you want to call.
+.. versionchanged:: 2.8
+   On Windows, :mod:`ctypes` no longer raises :exc:`ValueError` after a call
+   with the wrong number of arguments or the wrong calling convention.  It now
+   uses the same libffi as on other systems, which cannot detect this, as in
+   Python 3.8.
 
 On Windows, :mod:`ctypes` uses win32 structured exception handling to prevent
 crashes from general protection faults when functions are called with invalid
