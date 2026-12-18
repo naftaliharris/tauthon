@@ -2210,6 +2210,41 @@ class CAPITest(unittest.TestCase):
         script_helper.assert_python_ok('-c', code)
 
     @test_support.cpython_only
+    def test_abi27_detection(self):
+        # Tauthon: Py_InitModule4() enters Python 2.7 ABI mode for an extension
+        # compiled for Python 2.7 (API version 1013).  PyUnicode_New() then
+        # refuses to make strings.
+        test_support.import_module('ctypes')
+        from test.support import script_helper
+        code = r'''if 1:
+            import sys
+            from ctypes import (pythonapi, py_object, c_char_p, c_void_p,
+                                c_int, c_uint, c_ssize_t, sizeof)
+            new = pythonapi.PyUnicode_New
+            new.restype = py_object
+            new.argtypes = (c_ssize_t, c_uint)
+            new(0, 0)
+            new(3, 127)
+            name = 'Py_InitModule4'
+            if hasattr(sys, 'gettotalrefcount'):
+                name += 'TraceRefs'
+            if sizeof(c_ssize_t) != sizeof(c_int):
+                name += '_64'
+            init = getattr(pythonapi, name)
+            init.restype = c_void_p     # a borrowed reference
+            init.argtypes = (c_char_p, c_void_p, c_char_p, c_void_p, c_int)
+            init('extension27', None, None, None, 1013)
+            new(0, 0)
+            try:
+                new(3, 127)
+            except RuntimeError:
+                pass
+            else:
+                raise AssertionError('not in Python 2.7 ABI mode')
+            '''
+        script_helper.assert_python_ok('-c', code)
+
+    @test_support.cpython_only
     def test_legacy_keeps_buffer(self):
         # A string filled by Python 2 code keeps its Py_UNICODE buffer as its
         # data even after it becomes ready, so pointers into it stay valid as
