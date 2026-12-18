@@ -99,7 +99,7 @@ The :mod:`crypt` module defines the following functions:
    :func:`mksalt`, one of the ``crypt.METHOD_*`` values (though not all
    may be available on all platforms), or a full encrypted password
    including salt, as returned by this function.  If *salt* is not
-   provided, the strongest method available in :attr:`methods` will be used.
+   provided, the method of :func:`mksalt` will be used.
 
    Checking a password is usually done by passing the plain-text password
    as *word* and the full results of a previous :func:`crypt` call,
@@ -128,8 +128,11 @@ The :mod:`crypt` module defines the following functions:
 .. function:: mksalt(method=None, *, rounds=None)
 
    Return a randomly generated salt of the specified method.  If no
-   *method* is given, the strongest method available in :attr:`methods` is
-   used.
+   *method* is given, the strongest method in :attr:`methods` that the C
+   library has itself is used, so that the system's own tools check the
+   hash: ``METHOD_BLOWFISH`` on OpenBSD and NetBSD, ``METHOD_SHA512`` on
+   most other systems.  Where the C library has only ``METHOD_MD5`` or
+   ``METHOD_CRYPT``, it is the strongest method in :attr:`methods`.
 
    The return value is a string suitable for passing as the *salt* argument
    to :func:`crypt`.
@@ -169,7 +172,7 @@ operation is needed to limit exposure to timing attacks.
        else:
            return True
 
-To generate a hash of a password using the strongest available method and
+To generate a hash of a password with the method of :func:`mksalt` and
 check it against the original::
 
    import crypt

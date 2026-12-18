@@ -87,8 +87,24 @@ the hashed password as a string, which will be composed of characters from\n\
 the same alphabet as the salt.");
 
 
+#ifdef WITH_LIBXCRYPT_COPY
+/* _system_knows(salt): whether the C library has the method of SALT
+   itself; crypt.py makes new hashes with such a method */
+static PyObject *crypt_system_knows(PyObject *self, PyObject *args)
+{
+    char *salt;
+
+    if (!PyArg_ParseTuple(args, "s:_system_knows", &salt))
+        return NULL;
+    return PyBool_FromLong(crypt_knows(salt, crypt("", salt)));
+}
+#endif
+
 static PyMethodDef crypt_methods[] = {
     {"crypt",           crypt_crypt, METH_VARARGS, crypt_crypt__doc__},
+#ifdef WITH_LIBXCRYPT_COPY
+    {"_system_knows",   crypt_system_knows, METH_VARARGS, NULL},
+#endif
     {NULL,              NULL}           /* sentinel */
 };
 

@@ -93,6 +93,22 @@ class CryptTestCase(unittest.TestCase):
         else:
             self.assertEqual(crypt.methods[-1], crypt.METHOD_CRYPT)
 
+    def test_default(self):
+        # new hashes use the strongest method the C library has itself, so
+        # that the system's own tools check them: bcrypt on the BSDs that
+        # lack SHA-crypt, also with the copy of libxcrypt
+        salt = crypt.mksalt()
+        if sys.platform.startswith(('openbsd', 'netbsd')):
+            self.assertEqual(crypt._default, crypt.METHOD_BLOWFISH)
+        elif COPY:
+            self.assertEqual(crypt._default, crypt.METHOD_SHA512)
+        else:
+            self.assertEqual(crypt._default, crypt.methods[0])
+        self.assertTrue(salt.startswith('$%s$' % crypt._default.ident))
+        hashed = crypt.crypt('mypassword')
+        self.assertTrue(hashed.startswith('$%s$' % crypt._default.ident))
+        self.assertEqual(crypt.crypt('mypassword', hashed), hashed)
+
     @unittest.skipUnless(
         crypt
         and (
