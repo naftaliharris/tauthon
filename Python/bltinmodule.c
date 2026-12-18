@@ -1795,9 +1795,11 @@ builtin_ord(PyObject *self, PyObject* obj)
 
 #ifdef Py_USING_UNICODE
     } else if (PyUnicode_Check(obj)) {
-        size = PyUnicode_GET_SIZE(obj);
+        if (PyUnicode_READY(obj) == -1)
+            return NULL;
+        size = PyUnicode_GET_LENGTH(obj);
         if (size == 1) {
-            ord = (long)*PyUnicode_AS_UNICODE(obj);
+            ord = (long)PyUnicode_READ_CHAR(obj, 0);
             return PyInt_FromLong(ord);
         }
 #endif
@@ -3233,10 +3235,14 @@ Fail_1:
 static PyObject *
 filterunicode(PyObject *func, PyObject *strobj)
 {
-    PyObject *result;
-    register Py_ssize_t i, j;
-    Py_ssize_t len = PyUnicode_GetSize(strobj);
-    Py_ssize_t outlen = len;
+    /* Python 2: built with the _PyUnicodeWriter of PEP 393, so the
+       indexes are code points on every build */
+    _PyUnicodeWriter writer;
+    Py_ssize_t i, len;
+
+    if (PyUnicode_READY(strobj) == -1)
+        return NULL;
+    len = PyUnicode_GET_LENGTH(strobj);
 
     if (func == Py_None) {
         /* If it's a real string we can return the original,
@@ -3248,10 +3254,11 @@ filterunicode(PyObject *func, PyObject *strobj)
             return strobj;
         }
     }
-    if ((result = PyUnicode_FromUnicode(NULL, len)) == NULL)
-        return NULL;
 
-    for (i = j = 0; i < len; ++i) {
+    _PyUnicodeWriter_Init(&writer);
+    writer.min_length = len;
+
+    for (i = 0; i < len; ++i) {
         PyObject *item, *arg, *good;
         int ok;
 
@@ -3276,7 +3283,6 @@ filterunicode(PyObject *func, PyObject *strobj)
             Py_DECREF(good);
         }
         if (ok > 0) {
-            Py_ssize_t reslen;
             if (!PyUnicode_Check(item)) {
                 PyErr_SetString(PyExc_TypeError,
                 "can't filter unicode to unicode:"
@@ -3284,47 +3290,9 @@ filterunicode(PyObject *func, PyObject *strobj)
                 Py_DECREF(item);
                 goto Fail_1;
             }
-            reslen = PyUnicode_GET_SIZE(item);
-            if (reslen == 1)
-                PyUnicode_AS_UNICODE(result)[j++] =
-                    PyUnicode_AS_UNICODE(item)[0];
-            else {
-                /* do we need more space? */
-                Py_ssize_t need = j + reslen + len - i - 1;
-
-                /* check that didnt overflow */
-                if ((j > PY_SSIZE_T_MAX - reslen) ||
-                    ((j + reslen) > PY_SSIZE_T_MAX - len) ||
-                        ((j + reslen + len) < i) ||
-                            ((j + reslen + len - i) <= 0)) {
-                    Py_DECREF(item);
-                    return NULL;
-                }
-
-                assert(need >= 0);
-                assert(outlen >= 0);
-
-                if (need > outlen) {
-                    /* overallocate, to avoid reallocations */
-                    if (need < 2 * outlen) {
-                        if (outlen > PY_SSIZE_T_MAX / 2) {
-                            Py_DECREF(item);
-                            return NULL;
-                        } else {
-                            need = 2 * outlen;
-                        }
-                    }
-
-                    if (PyUnicode_Resize(&result, need) < 0) {
-                        Py_DECREF(item);
-                        goto Fail_1;
-                    }
-                    outlen = need;
-                }
-                memcpy(PyUnicode_AS_UNICODE(result) + j,
-                   PyUnicode_AS_UNICODE(item),
-                   reslen*sizeof(Py_UNICODE));
-                j += reslen;
+            if (_PyUnicodeWriter_WriteStr(&writer, item) < 0) {
+                Py_DECREF(item);
+                goto Fail_1;
             }
         }
         Py_DECREF(item);
@@ -3332,13 +3300,10 @@ filterunicode(PyObject *func, PyObject *strobj)
             goto Fail_1;
     }
 
-    if (j < outlen)
-        PyUnicode_Resize(&result, j);
-
-    return result;
+    return _PyUnicodeWriter_Finish(&writer);
 
 Fail_1:
-    Py_DECREF(result);
+    _PyUnicodeWriter_Dealloc(&writer);
     return NULL;
 }
 #endif
