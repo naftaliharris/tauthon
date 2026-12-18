@@ -1,0 +1,2 @@
+Update the bundled zlib, which only the Windows build uses, from 1.2.11 to
+1.4. This fixes CVE-2018-25032, CVE-2022-37434 and CVE-2026-85091.
