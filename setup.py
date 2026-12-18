@@ -2308,6 +2308,10 @@ class PyBuildExt(build_ext):
     def detect_ctypes(self, inc_dirs, lib_dirs):
         if (not sysconfig.get_config_var("LIBFFI_INCLUDEDIR") and host_platform == 'darwin'):
             self.use_system_libffi = True
+        elif host_platform.startswith('openbsd'):
+            # No libffi release builds with OpenBSD's make yet, or has
+            # closures under its W^X.  OpenBSD's libffi package does.
+            self.use_system_libffi = True
         else:
             self.use_system_libffi = '--with-system-ffi' in sysconfig.get_config_var("CONFIG_ARGS")
 
