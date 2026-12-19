@@ -357,6 +357,36 @@ class ImportTests(unittest.TestCase):
             del sys.path[0]
             remove_files(TESTFN)
 
+    def test_pyc_with_bad_data(self):
+        # A .pyc with the right header but code cut short or garbled, as
+        # when another process writes it at this moment, is compiled again
+        # from its source, as one with a bad magic number is.
+        sys.path.insert(0, os.curdir)
+        try:
+            source = TESTFN + os.extsep + "py"
+            compiled = source + ('c' if __debug__ else 'o')
+            with open(source, "w") as f:
+                f.write("x = %r\n" % (range(100),))
+            for data in ('', '\0', '\x01', 'c\0\0'):
+                unload(TESTFN)
+                __import__(TESTFN)
+                with open(compiled, 'rb') as f:
+                    header = f.read(8)
+                with open(compiled, 'r+b') as f:
+                    f.truncate(8)
+                    f.seek(8)
+                    f.write(data)
+                unload(TESTFN)
+                mod = __import__(TESTFN)
+                self.assertEqual(mod.x, range(100), repr(data))
+                # and the .pyc is written again
+                with open(compiled, 'rb') as f:
+                    self.assertEqual(f.read(8), header)
+                    self.assertGreater(len(f.read()), len(data))
+        finally:
+            del sys.path[0]
+            remove_files(TESTFN)
+
     def test_pyc_mtime(self):
         # Test for issue #13863: .pyc timestamp sometimes incorrect on Windows.
         sys.path.insert(0, os.curdir)
