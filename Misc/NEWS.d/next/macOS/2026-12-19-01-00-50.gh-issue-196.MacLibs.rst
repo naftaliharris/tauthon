@@ -1,0 +1,2 @@
+The macOS installer is built with ncurses 6.6, SQLite 3.55.0 and Berkeley DB
+5.3.28 instead of ncurses 5.9, SQLite 3.31.1 and Berkeley DB 4.7.25.
