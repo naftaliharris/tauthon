@@ -432,6 +432,27 @@ What's new in Tauthon
     *More info: [PEP 498](https://www.python.org/dev/peps/pep-0498/)*
 
 
+* ### Variable Annotations
+
+    ```python
+    >>> from typing import Dict, List
+    >>> primes: List[int] = []
+    >>> class Starship:
+    ...     stats: Dict[str, int] = {}
+    ...     captain: str
+    ...
+    >>> Starship.__annotations__
+    OrderedDict([('stats', typing.Dict[str, int]), ('captain', <type 'str'>)])
+    ```
+
+    Variables and attributes can be annotated like function arguments. In
+    a module or class the annotations of simple names are stored in
+    `__annotations__`, an ordered mapping, as PEP 526 asks. In a function
+    they are not evaluated.
+
+    *More info: [PEP 526](https://www.python.org/dev/peps/pep-0526/)*
+
+
 * ### "concurrent.futures" Module
 
     ```python

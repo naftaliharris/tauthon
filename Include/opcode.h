@@ -47,6 +47,8 @@ extern "C" {
 #define SLICE_2		32
 #define SLICE_3		33
 
+#define SETUP_ANNOTATIONS 39
+
 #define STORE_SLICE	40
 /* Also uses 41-43 */
 #define STORE_SLICE_1	41

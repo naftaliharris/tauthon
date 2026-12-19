@@ -19,6 +19,13 @@
 
 #define IMPORT_STAR_WARNING "import * only allowed at module level"
 
+/* error strings for annotated names */
+#define GLOBAL_ANNOT \
+"annotated name '%.400s' can't be global"
+
+#define NONLOCAL_ANNOT \
+"annotated name '%.400s' can't be nonlocal"
+
 static PySTEntryObject *
 ste_new(struct symtable *st, identifier name, _Py_block_ty block,
               void *key, int lineno)
@@ -1219,6 +1226,44 @@ symtable_visit_stmt(struct symtable *st, stmt_ty s)
         VISIT_SEQ(st, expr, s->v.Assign.targets);
         VISIT(st, expr, s->v.Assign.value);
         break;
+    case AnnAssign_kind:
+        if (s->v.AnnAssign.target->kind == Name_kind) {
+            expr_ty e_name = s->v.AnnAssign.target;
+            long cur = symtable_lookup(st, e_name->v.Name.id);
+            if (cur < 0) {
+                return 0;
+            }
+            if ((cur & (DEF_GLOBAL | DEF_NONLOCAL))
+                && (st->st_cur->ste_symbols != st->st_global)
+                && s->v.AnnAssign.simple) {
+                PyErr_Format(PyExc_SyntaxError,
+                             cur & DEF_GLOBAL ? GLOBAL_ANNOT : NONLOCAL_ANNOT,
+                             PyString_AS_STRING(e_name->v.Name.id));
+                PyErr_SyntaxLocationEx(st->st_filename,
+                                       s->lineno,
+                                       s->col_offset + 1);
+                return 0;
+            }
+            if (s->v.AnnAssign.simple &&
+                !symtable_add_def(st, e_name->v.Name.id,
+                                  DEF_ANNOT | DEF_LOCAL)) {
+                return 0;
+            }
+            else {
+                if (s->v.AnnAssign.value
+                    && !symtable_add_def(st, e_name->v.Name.id, DEF_LOCAL)) {
+                    return 0;
+                }
+            }
+        }
+        else {
+            VISIT(st, expr, s->v.AnnAssign.target);
+        }
+        VISIT(st, expr, s->v.AnnAssign.annotation);
+        if (s->v.AnnAssign.value) {
+            VISIT(st, expr, s->v.AnnAssign.value);
+        }
+        break;
     case AugAssign_kind:
         VISIT(st, expr, s->v.AugAssign.target);
         VISIT(st, expr, s->v.AugAssign.value);
@@ -1310,6 +1355,13 @@ symtable_visit_stmt(struct symtable *st, stmt_ty s)
             long cur = symtable_lookup(st, name);
             if (cur < 0)
                 return 0;
+            if (cur & DEF_ANNOT) {
+                PyErr_Format(PyExc_SyntaxError, GLOBAL_ANNOT, c_name);
+                PyErr_SyntaxLocationEx(st->st_filename,
+                                       s->lineno,
+                                       s->col_offset + 1);
+                return 0;
+            }
             if (cur & (DEF_LOCAL | USE)) {
                 char buf[256];
                 if (cur & DEF_LOCAL)
@@ -1339,6 +1391,13 @@ symtable_visit_stmt(struct symtable *st, stmt_ty s)
             long cur = symtable_lookup(st, name);
             if (cur < 0)
                 return 0;
+            if (cur & DEF_ANNOT) {
+                PyErr_Format(PyExc_SyntaxError, NONLOCAL_ANNOT, c_name);
+                PyErr_SyntaxLocationEx(st->st_filename,
+                                       s->lineno,
+                                       s->col_offset + 1);
+                return 0;
+            }
             if (cur & (DEF_LOCAL | USE)) {
                 char buf[256];
                 if (cur & DEF_LOCAL)

@@ -763,6 +763,28 @@ check_keyword_unpacking(PyObject *sum, PyObject *arg, PyObject *func)
     return -1;
 }
 
+/* PEP 526 stores variable annotations in an ordered mapping, which dict
+   is not in Python 2. */
+static PyObject *
+annotations_new(void)
+{
+    PyObject *collections, *ordered_dict, *res;
+
+    /* not through __import__, which an exec with restricted __builtins__
+       may not have */
+    collections = PyImport_ImportModuleLevel("collections", NULL, NULL,
+                                             NULL, 0);
+    if (collections == NULL)
+        return NULL;
+    ordered_dict = PyObject_GetAttrString(collections, "OrderedDict");
+    Py_DECREF(collections);
+    if (ordered_dict == NULL)
+        return NULL;
+    res = PyObject_CallObject(ordered_dict, NULL);
+    Py_DECREF(ordered_dict);
+    return res;
+}
+
 PyObject *
 PyEval_EvalFrameEx(PyFrameObject *f, int throwflag)
 {
@@ -2478,6 +2500,69 @@ PyEval_EvalFrameEx(PyFrameObject *f, int throwflag)
             Py_DECREF(v);
             Py_DECREF(w);
             break;
+        }
+
+        TARGET_NOARG(SETUP_ANNOTATIONS)
+        {
+            static PyObject *__annotations__;
+            PyObject *ann_dict;
+            if (__annotations__ == NULL) {
+                __annotations__ = PyString_InternFromString("__annotations__");
+                if (__annotations__ == NULL) {
+                    why = WHY_EXCEPTION;
+                    break;
+                }
+            }
+            if (f->f_locals == NULL) {
+                PyErr_SetString(PyExc_SystemError,
+                                "no locals found when setting up annotations");
+                why = WHY_EXCEPTION;
+                break;
+            }
+            /* check if __annotations__ in locals()... */
+            if (PyDict_CheckExact(f->f_locals)) {
+                ann_dict = PyDict_GetItem(f->f_locals, __annotations__);
+                if (ann_dict == NULL) {
+                    /* ...if not, create a new one */
+                    ann_dict = annotations_new();
+                    if (ann_dict == NULL) {
+                        why = WHY_EXCEPTION;
+                        break;
+                    }
+                    err = PyDict_SetItem(f->f_locals, __annotations__,
+                                         ann_dict);
+                    Py_DECREF(ann_dict);
+                    if (err != 0) {
+                        break;
+                    }
+                }
+            }
+            else {
+                /* do the same if locals() is not a dict */
+                ann_dict = PyObject_GetItem(f->f_locals, __annotations__);
+                if (ann_dict == NULL) {
+                    if (!PyErr_ExceptionMatches(PyExc_KeyError)) {
+                        why = WHY_EXCEPTION;
+                        break;
+                    }
+                    PyErr_Clear();
+                    ann_dict = annotations_new();
+                    if (ann_dict == NULL) {
+                        why = WHY_EXCEPTION;
+                        break;
+                    }
+                    err = PyObject_SetItem(f->f_locals, __annotations__,
+                                           ann_dict);
+                    Py_DECREF(ann_dict);
+                    if (err != 0) {
+                        break;
+                    }
+                }
+                else {
+                    Py_DECREF(ann_dict);
+                }
+            }
+            DISPATCH();
         }
 
         TARGET_NOARG(POP_BLOCK)

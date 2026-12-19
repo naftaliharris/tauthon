@@ -418,6 +418,10 @@ class Transformer:
 
     def expr_stmt(self, nodelist):
         # augassign testlist | testlist_star_expr ('=' testlist_star_expr)*
+        if len(nodelist) == 2 and nodelist[1][0] == symbol.annassign:
+            # PEP 526
+            raise SyntaxError, ("variable annotations are not supported "
+                                "by the compiler package")
         en = nodelist[-1]
         exprNode = self.lookup_node(en)(en[1:])
         if len(nodelist) == 1:

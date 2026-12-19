@@ -231,6 +231,27 @@ Summary -- Release highlights
 
    *More info:*\ `PEP 498`_
 
+-  .. rubric:: Variable Annotations
+      :name: variable-annotations
+
+   .. code:: python
+
+      >>> from typing import Dict, List
+      >>> primes: List[int] = []
+      >>> class Starship:
+      ...     stats: Dict[str, int] = {}
+      ...     captain: str
+      ...
+      >>> Starship.__annotations__
+      OrderedDict([('stats', typing.Dict[str, int]), ('captain', <type 'str'>)])
+
+   Variables and attributes can be annotated like function arguments. In a
+   module or class the annotations of simple names are stored in
+   ``__annotations__``, an ordered mapping, as PEP 526 asks. In a function
+   they are not evaluated.
+
+   *More info:*\ `PEP 526`_
+
 -  .. rubric:: “typing” Module
       :name: typing-module
 
@@ -433,6 +454,7 @@ Summary -- Release highlights
 .. _PEP 484: https://www.python.org/dev/peps/pep-0484/
 .. _PEP 448: https://www.python.org/dev/peps/pep-0448/
 .. _PEP 498: https://www.python.org/dev/peps/pep-0498/
+.. _PEP 526: https://www.python.org/dev/peps/pep-0526/
 .. _PEP 362: https://www.python.org/dev/peps/pep-0362/
 .. _PEP 465: https://www.python.org/dev/peps/pep-0465/
 .. _PEP 3107: https://www.python.org/dev/peps/pep-3107/

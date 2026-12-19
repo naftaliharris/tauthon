@@ -79,6 +79,8 @@ def_op('SLICE+1', 31)
 def_op('SLICE+2', 32)
 def_op('SLICE+3', 33)
 
+def_op('SETUP_ANNOTATIONS', 39)
+
 def_op('STORE_SLICE+0', 40)
 def_op('STORE_SLICE+1', 41)
 def_op('STORE_SLICE+2', 42)

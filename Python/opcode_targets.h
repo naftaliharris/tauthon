@@ -38,7 +38,7 @@ static void *opcode_targets[256] = {
     &&_unknown_opcode,
     &&_unknown_opcode,
     &&_unknown_opcode,
-    &&_unknown_opcode,
+    &&TARGET_SETUP_ANNOTATIONS,
     &&TARGET_STORE_SLICE ,
     &&TARGET_STORE_SLICE_1,
     &&TARGET_STORE_SLICE_2,

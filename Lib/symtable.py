@@ -2,7 +2,8 @@
 
 import _symtable
 from _symtable import (USE, DEF_GLOBAL, DEF_LOCAL, DEF_PARAM,
-     DEF_IMPORT, DEF_BOUND, OPT_IMPORT_STAR, OPT_EXEC, OPT_BARE_EXEC,
+     DEF_IMPORT, DEF_BOUND, DEF_ANNOT, OPT_IMPORT_STAR, OPT_EXEC,
+     OPT_BARE_EXEC,
      SCOPE_OFF, SCOPE_MASK, FREE, GLOBAL_IMPLICIT, GLOBAL_EXPLICIT, CELL, LOCAL)
 
 import weakref
@@ -200,6 +201,9 @@ class Symbol(object):
 
     def is_imported(self):
         return bool(self.__flags & DEF_IMPORT)
+
+    def is_annotated(self):
+        return bool(self.__flags & DEF_ANNOT)
 
     def is_assigned(self):
         return bool(self.__flags & DEF_LOCAL)

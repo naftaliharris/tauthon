@@ -1,0 +1,4 @@
+Implement PEP 526 -- syntax for variable annotations. Module and class
+annotations are stored in ``__annotations__``, a ``collections.OrderedDict``,
+since PEP 526 asks for an ordered mapping. Patch by Ivan
+Levkivskyi.
