@@ -1,0 +1,2 @@
+:mod:`test.test_gdb` lets gdb load the hooks of the build, ``tauthon-gdb.py``,
+so it runs again instead of skipping every test.
