@@ -18,6 +18,8 @@
 #
 # See also the section "Build instructions" in the README file.
 
+AUTOMAKE_OPTIONS=	foreign
+
 # === Variables set by makesetup ===
 
 MODOBJS=        _MODOBJS_
@@ -1476,7 +1478,7 @@ distclean: clobber
 	# arguments are passed to find. So LC_ALL=C must be set as a separate
 	# command.
 	LC_ALL=C; find $(srcdir)/[a-zA-Z]* '(' -name '*.fdc' -o -name '*~' \
-				     -o -name '[@,#]*' -o -name '*.old' \
+				     -o -name '[@,#]*' \
 				     -o -name '*.orig' -o -name '*.rej' \
 				     -o -name '*.bak' ')' \
 				     -exec rm -f {} ';'
