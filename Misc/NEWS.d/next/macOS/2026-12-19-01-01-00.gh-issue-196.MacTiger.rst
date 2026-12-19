@@ -1,0 +1,2 @@
+The macOS installer for Mac OS X 10.4 is built with bzip2 1.0.8, zlib 1.4 and
+GNU readline 8.3 instead of bzip2 1.0.6, zlib 1.2.3 and GNU readline 6.1.

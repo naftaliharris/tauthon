@@ -353,42 +353,50 @@ def library_recipes():
     if getDeptargetTuple() < (10, 5):
         result.extend([
           dict(
-              name="Bzip2 1.0.6",
-              url="http://bzip.org/1.0.6/bzip2-1.0.6.tar.gz",
-              checksum='00b516f4704d4a7cb50a1d97e6e8e15b',
+              name="Bzip2 1.0.8",
+              url="https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz",
+              checksum="ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269",
               configure=None,
-              install='make install CC=%s CXX=%s, PREFIX=%s/usr/local/ CFLAGS="%s-arch %s"'%(
-                  CC, CXX,
+              install='make install CC=%s PREFIX=%s/usr/local/ CFLAGS="%s-arch %s"'%(
+                  CC,
                   shellQuote(os.path.join(WORKDIR, 'libraries')),
                   sdkFlags(),
                   ' -arch '.join(ARCHLIST),
               ),
           ),
           dict(
-              name="ZLib 1.2.3",
-              url="http://www.gzip.org/zlib/zlib-1.2.3.tar.gz",
-              checksum='debc62758716a169df9f62e6ab2bc634',
+              name="ZLib 1.4",
+              url="https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.gz",
+              checksum="02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584",
               configure=None,
-              install='make install CC=%s CXX=%s, prefix=%s/usr/local/ CFLAGS="%s-arch %s"'%(
-                  CC, CXX,
-                  shellQuote(os.path.join(WORKDIR, 'libraries')),
+              install='CC=%s CFLAGS="%s-arch %s" ./configure --static --prefix=/usr/local && make install DESTDIR=%s'%(
+                  CC,
                   sdkFlags(),
                   ' -arch '.join(ARCHLIST),
+                  shellQuote(os.path.join(WORKDIR, 'libraries')),
               ),
           ),
           dict(
               # Note that GNU readline is GPL'd software
-              name="GNU Readline 6.1.2",
-              url="http://ftp.gnu.org/pub/gnu/readline/readline-6.1.tar.gz" ,
-              checksum='fc2f7e714fe792db1ce6ddc4c9fb4ef3',
+              name="GNU Readline 8.3.6",
+              url="https://ftp.gnu.org/gnu/readline/readline-8.3.tar.gz",
+              checksum="fe5383204467828cd495ee8d1d3c037a7eba1389c22bc6a041f627976f9061cc",
               patchlevel='0',
               patches=[
                   # The readline maintainers don't do actual micro releases, but
                   # just ship a set of patches.
-                  ('http://ftp.gnu.org/pub/gnu/readline/readline-6.1-patches/readline61-001',
-                   'c642f2e84d820884b0bf9fd176bc6c3f'),
-                  ('http://ftp.gnu.org/pub/gnu/readline/readline-6.1-patches/readline61-002',
-                   '1a76781a1ea734e831588285db7ec9b1'),
+                  ('https://ftp.gnu.org/gnu/readline/readline-8.3-patches/readline83-001',
+                   "21f0a03106dbe697337cd25c70eb0edbaa2bdb6d595b45f83285cdd35bac84de"),
+                  ('https://ftp.gnu.org/gnu/readline/readline-8.3-patches/readline83-002',
+                   "e27364396ba9f6debf7cbaaf1a669e2b2854241ae07f7eca74ca8a8ba0c97472"),
+                  ('https://ftp.gnu.org/gnu/readline/readline-8.3-patches/readline83-003',
+                   "72dee13601ce38f6746eb15239999a7c56f8e1ff5eb1ec8153a1f213e4acdb29"),
+                  ('https://ftp.gnu.org/gnu/readline/readline-8.3-patches/readline83-004',
+                   "1f189c4566aa35950964647b9ec3be1a821e42b86048129c63eb7f9d4d2f5a74"),
+                  ('https://ftp.gnu.org/gnu/readline/readline-8.3-patches/readline83-005',
+                   "5481adbe161c9f6ba972c74db9e18c7aa351d3df3035cc4a673a1aa06247d1c6"),
+                  ('https://ftp.gnu.org/gnu/readline/readline-8.3-patches/readline83-006',
+                   "4ebd261a608287796e171af0ea9af5a1e3122e46672accda2484b6698c47c1a4"),
               ]
           ),
         ])
