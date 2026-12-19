@@ -731,10 +731,109 @@ checktm(struct tm* buf)
 }
 
 #ifdef HAVE_STRFTIME
+/* GNU extensions of strftime() that not every C library has: the flags '-'
+   (no padding), '_' (pad with spaces) and '0' (pad with zeros), and %P (am
+   or pm in lower case).  Scripts use them, so where the C library lacks one,
+   time.strftime() resolves it itself and gives the same string everywhere. */
+static char gnu_missing[6];
+
+static size_t
+strftime_of(char *out, size_t size, const char *format, struct tm *tm)
+{
+    size_t n = strftime(out, size, format, tm);
+    out[n] = '\0';
+    return n;
+}
+
+static void
+probe_gnu_strftime(void)
+{
+    char *m = gnu_missing;
+#ifdef MS_WINDOWS
+    /* the C runtime aborts on directives it does not know */
+    strcpy(gnu_missing, "-_0P");
+#else
+    struct tm tm;
+    char out[16], am[16];
+    size_t i;
+
+    memset(&tm, 0, sizeof(tm));
+    tm.tm_mday = 5;
+    if (strcmp((strftime_of(out, sizeof(out), "%-d", &tm), out), "5"))
+        *m++ = '-';
+    if (strcmp((strftime_of(out, sizeof(out), "%_d", &tm), out), " 5"))
+        *m++ = '_';
+    if (strcmp((strftime_of(out, sizeof(out), "%0e", &tm), out), "05"))
+        *m++ = '0';
+    strftime_of(am, sizeof(am), "%p", &tm);
+    for (i = 0; am[i]; i++)
+        am[i] = Py_TOLOWER(Py_CHARMASK(am[i]));
+    if (strcmp((strftime_of(out, sizeof(out), "%P", &tm), out), am))
+        *m++ = 'P';
+    *m = ' ';   /* probed */
+#endif
+}
+
+/* Return the format with what the C library lacks replaced by its text, or
+   NULL, without an error, if the format uses nothing it lacks. */
+static PyObject *
+strftime_gnu(const char *fmt, struct tm *tm)
+{
+    PyObject *res = NULL;
+    const char *p, *start = fmt;
+    char directive[3] = "%", text[256], esc[2 * sizeof(text)], *e;
+    size_t n, i;
+
+    if (gnu_missing[0] == '\0')
+        probe_gnu_strftime();
+    for (p = strchr(fmt, '%'); p != NULL && p[1] != '\0'; p = strchr(p, '%')) {
+        int flag = p[2] != '\0' && strchr("-_0", p[1]) != NULL;
+#ifdef MS_WINDOWS
+        /* only directives the check in time_strftime() lets through */
+        if (flag && strchr("aAbBcdHIjmMpSUwWxXyYzZ", p[2]) == NULL)
+            flag = 0;
+#endif
+        if (!(flag || p[1] == 'P') || strchr(gnu_missing, p[1]) == NULL) {
+            p += 2;
+            continue;
+        }
+        directive[1] = flag ? p[2] : 'p';
+        n = strftime_of(text, sizeof(text), directive, tm);
+        if (p[1] == 'P') {
+            for (i = 0; i < n; i++)
+                text[i] = Py_TOLOWER(Py_CHARMASK(text[i]));
+        }
+        else {
+            /* leading zeros and spaces, but not the last character */
+            for (i = 0; i + 1 < n && (text[i] == '0' || text[i] == ' '); i++)
+                text[i] = p[1] == '0' ? '0' : ' ';
+            if (p[1] == '-')
+                memmove(text, text + i, n - i + 1);
+        }
+        if (res == NULL && (res = PyString_FromString("")) == NULL)
+            return NULL;
+        PyString_ConcatAndDel(&res, PyString_FromStringAndSize(start, p - start));
+        /* the text goes into the format, so its '%' is doubled */
+        for (i = 0, e = esc; text[i]; i++) {
+            if (text[i] == '%')
+                *e++ = '%';
+            *e++ = text[i];
+        }
+        PyString_ConcatAndDel(&res, PyString_FromStringAndSize(esc, e - esc));
+        if (res == NULL)
+            return NULL;
+        p += flag ? 3 : 2;
+        start = p;
+    }
+    if (res != NULL)
+        PyString_ConcatAndDel(&res, PyString_FromString(start));
+    return res;
+}
+
 static PyObject *
 time_strftime(PyObject *self, PyObject *args)
 {
-    PyObject *tup = NULL;
+    PyObject *tup = NULL, *gnufmt;
     struct tm buf;
     const char *fmt;
     size_t fmtlen, buflen;
@@ -830,6 +929,12 @@ time_strftime(PyObject *self, PyObject *args)
     else if (buf.tm_isdst > 1)
         buf.tm_isdst = 1;
 
+    gnufmt = strftime_gnu(fmt, &buf);
+    if (gnufmt != NULL)
+        fmt = PyString_AS_STRING(gnufmt);
+    else if (PyErr_Occurred())
+        return NULL;
+
 #ifdef MS_WINDOWS
     /* check that the format string contains only valid directives */
     for(outbuf = strchr(fmt, '%');
@@ -842,6 +947,7 @@ time_strftime(PyObject *self, PyObject *args)
             !strchr("aAbBcdHIjmMpSUwWxXyYzZ%", outbuf[1]))
         {
             PyErr_SetString(PyExc_ValueError, "Invalid format string");
+            Py_XDECREF(gnufmt);
             return 0;
         }
     }
@@ -855,6 +961,7 @@ time_strftime(PyObject *self, PyObject *args)
     for (i = 1024; ; i += i) {
         outbuf = (char *)malloc(i);
         if (outbuf == NULL) {
+            Py_XDECREF(gnufmt);
             return PyErr_NoMemory();
         }
 #if defined _MSC_VER && _MSC_VER >= 1400 && defined(__STDC_SECURE_LIB__)
@@ -874,6 +981,7 @@ time_strftime(PyObject *self, PyObject *args)
             PyObject *ret;
             ret = PyString_FromStringAndSize(outbuf, buflen);
             free(outbuf);
+            Py_XDECREF(gnufmt);
             return ret;
         }
         free(outbuf);
@@ -881,6 +989,7 @@ time_strftime(PyObject *self, PyObject *args)
         /* VisualStudio .NET 2005 does this properly */
         if (buflen == 0 && errno == EINVAL) {
             PyErr_SetString(PyExc_ValueError, "Invalid format string");
+            Py_XDECREF(gnufmt);
             return 0;
         }
 #endif

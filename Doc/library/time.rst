@@ -356,6 +356,14 @@ The module defines the following functions and data items:
    of format codes supported on your platform, consult the :manpage:`strftime(3)`
    documentation.
 
+   The GNU flags ``-`` (no padding), ``_`` (pad with spaces) and ``0`` (pad
+   with zeros) between the ``'%'`` and the directive, as in ``%-d``, and ``%P``
+   (``am`` or ``pm`` in lower case) work on every platform: where the C library
+   lacks them, :func:`strftime` resolves them itself.
+
+   .. versionchanged:: 2.8
+      The GNU flags ``-``, ``_`` and ``0`` and ``%P`` on every platform.
+
    On some platforms, an optional field width and precision specification can
    immediately follow the initial ``'%'`` of a directive in the following order;
    this is also not portable. The field width is normally 2 except for ``%j`` where

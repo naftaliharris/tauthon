@@ -1,0 +1,3 @@
+time.strftime() resolves the GNU flags ``-``, ``_`` and ``0`` and ``%P``
+itself where the C library lacks them, as on OpenBSD, musl and Windows, so
+a format like ``'%-d'`` gives the same string everywhere.
