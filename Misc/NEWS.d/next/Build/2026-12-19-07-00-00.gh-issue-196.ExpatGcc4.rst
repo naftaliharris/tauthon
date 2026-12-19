@@ -1,0 +1,1 @@
+The bundled Expat builds with GCC 4.0 to 4.4 again.
