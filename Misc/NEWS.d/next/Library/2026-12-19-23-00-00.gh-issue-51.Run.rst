@@ -1,0 +1,6 @@
+Add :func:`subprocess.run`, :class:`~subprocess.CompletedProcess`,
+:data:`~subprocess.DEVNULL`, :func:`~subprocess.getstatusoutput`,
+:func:`~subprocess.getoutput`, the *input* parameter of
+:func:`~subprocess.check_output`, the *stderr* and *stdout* attributes of
+:exc:`~subprocess.CalledProcessError`, and :class:`~subprocess.Popen` as a
+context manager, from Python 3.2 to 3.7.

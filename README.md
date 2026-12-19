@@ -613,6 +613,20 @@ What's new in Tauthon
 
     *More info: [API Docs](https://docs.python.org/3/library/selectors.html)*
 
+* ### "subprocess.run()" and Timeouts
+
+    ```python
+    >>> import subprocess
+    >>> subprocess.run(['echo', 'hello'], capture_output=True)
+    CompletedProcess(args=['echo', 'hello'], returncode=0, stdout='hello\n', stderr='')
+    >>> subprocess.run('sleep 5', shell=True, timeout=0.1)
+    Traceback (most recent call last):
+      ...
+    TimeoutExpired: Command 'sleep 5' timed out after 0.1 seconds
+    ```
+
+    *More info: [API Docs](https://docs.python.org/3/library/subprocess.html)*
+
 * ### SHA-3 and SHAKE in "hashlib"
 
     ```python
