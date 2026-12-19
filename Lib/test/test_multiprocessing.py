@@ -2946,6 +2946,14 @@ def test_main(run=None):
             lock = multiprocessing.RLock()
         except OSError:
             raise unittest.SkipTest("OSError raises on RLock creation, see issue 3111!")
+    # The kernels of OpenBSD 7.8 to 8.0 can wake a thread of another process
+    # from a futex after fork(), which hangs the tests now and then.  OpenBSD
+    # fixed it after 8.0, in sys_futex.c 1.27.
+    if sys.platform.startswith("openbsd"):
+        release = tuple(map(int, os.uname()[2].split(".")[:2]))
+        if (7, 8) <= release <= (8, 0):
+            raise unittest.SkipTest("futex bug in the kernel of OpenBSD %d.%d"
+                                    % release)
 
     check_enough_semaphores()
 
