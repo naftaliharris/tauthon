@@ -1,0 +1,5 @@
+Add the *text*, *encoding* and *errors* parameters of
+:class:`subprocess.Popen` and the other functions of :mod:`subprocess`, from
+Python 3.6 and 3.7. *text* is an alias of *universal_newlines* and gives native
+strings as before. With an *encoding* or *errors*, the streams and
+:meth:`~subprocess.Popen.communicate` work with :class:`unicode`.
