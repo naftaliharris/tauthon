@@ -376,7 +376,7 @@ def library_recipes():
               url="https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz",
               checksum="ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269",
               configure=None,
-              install='make install CC=%s PREFIX=%s/usr/local/ CFLAGS="%s-arch %s"'%(
+              install='make install CC=%s PREFIX=%s/usr/local/ CFLAGS="-O2 %s-arch %s"'%(
                   CC,
                   shellQuote(os.path.join(WORKDIR, 'libraries')),
                   sdkFlags(),
@@ -388,7 +388,7 @@ def library_recipes():
               url="https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.gz",
               checksum="02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584",
               configure=None,
-              install='CC=%s CFLAGS="%s-arch %s" ./configure --static --prefix=/usr/local && make install DESTDIR=%s'%(
+              install='CC=%s CFLAGS="-O2 %s-arch %s" ./configure --static --prefix=/usr/local && make install DESTDIR=%s'%(
                   CC,
                   sdkFlags(),
                   ' -arch '.join(ARCHLIST),
@@ -1139,7 +1139,7 @@ def buildRecipe(recipe, basedir, archList):
 
         if recipe.get('useLDFlags', 1):
             configure_args.extend([
-                "CFLAGS=%s%s-mmacosx-version-min=%s -arch %s "
+                "CFLAGS=-O2 %s%s-mmacosx-version-min=%s -arch %s "
                             "-I%s/usr/local/include"%(
                         recipe.get('extra_cflags', ''),
                         sdkFlags(),
@@ -1154,7 +1154,7 @@ def buildRecipe(recipe, basedir, archList):
             ])
         else:
             configure_args.extend([
-                "CFLAGS=%s%s-mmacosx-version-min=%s -arch %s "
+                "CFLAGS=-O2 %s%s-mmacosx-version-min=%s -arch %s "
                             "-I%s/usr/local/include"%(
                         recipe.get('extra_cflags', ''),
                         sdkFlags(),
