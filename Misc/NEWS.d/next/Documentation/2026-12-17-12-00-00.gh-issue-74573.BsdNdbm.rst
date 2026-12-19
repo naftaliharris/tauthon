@@ -1,0 +1,2 @@
+The warning about the limits of the ndbm library of macOS now also names
+FreeBSD, NetBSD and OpenBSD, whose ndbm is built on the same hash code.

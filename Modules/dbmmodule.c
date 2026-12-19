@@ -227,6 +227,13 @@ dbm_keys(register dbmobject *dp, PyObject *unused)
         return NULL;
     for (key = dbm_firstkey(dp->di_dbm); key.dptr;
          key = dbm_nextkey(dp->di_dbm)) {
+        /* The ndbm of macOS and the BSDs returns keys with a negative size
+           from a database with values larger than its 4 KB buckets. */
+        if ((Py_ssize_t)key.dsize < 0) {
+            PyErr_SetString(DbmError, "invalid key size from the dbm library");
+            Py_DECREF(v);
+            return NULL;
+        }
         item = PyString_FromStringAndSize(key.dptr, key.dsize);
         if (item == NULL) {
             Py_DECREF(v);
