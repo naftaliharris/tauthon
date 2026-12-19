@@ -30,6 +30,7 @@ for 10.4 and 10.5 deployment targets, _tkinter links with the Aqua Tcl/Tk
 Usage: see USAGE variable in the script.
 """
 import platform, os, sys, getopt, textwrap, shutil, stat, time, pwd, grp
+import hashlib
 try:
     import urllib2 as urllib_request
 except ImportError:
@@ -804,7 +805,7 @@ def downloadURL(url, fname):
 def verifyThirdPartyFile(url, checksum, fname):
     """
     Download file from url to filename fname if it does not already exist.
-    Abort if file contents does not match supplied md5 checksum.
+    Abort if file contents does not match supplied md5 or sha256 checksum.
     """
     name = os.path.basename(fname)
     if os.path.exists(fname):
@@ -814,10 +815,25 @@ def verifyThirdPartyFile(url, checksum, fname):
         print("Downloading %s"%(name,))
         downloadURL(url, fname)
         print("Archive for %s stored as %s"%(name, fname))
-    if os.system(
-            'MD5=$(openssl md5 %s) ; test "${MD5##*= }" = "%s"'
-                % (shellQuote(fname), checksum) ):
-        fatal('MD5 checksum mismatch for file %s' % fname)
+    if len(checksum) == 32:
+        algo = 'md5'
+    elif len(checksum) == 64:
+        algo = 'sha256'
+    else:
+        raise ValueError(checksum)
+    # hashlib, not the openssl command: the one of Mac OS X 10.4 has no
+    # sha256.
+    h = hashlib.new(algo)
+    fp = open(fname, 'rb')
+    try:
+        block = fp.read(65536)
+        while block:
+            h.update(block)
+            block = fp.read(65536)
+    finally:
+        fp.close()
+    if h.hexdigest() != checksum:
+        fatal('%s checksum mismatch for file %s' % (algo, fname))
 
 def build_universal_openssl(basedir, archList):
     """

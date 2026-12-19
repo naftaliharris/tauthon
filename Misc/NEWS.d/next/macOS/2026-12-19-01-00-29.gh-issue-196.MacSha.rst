@@ -1,0 +1,2 @@
+The macOS installer script checks the sha256 checksums of the
+libraries with hashlib, which Mac OS X 10.4 has too.
