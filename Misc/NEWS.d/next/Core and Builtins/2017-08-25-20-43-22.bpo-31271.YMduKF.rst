@@ -1,0 +1,3 @@
+The write() method of `io.TextIOWrapper` raises TypeError when the encoder
+doesn't return a bytes object, instead of only at the next flush(). Patch by
+Oren Milman.

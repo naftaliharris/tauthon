@@ -407,10 +407,12 @@ buffered_traverse(buffered *self, visitproc visit, void *arg)
 static int
 buffered_clear(buffered *self)
 {
-    if (self->ok && _PyIOBase_finalize((PyObject *) self) < 0)
-        return -1;
-    self->ok = 0;
-    Py_CLEAR(self->raw);
+    if (_PyIO_CLEAR_CLOSES(self)) {
+        if (self->ok && _PyIOBase_finalize((PyObject *) self) < 0)
+            return -1;
+        self->ok = 0;
+        Py_CLEAR(self->raw);
+    }
     Py_CLEAR(self->dict);
     return 0;
 }
@@ -2107,8 +2109,7 @@ bufferedrwpair_traverse(rwpair *self, visitproc visit, void *arg)
 static int
 bufferedrwpair_clear(rwpair *self)
 {
-    Py_CLEAR(self->reader);
-    Py_CLEAR(self->writer);
+    /* the reader and the writer stay, see _PyIO_CLEAR_CLOSES() */
     Py_CLEAR(self->dict);
     return 0;
 }

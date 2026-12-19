@@ -1,0 +1,6 @@
+Data written to a file object that only a reference cycle refers to reaches
+the file when the garbage collector frees the cycle, in whatever order it
+finds the objects of the file. The tp_clear of TextIOWrapper and the
+buffered objects keeps the stream they wrap and no longer closes them, so
+they are closed outer first when they are deallocated, as without a cycle.
+Instances of Python classes derived from them are closed as before.

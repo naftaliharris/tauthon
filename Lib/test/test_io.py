@@ -28,6 +28,7 @@ import time
 import array
 import random
 import unittest
+import gc
 import weakref
 import warnings
 import abc
@@ -2693,8 +2694,7 @@ class TextIOWrapperTest(unittest.TestCase):
              support.swap_attr(rot13, 'incrementalencoder', get_bad_encoder):
             t = io.TextIOWrapper(io.BytesIO(b'foo'), encoding="rot13")
         with self.assertRaises(TypeError):
-            t.write('bar')
-            t.flush()
+            t.write(u'bar')
 
     def test_illegal_decoder(self):
         # Issue #17106
@@ -3182,6 +3182,126 @@ class CMiscIOTest(MiscIOTest):
                 assert (sys.getrefcount(C), sys.getrefcount(D)) == counts, base
             '''
         assert_python_ok('-c', code)
+
+    def check_cycle(self, make, data, collected=True):
+        # make() returns the top object of a file that only a reference
+        # cycle refers to; the data written to it must reach the file
+        self.addCleanup(support.unlink, support.TESTFN)
+        gc.collect()
+        gc.disable()
+        try:
+            f = make()
+            f.write(data)
+            ref = weakref.ref(f)
+            del f
+            gc.collect()
+        finally:
+            gc.enable()
+        if collected:
+            self.assertIsNone(ref())
+        with self.open(support.TESTFN, 'rb') as f:
+            return f.read()
+
+    def test_cycle_keeps_buffered_data(self):
+        # In whatever order the collector finds the io objects of a cycle,
+        # the data they still buffer reaches the file.  The steps move the
+        # objects to older generations, so that it finds them in different
+        # orders.
+        class Holder(object):
+            pass
+        def make(kind, text, step):
+            raw = self.FileIO(support.TESTFN, 'w+' if kind == 'random' else 'w')
+            if step == 'every layer':
+                gc.collect(0)
+            if kind == 'rwpair':
+                f = self.BufferedRWPair(self.BytesIO(b'zz'), raw)
+            else:
+                f = (self.BufferedRandom if kind == 'random' else
+                     self.BufferedWriter)(raw)
+            if text:
+                if step == 'every layer':
+                    gc.collect(0)
+                f = self.TextIOWrapper(f, encoding='ascii')
+            holder = Holder()
+            holder.cycle = holder
+            holder.file = f
+            if step == 'holder older':
+                gc.collect(0)
+                gc.collect(1)
+            elif step == 'write older':
+                gc.collect(0)
+            return f
+        for kind in ('writer', 'random', 'rwpair'):
+            for text in (False, True):
+                for step in ('none', 'every layer', 'holder older',
+                             'write older'):
+                    data = u'456def' if text else b'456def'
+                    got = self.check_cycle(lambda: make(kind, text, step), data)
+                    self.assertEqual(got, b'456def', (kind, text, step))
+
+    def test_cycle_through_io_objects(self):
+        # Cycles that run through io objects and their instance dicts only
+        # are collected too.  A Python class derived from an io type is
+        # closed as in Python 2.7, while its instance dict is there.
+        class Writer(self.BufferedWriter):
+            pass
+        for at in ('raw', 'buffer', 'text', 'subclass'):
+            def make():
+                raw = self.FileIO(support.TESTFN, 'w')
+                buf = (Writer if at == 'subclass' else self.BufferedWriter)(raw)
+                text = self.TextIOWrapper(buf, encoding='ascii')
+                {'raw': raw, 'buffer': buf, 'text': text,
+                 'subclass': buf}[at].top = text
+                return text
+            got = self.check_cycle(make, u'456def')
+            if at != 'subclass':
+                self.assertEqual(got, b'456def', at)
+
+    def test_cycle_closes_subclass_with_dict(self):
+        # flush() and close() of a Python class derived from an io type
+        # still find the instance dict when the collector frees a cycle.
+        # As in Python 2.7, a dict made after the object moved to an older
+        # generation may be emptied by the collector before.
+        log = []
+        class Writer(self.BufferedWriter):
+            def flush(self):
+                log.append(getattr(self, 'tag', None))
+                return super(Writer, self).flush()
+        for dict_younger in (False, True):
+            del log[:]
+            def make():
+                f = Writer(self.FileIO(support.TESTFN, 'w'))
+                if dict_younger:
+                    gc.collect(0)
+                f.tag = 'tag'
+                f.cycle = f
+                return f
+            self.assertEqual(self.check_cycle(make, b'456def'), b'456def')
+            self.assertEqual(log, [None] if dict_younger else ['tag'])
+
+    def test_encoder_returns_str_subclass(self):
+        # An encoder may return an instance of a subclass of str with an
+        # instance dict.  TextIOWrapper keeps only its bytes, so a reference
+        # cycle through it does not keep the file alive.
+        class Chunk(str):
+            pass
+        owner = []
+        class Encoder(object):
+            def encode(self, text, final=False):
+                chunk = Chunk(text.encode('ascii'))
+                if owner:
+                    chunk.owner = owner.pop()
+                return chunk
+        rot13 = codecs.lookup('rot13')
+        def make():
+            with support.swap_attr(rot13, '_is_text_encoding', True), \
+                 support.swap_attr(rot13, 'incrementalencoder',
+                                   lambda errors: Encoder()):
+                f = self.TextIOWrapper(self.FileIO(support.TESTFN, 'w'),
+                                       encoding='rot13')
+            owner.append(f)
+            return f
+        self.assertEqual(self.check_cycle(make, u'hello'), b'hello')
 
 class PyMiscIOTest(MiscIOTest):
     io = pyio
