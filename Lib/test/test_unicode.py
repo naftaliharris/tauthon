@@ -2441,6 +2441,19 @@ class CAPITest(unittest.TestCase):
                 self.assertEqual(p[:len(units) + 1], units + [0])
                 self.assertEqual(s, expected)
 
+    @test_support.cpython_only
+    def test_py2_macros(self):
+        # Tauthon: PyUnicode_AS_UNICODE() and PyUnicode_GET_SIZE() work in code
+        # that defines PyUnicode_IS_READY() and other PEP 393 names itself for
+        # Python versions before 3.3, as lxml does
+        from _testcapi import unicode_as_unicode_py2
+        class U(unicode):
+            pass
+        for c in (u'a', unichr(0xe9), unichr(0x20ac), unichr(0x1f600)):
+            for n in (1, 10, 1000, 100000):
+                for s in (c * n, u'x' + c * n, U(c * n)):
+                    self.assertEqual(unicode_as_unicode_py2(s), s)
+
 def test_main():
     test_support.run_unittest(__name__)
 

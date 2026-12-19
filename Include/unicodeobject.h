@@ -433,11 +433,16 @@ PyAPI_DATA(PyTypeObject) PyUnicode_Type;
 #ifndef Py_LIMITED_API
 
 /* Python 2: true if wstr holds the Py_UNICODE representation.  A ready legacy
-   string keeps its characters there (see PyASCIIObject). */
+   string keeps its characters there (see PyASCIIObject).
+
+   The macros behind PyUnicode_AS_UNICODE() and PyUnicode_GET_SIZE() read the
+   state directly, because Python 2 code such as lxml often defines
+   PyUnicode_IS_READY() and other PEP 393 names itself for Python versions
+   before 3.3. */
 #define _PyUnicode_HAS_WSTR(op)                                 \
     (((PyASCIIObject*)(op))->wstr != NULL &&                    \
-     (PyUnicode_IS_COMPACT(op) ||                               \
-      !PyUnicode_IS_READY(op) ||                                \
+     (((PyASCIIObject*)(op))->state.compact ||                  \
+      !((PyASCIIObject*)(op))->state.ready ||                   \
       ((PyASCIIObject*)(op))->state.kind == sizeof(Py_UNICODE) || \
       ((PyASCIIObject*)(op))->state.sidedata))
 
@@ -475,14 +480,16 @@ PyAPI_FUNC(PyObject *) _PyUnicode_Finish(PyObject *unicode);
 
 /* Tauthon: the length in code points of a string with state.lenswap */
 #define _PyUnicode_SWAPPED_LENGTH(op)                          \
-    (PyUnicode_IS_COMPACT(op) ?                                \
+    (((PyASCIIObject *)(op))->state.compact ?                  \
      ((PyCompactUnicodeObject *)(op))->wstr_length :           \
      _PyUnicode_LegacyWstrLength((PyObject *)(op)))
 
 #define PyUnicode_WSTR_LENGTH(op) \
-    (PyUnicode_IS_COMPACT_ASCII(op) || _PyUnicode_LENSWAP(op) ? \
+    ((((PyASCIIObject*)op)->state.ascii &&             \
+      ((PyASCIIObject*)op)->state.compact) ||          \
+     _PyUnicode_LENSWAP(op) ?                          \
      ((PyASCIIObject*)op)->length :                    \
-     PyUnicode_IS_COMPACT(op) ?                        \
+     ((PyASCIIObject*)op)->state.compact ?             \
      ((PyCompactUnicodeObject*)op)->wstr_length :      \
      _PyUnicode_HAS_WSTR(op) &&                        \
      !((PyASCIIObject*)op)->state.sidedata ?           \
