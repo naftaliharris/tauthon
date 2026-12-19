@@ -1,0 +1,3 @@
+For Mac OS X 10.4 and 10.5, the macOS installer links :mod:`_tkinter` with
+the Aqua Tcl/Tk 8.4 that these systems ship, so the build machine no longer
+needs ActiveTcl in ``/Library/Frameworks``.

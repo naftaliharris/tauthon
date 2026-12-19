@@ -23,16 +23,9 @@ so will fetch them from PyPI if necessary.  Since python3 is now used for
 Sphinx, build-installer.py should also be converted to use python3!
 
 For 10.6 or greater deployment targets, build-installer builds and links
-with its own copy of Tcl/Tk 8.6 and the rest of this paragraph does not
-apply.  Otherwise, build-installer requires an installed third-party version
-of Tcl/Tk 8.4 (for OS X 10.4 and 10.5 deployment targets) installed in
-/Library/Frameworks.  For 10.4 or 10.5, the Python built by this script
-when installed will attempt to dynamically link first to Tcl and Tk frameworks
-in /Library/Frameworks if available otherwise fall back to the ones in
-/System/Library/Framework.  For 10.4 or 10.5, we recommend
-installing the most recent ActiveTcl 8.5 or 8.4 version, depending
-on the deployment target.  The actual version linked to depends on the
-path of /Library/Frameworks/{Tcl,Tk}.framework/Versions/Current.
+with its own copy of Tcl/Tk 8.6.  Tk 8.6 and later need 10.6 for Aqua, so
+for 10.4 and 10.5 deployment targets, _tkinter links with the Aqua Tcl/Tk
+8.4 frameworks that these systems ship in /System/Library/Frameworks.
 
 Usage: see USAGE variable in the script.
 """
@@ -589,40 +582,36 @@ def checkEnvironment():
     if int(platform.release().split('.')[0]) < 8:
         fatal("This script should be run on a macOS 10.5 (or later) system")
 
-    # Because we only support dynamic load of only one major/minor version of
-    # Tcl/Tk, if we are not using building and using our own private copy of
-    # Tcl/Tk, ensure:
-    # 1. there is a user-installed framework (usually ActiveTcl) in (or linked
-    #       in) SDKROOT/Library/Frameworks.  As of Python 3.6.5, we no longer
-    #       enforce that the version of the user-installed framework also
-    #       exists in the system-supplied Tcl/Tk frameworks.  Time to support
-    #       Tcl/Tk 8.6 even if Apple does not.
+    # Tk 8.6 and later need macOS 10.6 for Aqua.  For older deployment
+    # targets, link with the Aqua Tcl/Tk 8.4 that Mac OS X 10.4 and 10.5
+    # ship, from the SDK.
     if not internalTk():
         frameworks = {}
         for framework in ['Tcl', 'Tk']:
             fwpth = 'Library/Frameworks/%s.framework/Versions/Current' % framework
+            sysfw = os.path.join(SDKPATH, 'System', fwpth)
             libfw = os.path.join(SDKPATH, fwpth)
             usrfw = os.path.join(os.getenv('HOME'), fwpth)
-            if not os.path.exists(libfw):
-                fatal("Please install a link to a current %s as %s so "
-                        "the user can override the system framework."
-                        % (framework, libfw))
-            frameworks[framework] = os.readlink(libfw)
-            if os.path.exists(usrfw):
-                fatal("Please rename %s to avoid possible dynamic load issues."
-                        % usrfw)
+            if not os.path.exists(sysfw):
+                fatal("The SDK %s has no %s framework" % (SDKPATH, framework))
+            frameworks[framework] = os.readlink(sysfw)
+            # setup.py (in the SDK) or dyld (in $HOME) would pick these
+            for fw in (libfw, usrfw):
+                if os.path.exists(fw):
+                    fatal("Please rename %s to build with the system's %s."
+                            % (fw, framework))
 
         if frameworks['Tcl'] != frameworks['Tk']:
             fatal("The Tcl and Tk frameworks are not the same version.")
 
-        print(" -- Building with external Tcl/Tk %s frameworks"
+        print(" -- Building with the system's Tcl/Tk %s frameworks"
                     % frameworks['Tk'])
 
         # add files to check after build
         EXPECTED_SHARED_LIBS['_tkinter.so'] = [
-                "/Library/Frameworks/Tcl.framework/Versions/%s/Tcl"
+                "/System/Library/Frameworks/Tcl.framework/Versions/%s/Tcl"
                     % frameworks['Tcl'],
-                "/Library/Frameworks/Tk.framework/Versions/%s/Tk"
+                "/System/Library/Frameworks/Tk.framework/Versions/%s/Tk"
                     % frameworks['Tk'],
                 ]
     else:
