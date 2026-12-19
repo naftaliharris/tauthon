@@ -1,0 +1,2 @@
+The macOS installer builds libffi 3.8.3 for _ctypes when the SDK has no
+libffi, as the 10.4u SDK has not.
