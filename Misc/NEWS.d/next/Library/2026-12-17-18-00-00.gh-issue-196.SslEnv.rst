@@ -1,0 +1,3 @@
+With LibreSSL, :meth:`ssl.SSLContext.set_default_verify_paths` and so
+:meth:`~ssl.SSLContext.load_default_certs` use the environment variables
+``SSL_CERT_FILE`` and ``SSL_CERT_DIR``, as with OpenSSL.
