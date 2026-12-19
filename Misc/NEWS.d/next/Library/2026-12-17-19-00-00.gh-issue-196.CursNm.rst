@@ -1,0 +1,3 @@
+With a curses library without ncurses' mouse API, as NetBSD's, the curses
+mouse functions and constants are there as well: they act as ncurses does on
+a terminal without a mouse, and ``window.enclose()`` works.

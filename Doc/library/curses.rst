@@ -356,6 +356,12 @@ The module :mod:`curses` defines the following functions:
    the given window's mouse event mask.  If this function is never called, no mouse
    events are ever reported.
 
+   With a curses library without ncurses' mouse API, as the one of NetBSD,
+   *availmask* is 0, as on a terminal without a mouse.
+
+   .. versionchanged:: 2.8
+      The mouse functions and constants with every curses library.
+
 
 .. function:: napms(ms)
 

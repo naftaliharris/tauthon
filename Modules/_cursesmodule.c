@@ -838,6 +838,22 @@ PyCursesWindow_Enclose(PyCursesWindowObject *self, PyObject *args)
 
     return PyInt_FromLong( wenclose(self->win,y,x) );
 }
+#else
+/* A curses without ncurses' mouse API, as the one of NetBSD: the mouse
+   functions act as ncurses does on a terminal without a mouse, and the
+   mouse constants have ncurses' values, so a program that asks for a mouse
+   runs without one, as elsewhere.  enclose() needs no mouse. */
+static PyObject *
+PyCursesWindow_Enclose(PyCursesWindowObject *self, PyObject *args)
+{
+    int x, y, begy, begx, maxy, maxx;
+    if (!PyArg_ParseTuple(args,"ii;y,x", &y, &x))
+        return NULL;
+    getbegyx(self->win, begy, begx);
+    getmaxyx(self->win, maxy, maxx);
+    return PyInt_FromLong(y >= begy && y < begy + maxy &&
+                          x >= begx && x < begx + maxx);
+}
 #endif
 
 static PyObject *
@@ -1591,9 +1607,7 @@ static PyMethodDef PyCursesWindow_Methods[] = {
     {"deleteln",        (PyCFunction)PyCursesWindow_wdeleteln, METH_NOARGS},
     {"derwin",          (PyCFunction)PyCursesWindow_DerWin, METH_VARARGS},
     {"echochar",        (PyCFunction)PyCursesWindow_EchoChar, METH_VARARGS},
-#ifdef NCURSES_MOUSE_VERSION
     {"enclose",         (PyCFunction)PyCursesWindow_Enclose, METH_VARARGS},
-#endif
     {"erase",           (PyCFunction)PyCursesWindow_werase, METH_NOARGS},
     {"getbegyx",        (PyCFunction)PyCursesWindow_getbegyx, METH_NOARGS},
     {"getbkgd",         (PyCFunction)PyCursesWindow_GetBkgd, METH_NOARGS},
@@ -1858,6 +1872,28 @@ PyCurses_UngetMouse(PyObject *self, PyObject *args)
     event.z = z;
     event.bstate = bstate;
     return PyCursesCheckERR(ungetmouse(&event), "ungetmouse");
+}
+#else
+static PyObject *
+PyCurses_GetMouse(PyObject *self)
+{
+    PyCursesInitialised;
+    PyErr_SetString(PyCursesError, "getmouse() returned ERR");
+    return NULL;
+}
+
+static PyObject *
+PyCurses_UngetMouse(PyObject *self, PyObject *args)
+{
+    short id;
+    int x, y, z;
+    unsigned long bstate;
+
+    PyCursesInitialised;
+    if (!PyArg_ParseTuple(args, "hiiik", &id, &x, &y, &z, &bstate))
+        return NULL;
+    PyErr_SetString(PyCursesError, "ungetmouse() returned ERR");
+    return NULL;
 }
 #endif
 
@@ -2222,6 +2258,28 @@ PyCurses_MouseMask(PyObject *self, PyObject *args)
     availmask = mousemask((mmask_t)newmask, &oldmask);
     return Py_BuildValue("(kk)",
                          (unsigned long)availmask, (unsigned long)oldmask);
+}
+#else
+static PyObject *
+PyCurses_MouseInterval(PyObject *self, PyObject *args)
+{
+    int interval;
+    PyCursesInitialised;
+
+    if (!PyArg_ParseTuple(args,"i;interval",&interval))
+        return NULL;
+    Py_RETURN_NONE;
+}
+
+static PyObject *
+PyCurses_MouseMask(PyObject *self, PyObject *args)
+{
+    unsigned long newmask;
+
+    PyCursesInitialised;
+    if (!PyArg_ParseTuple(args,"k;mousemask",&newmask))
+        return NULL;
+    return Py_BuildValue("(kk)", 0UL, 0UL);     /* no mouse events */
 }
 #endif
 
@@ -2706,10 +2764,8 @@ static PyMethodDef PyCurses_methods[] = {
 #endif
     {"flash",               (PyCFunction)PyCurses_flash, METH_NOARGS},
     {"flushinp",            (PyCFunction)PyCurses_flushinp, METH_NOARGS},
-#ifdef NCURSES_MOUSE_VERSION
     {"getmouse",            (PyCFunction)PyCurses_GetMouse, METH_NOARGS},
     {"ungetmouse",          (PyCFunction)PyCurses_UngetMouse, METH_VARARGS},
-#endif
 #ifdef getsyx
     {"getsyx",              (PyCFunction)PyCurses_getsyx, METH_NOARGS},
 #endif
@@ -2733,10 +2789,8 @@ static PyMethodDef PyCurses_methods[] = {
     {"killchar",            (PyCFunction)PyCurses_KillChar, METH_NOARGS},
     {"longname",            (PyCFunction)PyCurses_longname, METH_NOARGS},
     {"meta",                (PyCFunction)PyCurses_Meta, METH_VARARGS},
-#ifdef NCURSES_MOUSE_VERSION
     {"mouseinterval",       (PyCFunction)PyCurses_MouseInterval, METH_VARARGS},
     {"mousemask",           (PyCFunction)PyCurses_MouseMask, METH_VARARGS},
-#endif
     {"napms",               (PyCFunction)PyCurses_Napms, METH_VARARGS},
     {"newpad",              (PyCFunction)PyCurses_NewPad, METH_VARARGS},
     {"newwin",              (PyCFunction)PyCurses_NewWindow, METH_VARARGS},
@@ -2910,6 +2964,26 @@ init_curses(void)
 
     SetDictInt("ALL_MOUSE_EVENTS",         ALL_MOUSE_EVENTS);
     SetDictInt("REPORT_MOUSE_POSITION",    REPORT_MOUSE_POSITION);
+#else
+    {
+        /* ncurses' values: five bits for each button, then the modifiers */
+        static const char *const events[] = {"RELEASED", "PRESSED",
+            "CLICKED", "DOUBLE_CLICKED", "TRIPLE_CLICKED"};
+        char name[32];
+        int button, i;
+
+        for (button = 1; button <= 4; button++)
+            for (i = 0; i < 5; i++) {
+                PyOS_snprintf(name, sizeof(name), "BUTTON%d_%s",
+                              button, events[i]);
+                SetDictInt(name, 1L << ((button - 1) * 5 + i));
+            }
+        SetDictInt("BUTTON_CTRL",              1L << 25);
+        SetDictInt("BUTTON_SHIFT",             1L << 26);
+        SetDictInt("BUTTON_ALT",               1L << 27);
+        SetDictInt("REPORT_MOUSE_POSITION",    1L << 28);
+        SetDictInt("ALL_MOUSE_EVENTS",         (1L << 28) - 1);
+    }
 #endif
     /* Now set everything up for KEY_ variables */
     {
