@@ -1,0 +1,4 @@
+Add the *user*, *group*, *extra_groups* and *umask* parameters of
+:class:`subprocess.Popen` from Python 3.9, *pipesize* with
+:data:`fcntl.F_GETPIPE_SZ` and :data:`fcntl.F_SETPIPE_SZ` from 3.10, and
+*process_group* from 3.11.
