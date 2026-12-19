@@ -300,9 +300,9 @@ def library_recipes():
 
     result.extend([
           dict(
-              name="NCurses 5.9",
-              url="http://ftp.gnu.org/pub/gnu/ncurses/ncurses-5.9.tar.gz",
-              checksum='8cb9c412e5f2d96bc6f459aa8c6282a1',
+              name="NCurses 6.6",
+              url="https://ftp.gnu.org/gnu/ncurses/ncurses-6.6.tar.gz",
+              checksum="355b4cbbed880b0381a04c46617b7656e362585d52e9cf84a67e2009b749ff11",
               configure_pre=[
                   "--enable-widec",
                   "--without-cxx",
@@ -322,10 +322,6 @@ def library_recipes():
                   "--with-default-terminfo-dir=/usr/share/terminfo",
                   "--libdir=/Library/Frameworks/Python.framework/Versions/%s/lib"%(getVersion(),),
               ],
-              patchscripts=[
-                  ("ftp://invisible-island.net/ncurses//5.9/ncurses-5.9-20120616-patch.sh.bz2",
-                   "f54bf02a349f96a7c4f0d00922f3a0d4"),
-                   ],
               useLDFlags=False,
               install='make && make install DESTDIR=%s && cd %s/usr/local/lib && ln -fs ../../../Library/Frameworks/Python.framework/Versions/%s/lib/lib* .'%(
                   shellQuote(os.path.join(WORKDIR, 'libraries')),
@@ -334,24 +330,23 @@ def library_recipes():
                   ),
           ),
           dict(
-              name="SQLite 3.31.1",
-              url="https://sqlite.org/2020/sqlite-autoconf-3310100.tar.gz",
-              checksum='2d0a553534c521504e3ac3ad3b90f125',
+              name="SQLite 3.55.0",
+              url="https://www.sqlite.org/2026/sqlite-autoconf-3550000.tar.gz",
+              checksum="1d9c4569215c99f8e8e1c4a8aa405a89105de45bb1ce010a6bfba9dfa74049e8",
               extra_cflags=('-Os '
                             '-DSQLITE_ENABLE_FTS5 '
                             '-DSQLITE_ENABLE_FTS4 '
                             '-DSQLITE_ENABLE_FTS3_PARENTHESIS '
-                            '-DSQLITE_ENABLE_JSON1 '
                             '-DSQLITE_ENABLE_RTREE '
                             '-DSQLITE_TCL=0 '
                  '%s' % ('','-DSQLITE_WITHOUT_ZONEMALLOC ')[LT_10_5]),
               configure_pre=[
                   '--enable-threadsafe',
-                  '--enable-shared=no',
-                  '--enable-static=yes',
                   '--disable-readline',
                   '--disable-dependency-tracking',
-              ]
+              ],
+              install="make && ranlib libsqlite3.a && make install DESTDIR=%s"%(
+                  shellQuote(os.path.join(WORKDIR, 'libraries')),),
           ),
         ])
 
@@ -401,13 +396,17 @@ def library_recipes():
     if not PYTHON_3:
         result.extend([
           dict(
-              name="Sleepycat DB 4.7.25",
-              url="http://download.oracle.com/berkeley-db/db-4.7.25.tar.gz",
-              checksum='ec2b87e833779681a0c3a814aa71359e',
+              name="Sleepycat DB 5.3.28",
+              url="http://download.oracle.com/berkeley-db/db-5.3.28.tar.gz",
+              checksum="e0a992d740709892e81f9d93f06daf305cf73fb81b545afe72478043172c3628",
+              patchlevel='0',
+              patches=[
+                  "db-5.3.28-clang.patch",
+                   ],
               buildDir="build_unix",
               configure="../dist/configure",
               configure_pre=[
-                  '--includedir=/usr/local/include/db4',
+                  '--includedir=/usr/local/include/db5',
               ]
           ),
         ])
