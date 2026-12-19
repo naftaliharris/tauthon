@@ -1138,6 +1138,8 @@ class PyUnicodeObjectPtr(PyObjectPtr):
                 compact = self._gdbval.cast(
                     gdb.lookup_type('PyCompactUnicodeObject').pointer())
                 field_str = compact + 1
+                if int(state['lenswap']):
+                    field_length = long(compact.dereference()['wstr_length'])
             else:
                 field_str = ascii['wstr']
             kind = int(state['kind'])
@@ -1147,9 +1149,9 @@ class PyUnicodeObjectPtr(PyObjectPtr):
             Py_UNICODEs = [int(field_str[i]) for i in safe_range(field_length)]
         else:
             field_str = ascii['wstr']
-            # A ready string has its length in code points, so the number of
-            # code units is not known
-            units = not int(state['ready'])
+            # A ready string without state.lenswap has its length in code
+            # points, so the number of code units is not known
+            units = (not int(state['ready']) or int(state['lenswap']))
             Py_UNICODEs = []
             i = 0
             limit = safety_limit(field_length)
