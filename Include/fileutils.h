@@ -16,6 +16,8 @@ PyAPI_FUNC(int) _Py_set_inheritable_async_safe(int fd, int inheritable,
 PyAPI_FUNC(Py_ssize_t) _Py_write_noraise(int fd, const void *buf,
                                          size_t count);
 
+PyAPI_FUNC(void) _Py_closerange(int first, int last);
+
 #ifdef __cplusplus
 }
 #endif

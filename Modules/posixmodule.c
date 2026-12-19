@@ -6853,7 +6853,7 @@ _fdwalk_close_func(void *lohi, int fd)
 #endif /* HAVE_FDWALK */
 
 /* Closes all file descriptors in [first, last], ignoring errors. */
-static void
+void
 _Py_closerange(int first, int last)
 {
     first = Py_MAX(first, 0);
