@@ -1,0 +1,3 @@
+On OpenBSD, ``_ctypes`` is built with the system's libffi, as on macOS.
+No libffi release builds with OpenBSD's make yet or has closures under its
+W^X, so every :mod:`ctypes` callback raised :exc:`MemoryError` there.

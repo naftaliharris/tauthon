@@ -1,0 +1,2 @@
+The bundled libffi is private to ``_ctypes``, so that :mod:`ctypes` works in
+a process that has loaded another libffi first, as programs with GLib do.

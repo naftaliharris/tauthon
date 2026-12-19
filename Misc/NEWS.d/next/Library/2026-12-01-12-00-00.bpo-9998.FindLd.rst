@@ -1,0 +1,3 @@
+:func:`ctypes.util.find_library` also asks the linker, with the directories
+of ``LD_LIBRARY_PATH``, so that it finds libraries there and on systems
+without ``ldconfig -p`` and without a C compiler.

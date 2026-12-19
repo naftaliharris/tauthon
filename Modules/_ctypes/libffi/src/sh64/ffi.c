@@ -1,6 +1,6 @@
 /* -----------------------------------------------------------------------
    ffi.c - Copyright (c) 2003, 2004, 2006, 2007, 2012 Kaz Kojima
-           Copyright (c) 2008 Anthony Green
+           Copyright (c) 2008, 2026 Anthony Green
    
    SuperH SHmedia Foreign Function Interface 
 
@@ -166,6 +166,11 @@ ffi_status ffi_prep_cif_machdep(ffi_cif *cif)
   freg = 0;
   cif->flags2 = 0;
 
+  /* ffi_prep_args stores the struct return address in a whole 64-bit
+     slot; ffi_prep_cif only counted sizeof (void *) for it.  */
+  if (greg)
+    cif->bytes += sizeof (UINT64) - sizeof (void *);
+
   for (i = j = 0; i < cif->nargs; i++)
     {
       type = (cif->arg_types)[i]->type;
@@ -200,9 +205,11 @@ ffi_status ffi_prep_cif_machdep(ffi_cif *cif)
 	      
 	default:
 	  size = (cif->arg_types)[i]->size;
-	  if (size < sizeof (UINT64))
-	    cif->bytes += sizeof (UINT64) - size;
 	  n = (size + sizeof (UINT64) - 1) / sizeof (UINT64);
+	  /* ffi_prep_args advances N whole 64-bit slots for this argument,
+	     whatever its size; ffi_prep_cif only rounded it up to
+	     FFI_SIZEOF_ARG, so account for the rest here.  */
+	  cif->bytes += n * sizeof (UINT64) - size;
 	  if (greg >= NGREGARG)
 	    continue;
 	  else if (greg + n - 1 >= NGREGARG)
@@ -332,7 +339,7 @@ ffi_prep_closure_loc (ffi_closure *closure,
   closure->user_data = user_data;
 
   /* Flush the icache.  */
-  asm volatile ("ocbwb %0,0; synco; icbi %1,0; synci" : : "r" (tramp),
+  __asm__ volatile ("ocbwb %0,0; synco; icbi %1,0; synci" : : "r" (tramp),
 		"r"(codeloc));
 
   return FFI_OK;

@@ -81,6 +81,27 @@ class PythonAPITestCase(unittest.TestCase):
         # not enough arguments
         self.assertRaises(TypeError, PyOS_snprintf, buf)
 
+    def test_PyOS_snprintf_promotions(self):
+        # the arguments beyond argtypes get C's default argument promotions,
+        # as the function reads them, float as double and the small integer
+        # types as int
+        PyOS_snprintf = pythonapi.PyOS_snprintf
+        PyOS_snprintf.argtypes = POINTER(c_char), c_size_t, c_char_p
+
+        buf = c_buffer(256)
+        for fmt, arg, expected in [('%d', c_byte(-5), '-5'),
+                                   ('%d', c_ubyte(250), '250'),
+                                   ('%d', c_short(-1234), '-1234'),
+                                   ('%d', c_ushort(65535), '65535'),
+                                   ('%d', c_bool(True), '1'),
+                                   ('%c', c_char('x'), 'x'),
+                                   ('%.2f', c_float(2.5), '2.50'),
+                                   ('%.2f', c_double(-2.5), '-2.50'),
+                                   ('%d', c_int(-7), '-7'),
+                                   ('%ld', c_long(-7), '-7')]:
+            PyOS_snprintf(buf, sizeof(buf), fmt + ' %d', arg, 42)
+            self.assertEqual(buf.value, expected + ' 42')
+
     def test_pyobject_repr(self):
         self.assertEqual(repr(py_object()), "py_object(<NULL>)")
         self.assertEqual(repr(py_object(42)), "py_object(42)")

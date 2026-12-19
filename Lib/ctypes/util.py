@@ -52,6 +52,30 @@ elif os.name == "posix":
     # Andreas Degert's find functions, using gcc, /sbin/ldconfig, objdump
     import re, tempfile, errno
 
+    def _is_elf(filename):
+        "Return True if the given file is an ELF file"
+        elf_header = b'\x7fELF'
+        try:
+            with open(filename, 'rb') as thefile:
+                return thefile.read(4) == elf_header
+        except IOError as e:
+            if e.errno != errno.ENOENT:
+                raise
+            return False
+
+    def _elf_target(filename):
+        # The ELF class, byte order, machine and flags of the file, which
+        # together tell the ABI it was built for.
+        try:
+            with open(filename, 'rb') as f:
+                header = f.read(52)
+        except IOError:
+            return None
+        if len(header) < 52 or header[:4] != b'\x7fELF':
+            return None
+        flags = 36 if header[4] == b'\x01' else 48
+        return header[4:6] + header[18:20] + header[flags:flags + 4]
+
     def _findLib_gcc(name):
         # Run GCC's linker with the -t (aka --trace) option and examine the
         # library name it prints out. The GCC command will fail because we
@@ -75,10 +99,17 @@ elif os.name == "posix":
                 # the normal behaviour of GCC if linking fails
                 if e.errno != errno.ENOENT:
                     raise
-        res = re.search(expr, trace)
+        res = re.findall(expr, trace)
         if not res:
             return None
-        return res.group(0)
+
+        for file in res:
+            # Check if the given file is an elf file: gcc can report
+            # some files that are linker scripts and not actual
+            # shared objects. See bpo-41976 for more details
+            if not _is_elf(file):
+                continue
+            return file
 
 
     if sys.platform == "sunos5":
@@ -235,8 +266,44 @@ elif os.name == "posix":
                 return None
             return res.group(1)
 
+        def _findLib_ld(name):
+            # See issue #9998 for why this is needed
+            expr = r'[^\(\)\s]*lib%s\.[^\(\)\s]*' % re.escape(name)
+            cmd = ['ld', '-t']
+            libpath = os.environ.get('LD_LIBRARY_PATH')
+            if libpath:
+                # ld skips libraries that are not for its default target,
+                # such as those of a 32-bit interpreter on a 64-bit system.
+                # Look for this interpreter's as the dynamic loader does.
+                target = _elf_target(sys.executable)
+                for d in libpath.split(':'):
+                    cmd.extend(['-L', d])
+                    file = os.path.join(d, 'lib%s.so' % name)
+                    if target and _elf_target(file) == target:
+                        return file
+            cmd.extend(['-o', os.devnull, '-l%s' % name])
+            result = None
+            try:
+                p = subprocess.Popen(cmd, stdout=subprocess.PIPE,
+                                     stderr=subprocess.PIPE,
+                                     universal_newlines=True)
+                out, _ = p.communicate()
+                res = re.findall(expr, out)
+                for file in res:
+                    # Check if the given file is an elf file: gcc can report
+                    # some files that are linker scripts and not actual
+                    # shared objects. See bpo-41976 for more details
+                    if not _is_elf(file):
+                        continue
+                    return file
+            except Exception:
+                pass  # result will be None
+            return result
+
         def find_library(name):
-            return _findSoname_ldconfig(name) or _get_soname(_findLib_gcc(name))
+            # See issue #9998
+            return _findSoname_ldconfig(name) or \
+                   _get_soname(_findLib_gcc(name)) or _get_soname(_findLib_ld(name))
 
 ################################################################
 # test code

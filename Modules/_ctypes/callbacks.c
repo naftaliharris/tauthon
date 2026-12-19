@@ -495,16 +495,25 @@ CThunkObject *_ctypes_alloc_callback(PyObject *callable,
         PyErr_Format(PyExc_NotImplementedError, "ffi_prep_closure_loc() is missing");
         goto error;
 #else // USING_APPLE_OS_LIBFFI && defined(__arm64__)
-#   ifdef MACOSX
+#   if defined(__clang__) || defined(MACOSX)
         #pragma clang diagnostic push
         #pragma clang diagnostic ignored "-Wdeprecated-declarations"
+#   endif
+#   if defined(__GNUC__) \
+        && (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 6))
+        #pragma GCC diagnostic push
+        #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
 #   endif
 #   if !defined(MS_WIN32)
         result = ffi_prep_closure(p->pcl_write, &p->cif, closure_fcn, p);
 #   endif
 
-#   ifdef MACOSX
+#   if defined(__clang__) || defined(MACOSX)
         #pragma clang diagnostic pop
+#   endif
+#   if defined(__GNUC__) \
+        && (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 6))
+        #pragma GCC diagnostic pop
 #   endif
 
 #endif // USING_APPLE_OS_LIBFFI && defined(__arm64__)

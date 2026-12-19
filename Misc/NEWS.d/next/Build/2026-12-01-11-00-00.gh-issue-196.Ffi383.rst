@@ -1,0 +1,3 @@
+The bundled libffi is updated from 3.1 to 3.8.3 and built with its own
+configure and makefiles. ``_ctypes`` builds again on ppc64 and ppc64el with
+GCC 14, and passes structures by value correctly on aarch64.

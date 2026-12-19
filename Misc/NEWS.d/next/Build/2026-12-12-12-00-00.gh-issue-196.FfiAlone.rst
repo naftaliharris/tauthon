@@ -1,0 +1,6 @@
+When ``_ctypes`` is built with the bundled libffi (no ``--with-system-ffi``),
+setup.py no longer adds the system's ``ffi.h`` directory and ``-lffi``, so
+``_ctypes`` does not link a second libffi.  The ``HAVE_FFI_*`` macros come
+from the bundled libffi's header, so callbacks use ``ffi_prep_closure_loc()``
+again, as before the backport of bpo-41100, also where no libffi headers are
+installed.
