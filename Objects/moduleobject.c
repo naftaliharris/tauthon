@@ -202,6 +202,86 @@ module_repr(PyModuleObject *m)
     return PyString_FromFormat("<module '%s' from '%s'>", name, filename);
 }
 
+/* PEP 562: a name the module does not have goes to its __getattr__, if it
+   defines one.  Without it the AttributeError stays as it is.
+   For a str name this does the steps of PyObject_GenericGetAttr() itself,
+   with the module's dict as the instance dict.  So the type is asked only
+   once, and a missing name goes to __getattr__ without first checking the
+   kind of the AttributeError, which is slow in Python 2. */
+static PyObject *
+module_getattro(PyModuleObject *m, PyObject *name)
+{
+    static PyObject *getattr_str = NULL;
+    PyObject *descr, *attr, *getattr;
+    descrgetfunc f = NULL;
+
+    if (getattr_str == NULL) {
+        getattr_str = PyString_InternFromString("__getattr__");
+        if (getattr_str == NULL)
+            return NULL;
+    }
+#ifdef Py_USING_UNICODE
+    /* as PyObject_GetAttr() does, for direct calls with a unicode name */
+    if (PyUnicode_Check(name)) {
+        name = _PyUnicode_AsDefaultEncodedString(name, NULL);
+        if (name == NULL)
+            return NULL;
+    }
+#endif
+    /* other names raise a TypeError, and without a dict there is no
+       __getattr__ */
+    if (!PyString_Check(name) || m->md_dict == NULL)
+        return PyObject_GenericGetAttr((PyObject *)m, name);
+    descr = _PyType_Lookup(Py_TYPE(m), name);
+    if (descr == NULL) {
+        attr = PyDict_GetItem(m->md_dict, name);
+        if (attr != NULL) {
+            Py_INCREF(attr);
+            return attr;
+        }
+        getattr = PyDict_GetItem(m->md_dict, getattr_str);
+        if (getattr == NULL || getattr == Py_None) {
+            PyErr_Format(PyExc_AttributeError,
+                         "'%.50s' object has no attribute '%.400s'",
+                         Py_TYPE(m)->tp_name, PyString_AS_STRING(name));
+            return NULL;
+        }
+        /* the call may remove __getattr__ from the module */
+        Py_INCREF(getattr);
+    }
+    else {
+        /* the dict lookup may run code that removes descr from the type */
+        Py_INCREF(descr);
+        if (PyType_HasFeature(Py_TYPE(descr), Py_TPFLAGS_HAVE_CLASS))
+            f = Py_TYPE(descr)->tp_descr_get;
+        if (f == NULL || !PyDescr_IsData(descr)) {
+            attr = PyDict_GetItem(m->md_dict, name);
+            if (attr != NULL) {
+                Py_INCREF(attr);
+                Py_DECREF(descr);
+                return attr;
+            }
+            if (f == NULL)
+                return descr;
+        }
+        attr = f(descr, (PyObject *)m, (PyObject *)Py_TYPE(m));
+        Py_DECREF(descr);
+        if (attr != NULL)
+            return attr;
+        getattr = PyDict_GetItem(m->md_dict, getattr_str);
+        /* at shutdown, _PyModule_Clear() sets the module's names to None */
+        if (getattr == NULL || getattr == Py_None ||
+            !PyErr_ExceptionMatches(PyExc_AttributeError))
+            return NULL;
+        /* clearing the error and the call may remove __getattr__ */
+        Py_INCREF(getattr);
+        PyErr_Clear();
+    }
+    attr = PyObject_CallFunctionObjArgs(getattr, name, NULL);
+    Py_DECREF(getattr);
+    return attr;
+}
+
 /* We only need a traverse function, no clear function: If the module
    is in a cycle, md_dict will be cleared as well, which will break
    the cycle. */
@@ -235,7 +315,7 @@ PyTypeObject PyModule_Type = {
     0,                                          /* tp_hash */
     0,                                          /* tp_call */
     0,                                          /* tp_str */
-    PyObject_GenericGetAttr,                    /* tp_getattro */
+    (getattrofunc)module_getattro,              /* tp_getattro */
     PyObject_GenericSetAttr,                    /* tp_setattro */
     0,                                          /* tp_as_buffer */
     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC |

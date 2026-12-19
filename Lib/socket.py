@@ -49,39 +49,57 @@ from _socket import *
 from functools import partial
 from types import MethodType
 
-try:
-    import _ssl
-except ImportError:
-    # no SSL support
-    pass
-else:
-    def ssl(sock, keyfile=None, certfile=None):
-        # we do an internal import here because the ssl
-        # module imports the socket module
-        import ssl as _realssl
-        warnings.warn("socket.ssl() is deprecated.  Use ssl.wrap_socket() instead.",
-                      DeprecationWarning, stacklevel=2)
-        return _realssl.sslwrap_simple(sock, keyfile, certfile)
+# socket keeps these names of _ssl for compatibility since Python 2.6.
+# _ssl loads OpenSSL, which most programs that use sockets do not need, so
+# they are imported when they are first used (PEP 562).  Without SSL
+# support they are missing.
+_ssl_names = frozenset([
+    '_ssl', 'ssl', 'sslerror', 'RAND_add', 'RAND_status', 'RAND_egd',
+    'SSL_ERROR_ZERO_RETURN', 'SSL_ERROR_WANT_READ', 'SSL_ERROR_WANT_WRITE',
+    'SSL_ERROR_WANT_X509_LOOKUP', 'SSL_ERROR_SYSCALL', 'SSL_ERROR_SSL',
+    'SSL_ERROR_WANT_CONNECT', 'SSL_ERROR_EOF', 'SSL_ERROR_INVALID_ERROR_CODE'])
 
-    # we need to import the same constants we used to...
-    from _ssl import SSLError as sslerror
-    from _ssl import \
-         RAND_add, \
-         RAND_status, \
-         SSL_ERROR_ZERO_RETURN, \
-         SSL_ERROR_WANT_READ, \
-         SSL_ERROR_WANT_WRITE, \
-         SSL_ERROR_WANT_X509_LOOKUP, \
-         SSL_ERROR_SYSCALL, \
-         SSL_ERROR_SSL, \
-         SSL_ERROR_WANT_CONNECT, \
-         SSL_ERROR_EOF, \
-         SSL_ERROR_INVALID_ERROR_CODE
-    try:
-        from _ssl import RAND_egd
-    except ImportError:
-        # LibreSSL does not provide RAND_egd
-        pass
+def _ssl_wrap(sock, keyfile=None, certfile=None):
+    # we do an internal import here because the ssl
+    # module imports the socket module
+    import ssl as _realssl
+    warnings.warn("socket.ssl() is deprecated.  Use ssl.wrap_socket() instead.",
+                  DeprecationWarning, stacklevel=2)
+    return _realssl.sslwrap_simple(sock, keyfile, certfile)
+_ssl_wrap.__name__ = 'ssl'
+
+def __getattr__(name):
+    "Import the names of _ssl when they are first used."
+    # _ssl_names is None when the module is cleared at shutdown
+    if _ssl_names and name in _ssl_names:
+        try:
+            import _ssl
+        except ImportError:
+            pass
+        else:
+            if name == '_ssl':
+                value = _ssl
+            elif name == 'ssl':
+                value = _ssl_wrap
+            elif name == 'sslerror':
+                value = _ssl.SSLError
+            else:
+                # RAND_egd is missing with OpenSSL 1.1 and later and with
+                # LibreSSL
+                value = getattr(_ssl, name, None)
+            if value is not None:
+                globals()[name] = value
+                return value
+    raise AttributeError("'module' object has no attribute '%s'" % name)
+
+def __dir__():
+    "List the names of the module and of _ssl."
+    for name in _ssl_names:
+        try:
+            __getattr__(name)
+        except AttributeError:
+            pass
+    return list(globals())
 
 import os, sys, warnings
 

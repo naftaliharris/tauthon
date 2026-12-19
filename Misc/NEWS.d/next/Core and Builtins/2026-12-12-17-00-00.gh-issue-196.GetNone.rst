@@ -1,0 +1,3 @@
+A module ``__getattr__`` or ``__dir__`` that the clearing of the module at
+shutdown has set to None is ignored, so that a missing name raises
+:exc:`AttributeError` and not :exc:`TypeError`.

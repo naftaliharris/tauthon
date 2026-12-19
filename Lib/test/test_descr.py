@@ -5004,6 +5004,13 @@ order (MRO) for bases """
 
         self.assertRaises(AttributeError, getattr, EvilGetattribute(), "attr")
 
+        class HashGetattribute(object):
+            # the wrapper of another slot is called, not taken as getattro
+            __getattribute__ = object.__hash__
+            def __getattr__(self, name):
+                return name
+        self.assertRaises(TypeError, getattr, HashGetattribute(), "attr")
+
     def test_type___getattribute__(self):
         self.assertRaises(TypeError, type.__getattribute__, list, type)
 

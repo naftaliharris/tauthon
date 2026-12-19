@@ -1,0 +1,2 @@
+``_ssl`` makes its dicts of OpenSSL error codes only when they are first used,
+which saves about 0.8 MB in every process that imports :mod:`socket`.

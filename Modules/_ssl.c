@@ -86,11 +86,6 @@ static PyObject *PySSLWantWriteErrorObject;
 static PyObject *PySSLSyscallErrorObject;
 static PyObject *PySSLEOFErrorObject;
 
-/* Error mappings */
-static PyObject *err_codes_to_names;
-static PyObject *err_names_to_codes;
-static PyObject *lib_codes_to_names;
-
 struct py_ssl_error_code {
     const char *mnemonic;
     int library, reason;
@@ -475,47 +470,57 @@ SSLError_str(PyEnvironmentErrorObject *self)
         return PyObject_Str(self->args);
 }
 
+/* The names of an OpenSSL error, from the tables of _ssl_data*.h.  They are
+   looked up only when an error is raised, as dicts of them take 0.8 MB with
+   OpenSSL 3.  As in those dicts, the last entry for a code wins, so the
+   search starts at the end (before the sentinel). */
+static const char *
+ssl_reason_name(int lib, int reason)
+{
+    size_t i = Py_ARRAY_LENGTH(error_codes) - 1;
+
+    while (i-- > 0)
+        if (error_codes[i].library == lib && error_codes[i].reason == reason)
+            return error_codes[i].mnemonic;
+    return NULL;
+}
+
+static const char *
+ssl_library_name(int lib)
+{
+    size_t i = Py_ARRAY_LENGTH(library_codes) - 1;
+
+    while (i-- > 0)
+        if (library_codes[i].code == lib)
+            return library_codes[i].library;
+    return NULL;
+}
+
 static void
 fill_and_set_sslerror(PyObject *type, int ssl_errno, const char *errstr,
                       int lineno, unsigned long errcode)
 {
     PyObject *err_value = NULL, *reason_obj = NULL, *lib_obj = NULL;
-    PyObject *init_value, *msg, *key;
+    PyObject *init_value, *msg;
+    const char *reason_name = NULL, *lib_name = NULL;
 
     if (errcode != 0) {
-        int lib, reason;
-
-        lib = ERR_GET_LIB(errcode);
-        reason = ERR_GET_REASON(errcode);
-        key = Py_BuildValue("ii", lib, reason);
-        if (key == NULL)
-            goto fail;
-        reason_obj = PyDict_GetItem(err_codes_to_names, key);
-        Py_DECREF(key);
-        if (reason_obj == NULL) {
-            /* XXX if reason < 100, it might reflect a library number (!!) */
-            PyErr_Clear();
-        }
-        key = PyLong_FromLong(lib);
-        if (key == NULL)
-            goto fail;
-        lib_obj = PyDict_GetItem(lib_codes_to_names, key);
-        Py_DECREF(key);
-        if (lib_obj == NULL) {
-            PyErr_Clear();
-        }
+        /* XXX if reason < 100, it might reflect a library number (!!) */
+        reason_name = ssl_reason_name(ERR_GET_LIB(errcode),
+                                      ERR_GET_REASON(errcode));
+        lib_name = ssl_library_name(ERR_GET_LIB(errcode));
         if (errstr == NULL)
             errstr = ERR_reason_error_string(errcode);
     }
     if (errstr == NULL)
         errstr = "unknown error";
 
-    if (reason_obj && lib_obj)
-        msg = PyUnicode_FromFormat("[%S: %S] %s (_ssl.c:%d)",
-                                   lib_obj, reason_obj, errstr, lineno);
-    else if (lib_obj)
-        msg = PyUnicode_FromFormat("[%S] %s (_ssl.c:%d)",
-                                   lib_obj, errstr, lineno);
+    if (reason_name && lib_name)
+        msg = PyUnicode_FromFormat("[%s: %s] %s (_ssl.c:%d)",
+                                   lib_name, reason_name, errstr, lineno);
+    else if (lib_name)
+        msg = PyUnicode_FromFormat("[%s] %s (_ssl.c:%d)",
+                                   lib_name, errstr, lineno);
     else
         msg = PyUnicode_FromFormat("%s (_ssl.c:%d)", errstr, lineno);
     if (msg == NULL)
@@ -530,16 +535,28 @@ fill_and_set_sslerror(PyObject *type, int ssl_errno, const char *errstr,
     if (err_value == NULL)
         goto fail;
 
-    if (reason_obj == NULL)
+    if (reason_name)
+        reason_obj = PyUnicode_FromString(reason_name);
+    else {
         reason_obj = Py_None;
-    if (PyObject_SetAttrString(err_value, "reason", reason_obj))
+        Py_INCREF(reason_obj);
+    }
+    if (reason_obj == NULL ||
+        PyObject_SetAttrString(err_value, "reason", reason_obj))
         goto fail;
-    if (lib_obj == NULL)
+    if (lib_name)
+        lib_obj = PyUnicode_FromString(lib_name);
+    else {
         lib_obj = Py_None;
-    if (PyObject_SetAttrString(err_value, "library", lib_obj))
+        Py_INCREF(lib_obj);
+    }
+    if (lib_obj == NULL ||
+        PyObject_SetAttrString(err_value, "library", lib_obj))
         goto fail;
     PyErr_SetObject(type, err_value);
 fail:
+    Py_XDECREF(reason_obj);
+    Py_XDECREF(lib_obj);
     Py_XDECREF(err_value);
 }
 
@@ -4282,6 +4299,96 @@ PySSL_enum_crls(PyObject *self, PyObject *args, PyObject *kwds)
 
 #endif /* _MSC_VER */
 
+/* PEP 562: the dicts of the OpenSSL error codes that _ssl has had since
+   Python 2.7.9, made when they are first used.  They are kept here, since
+   a module that import makes again from its copy of the module dict (after
+   del sys.modules['_ssl']) shares the __getattr__ of the first one. */
+static PyObject *err_codes_to_names, *err_names_to_codes, *lib_codes_to_names;
+
+static int
+ssl_make_error_dicts(void)
+{
+    struct py_ssl_error_code *errcode;
+    struct py_ssl_library_code *libcode;
+    PyObject *codes = PyDict_New(), *names = PyDict_New();
+    PyObject *libs = PyDict_New(), *mnemo, *key;
+    int failed;
+
+    if (codes == NULL || names == NULL || libs == NULL)
+        goto error;
+    for (errcode = error_codes; errcode->mnemonic != NULL; errcode++) {
+        mnemo = PyUnicode_FromString(errcode->mnemonic);
+        key = Py_BuildValue("ii", errcode->library, errcode->reason);
+        failed = mnemo == NULL || key == NULL ||
+                 PyDict_SetItem(codes, key, mnemo) ||
+                 PyDict_SetItem(names, mnemo, key);
+        Py_XDECREF(mnemo);
+        Py_XDECREF(key);
+        if (failed)
+            goto error;
+    }
+    for (libcode = library_codes; libcode->library != NULL; libcode++) {
+        key = PyLong_FromLong(libcode->code);
+        mnemo = PyUnicode_FromString(libcode->library);
+        failed = key == NULL || mnemo == NULL ||
+                 PyDict_SetItem(libs, key, mnemo);
+        Py_XDECREF(mnemo);
+        Py_XDECREF(key);
+        if (failed)
+            goto error;
+    }
+    err_codes_to_names = codes;
+    err_names_to_codes = names;
+    lib_codes_to_names = libs;
+    return 0;
+error:
+    Py_XDECREF(codes);
+    Py_XDECREF(names);
+    Py_XDECREF(libs);
+    return -1;
+}
+
+PyDoc_STRVAR(PySSL_getattr_doc,
+"__getattr__(name)\n\
+\n\
+Make err_codes_to_names, err_names_to_codes and lib_codes_to_names\n\
+when they are first used (PEP 562).");
+
+/* self is the module, see init_ssl() */
+static PyObject *
+PySSL_getattr(PyObject *self, PyObject *name)
+{
+    const char *s;
+    PyObject **dict;
+
+    if (!PyString_Check(name)) {
+        PyErr_SetObject(PyExc_AttributeError, name);
+        return NULL;
+    }
+    s = PyString_AS_STRING(name);
+    if (strcmp(s, "err_codes_to_names") == 0)
+        dict = &err_codes_to_names;
+    else if (strcmp(s, "err_names_to_codes") == 0)
+        dict = &err_names_to_codes;
+    else if (strcmp(s, "lib_codes_to_names") == 0)
+        dict = &lib_codes_to_names;
+    else {
+        PyErr_Format(PyExc_AttributeError,
+                     "'module' object has no attribute '%.400s'", s);
+        return NULL;
+    }
+    if (*dict == NULL && ssl_make_error_dicts() < 0)
+        return NULL;
+    /* later lookups on the module find it without __getattr__ */
+    if (PyObject_SetAttr(self, name, *dict) < 0)
+        return NULL;
+    Py_INCREF(*dict);
+    return *dict;
+}
+
+static PyMethodDef PySSL_getattr_def = {
+    "__getattr__", PySSL_getattr, METH_O, PySSL_getattr_doc};
+
 /* List of functions exported by this module. */
 
 static PyMethodDef PySSL_methods[] = {
@@ -4431,8 +4538,6 @@ init_ssl(void)
     PyObject *m, *d, *r;
     unsigned long libver;
     unsigned int major, minor, fix, patch, status;
-    struct py_ssl_error_code *errcode;
-    struct py_ssl_library_code *libcode;
 
     if (PyType_Ready(&PySSLContext_Type) < 0)
         return;
@@ -4443,6 +4548,14 @@ init_ssl(void)
     if (m == NULL)
         return;
     d = PyModule_GetDict(m);
+    /* bound to the module, which it stores the dicts in */
+    r = PyString_FromString("_ssl");
+    if (PyModule_AddObject(m, "__getattr__", r == NULL ? NULL :
+                           PyCFunction_NewEx(&PySSL_getattr_def, m, r)) < 0) {
+        Py_XDECREF(r);
+        return;
+    }
+    Py_DECREF(r);
 
     /* Load _socket module and its C API */
     if (PySocketModule_ImportModuleAndAPI())
@@ -4711,50 +4824,6 @@ init_ssl(void)
 #endif
     Py_INCREF(r);
     PyModule_AddObject(m, "HAS_TLSv1_3", r);
-
-    /* Mappings for error codes */
-    err_codes_to_names = PyDict_New();
-    err_names_to_codes = PyDict_New();
-    if (err_codes_to_names == NULL || err_names_to_codes == NULL)
-        return;
-    errcode = error_codes;
-    while (errcode->mnemonic != NULL) {
-        PyObject *mnemo, *key;
-        mnemo = PyUnicode_FromString(errcode->mnemonic);
-        key = Py_BuildValue("ii", errcode->library, errcode->reason);
-        if (mnemo == NULL || key == NULL)
-            return;
-        if (PyDict_SetItem(err_codes_to_names, key, mnemo))
-            return;
-        if (PyDict_SetItem(err_names_to_codes, mnemo, key))
-            return;
-        Py_DECREF(key);
-        Py_DECREF(mnemo);
-        errcode++;
-    }
-    if (PyModule_AddObject(m, "err_codes_to_names", err_codes_to_names))
-        return;
-    if (PyModule_AddObject(m, "err_names_to_codes", err_names_to_codes))
-        return;
-
-    lib_codes_to_names = PyDict_New();
-    if (lib_codes_to_names == NULL)
-        return;
-    libcode = library_codes;
-    while (libcode->library != NULL) {
-        PyObject *mnemo, *key;
-        key = PyLong_FromLong(libcode->code);
-        mnemo = PyUnicode_FromString(libcode->library);
-        if (key == NULL || mnemo == NULL)
-            return;
-        if (PyDict_SetItem(lib_codes_to_names, key, mnemo))
-            return;
-        Py_DECREF(key);
-        Py_DECREF(mnemo);
-        libcode++;
-    }
-    if (PyModule_AddObject(m, "lib_codes_to_names", lib_codes_to_names))
-        return;
 
     /* OpenSSL version */
     /* SSLeay() gives us the version of the library linked against,

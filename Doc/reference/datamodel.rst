@@ -1549,6 +1549,36 @@ The following methods only apply to new-style classes.
       See :ref:`new-style-special-lookup`.
 
 
+Customizing module attribute access
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. index::
+   single: __getattr__ (module attribute)
+   single: __dir__ (module attribute)
+
+Special names ``__getattr__`` and ``__dir__`` can be also used to customize
+access to module attributes. The ``__getattr__`` function at the module level
+should accept one argument which is the name of an attribute and return the
+computed value or raise an :exc:`AttributeError`. If an attribute is
+not found on a module object through the normal lookup, i.e.
+:meth:`object.__getattribute__`, then ``__getattr__`` is searched in
+the module ``__dict__`` before raising an :exc:`AttributeError`. If found,
+it is called with the attribute name and the result is returned.
+
+The ``__dir__`` function should accept no arguments, and return a list of
+strings that represents the names accessible on module. If present, this
+function overrides the standard :func:`dir` search on a module.
+
+.. note::
+   Defining module ``__getattr__`` only affects lookups made using the
+   attribute access syntax -- directly accessing the module globals (whether
+   by code within the module, or via a reference to the module's globals
+   dictionary) is unaffected.
+
+.. versionadded:: 2.8
+   See :pep:`562`.
+
+
 .. _descriptors:
 
 Implementing Descriptors

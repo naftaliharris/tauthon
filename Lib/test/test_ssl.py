@@ -1480,6 +1480,25 @@ class SSLErrorTests(unittest.TestCase):
         s = str(cm.exception)
         self.assertTrue(s.startswith("[PEM: NO_START_LINE] no start line"), s)
 
+    def test_error_code_dicts(self):
+        # _ssl makes its dicts of error codes only when they are first used,
+        # and a module that import makes again gets the same ones
+        rc, out, err = assert_python_ok("-c",
+            "import _ssl, sys\n"
+            "print 'lib_codes_to_names' in vars(_ssl)\n"
+            "libs = _ssl.lib_codes_to_names\n"
+            "print 'lib_codes_to_names' in vars(_ssl)\n"
+            "del sys.modules['_ssl']\n"
+            "import _ssl\n"
+            "print _ssl.lib_codes_to_names is libs")
+        self.assertEqual(out.split(), ["False", "True", "True"])
+        import _ssl
+        code = _ssl.err_names_to_codes['NO_START_LINE']
+        self.assertEqual(_ssl.err_codes_to_names[code], 'NO_START_LINE')
+        self.assertEqual(_ssl.lib_codes_to_names[code[0]], 'PEM')
+        with self.assertRaises(AttributeError):
+            _ssl.no_such_name
+
     def test_subclass(self):
         # Check that the appropriate SSLError subclass is raised
         # (this only tests one of them)

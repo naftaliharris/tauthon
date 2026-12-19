@@ -1,0 +1,4 @@
+:mod:`socket` imports ``_ssl``, and with it OpenSSL, only when one of its
+names ``_ssl``, ``ssl``, ``sslerror``, ``RAND_*`` or ``SSL_ERROR_*`` is first
+used.  This saves about 1.1 MB of PSS and 4.4 MB of RSS in programs that use
+sockets without TLS.

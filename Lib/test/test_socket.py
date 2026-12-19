@@ -1805,10 +1805,34 @@ class TIPCThreadableTest(unittest.TestCase, ThreadableTest):
         self.cli.close()
 
 
+class SSLNamesTest(unittest.TestCase):
+    # socket imports _ssl only when one of its names of Python 2.7 is used
+
+    def test_import(self):
+        from test.script_helper import assert_python_ok
+        rc, out, err = assert_python_ok("-c", "import socket, sys; "
+            "sys.stdout.write(str('_ssl' in sys.modules))")
+        self.assertEqual(out, "False")
+
+    def test_names(self):
+        _ssl = test_support.import_module("_ssl")
+        self.assertIs(socket._ssl, _ssl)
+        self.assertIs(socket.sslerror, _ssl.SSLError)
+        self.assertEqual(socket.ssl.__name__, "ssl")
+        for name in socket._ssl_names - set(["_ssl", "ssl", "sslerror"]):
+            self.assertEqual(hasattr(socket, name), hasattr(_ssl, name), name)
+            if hasattr(_ssl, name):
+                self.assertIs(getattr(socket, name), getattr(_ssl, name))
+                self.assertIn(name, dir(socket))
+        with self.assertRaisesRegex(AttributeError,
+                                    "^'module' object has no attribute 'x'$"):
+            socket.x
+
+
 def test_main():
     tests = [GeneralModuleTests, BasicTCPTest, TCPCloserTest, TCPTimeoutTest,
              TestExceptions, BufferIOTest, BasicTCPTest2, BasicUDPTest,
-             UDPTimeoutTest ]
+             UDPTimeoutTest, SSLNamesTest]
 
     tests.extend([
         NonBlockingTCPTests,

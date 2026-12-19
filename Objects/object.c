@@ -1831,7 +1831,8 @@ _specialized_dir_type(PyObject *obj)
     return result;
 }
 
-/* Helper for PyObject_Dir of module objects: returns the module's __dict__. */
+/* Helper for PyObject_Dir of module objects: returns the module's __dict__,
+   or what its __dir__ returns (PEP 562). */
 static PyObject *
 _specialized_dir_module(PyObject *obj)
 {
@@ -1839,8 +1840,23 @@ _specialized_dir_module(PyObject *obj)
     PyObject *dict = PyObject_GetAttrString(obj, "__dict__");
 
     if (dict != NULL) {
-        if (PyDict_Check(dict))
-            result = PyDict_Keys(dict);
+        if (PyDict_Check(dict)) {
+            PyObject *dirfunc = PyDict_GetItemString(dict, "__dir__");
+            /* None at shutdown, see module_getattro() */
+            if (dirfunc && dirfunc != Py_None) {
+                PyObject *names;
+                /* the call may remove __dir__ from the module */
+                Py_INCREF(dirfunc);
+                names = PyObject_CallFunctionObjArgs(dirfunc, NULL);
+                Py_DECREF(dirfunc);
+                if (names != NULL) {
+                    result = PySequence_List(names);
+                    Py_DECREF(names);
+                }
+            }
+            else
+                result = PyDict_Keys(dict);
+        }
         else {
             char *name = PyModule_GetName(obj);
             if (name)
