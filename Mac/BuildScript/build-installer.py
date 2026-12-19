@@ -153,6 +153,16 @@ SRCDIR = os.path.dirname(
 # $MACOSX_DEPLOYMENT_TARGET -> minimum OS X level
 DEPTARGET = '10.5'
 
+# SDK to build against.  "/" leaves the choice to the compiler (SDKROOT,
+# xcrun).  The gcc-4.0 of Xcode 2.5 ignores SDKROOT, so 10.4 universal
+# builds need --sdk-path=/Developer/SDKs/MacOSX10.4u.sdk.
+SDKPATH = '/'
+
+def sdkFlags():
+    if SDKPATH == '/':
+        return ''
+    return '-isysroot %s ' % (SDKPATH,)
+
 def getDeptargetTuple():
     return tuple([int(n) for n in DEPTARGET.split('.')[0:2]])
 
@@ -177,7 +187,7 @@ USAGE = textwrap.dedent("""\
     -b DIR
     --build-dir=DIR:     Create build here (default: %(WORKDIR)r)
     --third-party=DIR:   Store third-party sources here (default: %(DEPSRC)r)
-    --sdk-path=DIR:      Location of the SDK (deprecated, use SDKROOT env variable)
+    --sdk-path=DIR:      Location of the SDK (default: %(SDKPATH)r, needed for Xcode 2.5)
     --src-dir=DIR:       Location of the Python sources (default: %(SRCDIR)r)
     --dep-target=10.n    macOS deployment target (default: %(DEPTARGET)r)
     --universal-archs=x  universal architectures (options: %(UNIVERSALOPTS)r, default: %(UNIVERSALARCHS)r)
@@ -366,9 +376,10 @@ def library_recipes():
               url="http://bzip.org/1.0.6/bzip2-1.0.6.tar.gz",
               checksum='00b516f4704d4a7cb50a1d97e6e8e15b',
               configure=None,
-              install='make install CC=%s CXX=%s, PREFIX=%s/usr/local/ CFLAGS="-arch %s"'%(
+              install='make install CC=%s CXX=%s, PREFIX=%s/usr/local/ CFLAGS="%s-arch %s"'%(
                   CC, CXX,
                   shellQuote(os.path.join(WORKDIR, 'libraries')),
+                  sdkFlags(),
                   ' -arch '.join(ARCHLIST),
               ),
           ),
@@ -377,9 +388,10 @@ def library_recipes():
               url="http://www.gzip.org/zlib/zlib-1.2.3.tar.gz",
               checksum='debc62758716a169df9f62e6ab2bc634',
               configure=None,
-              install='make install CC=%s CXX=%s, prefix=%s/usr/local/ CFLAGS="-arch %s"'%(
+              install='make install CC=%s CXX=%s, prefix=%s/usr/local/ CFLAGS="%s-arch %s"'%(
                   CC, CXX,
                   shellQuote(os.path.join(WORKDIR, 'libraries')),
+                  sdkFlags(),
                   ' -arch '.join(ARCHLIST),
               ),
           ),
@@ -589,13 +601,13 @@ def checkEnvironment():
         frameworks = {}
         for framework in ['Tcl', 'Tk']:
             fwpth = 'Library/Frameworks/%s.framework/Versions/Current' % framework
-            libfw = os.path.join('/', fwpth)
+            libfw = os.path.join(SDKPATH, fwpth)
             usrfw = os.path.join(os.getenv('HOME'), fwpth)
-            frameworks[framework] = os.readlink(libfw)
             if not os.path.exists(libfw):
-                fatal("Please install a link to a current %s %s as %s so "
+                fatal("Please install a link to a current %s as %s so "
                         "the user can override the system framework."
-                        % (framework, frameworks[framework], libfw))
+                        % (framework, libfw))
+            frameworks[framework] = os.readlink(libfw)
             if os.path.exists(usrfw):
                 fatal("Please rename %s to avoid possible dynamic load issues."
                         % usrfw)
@@ -646,7 +658,7 @@ def parseOptions(args=None):
     """
     Parse arguments and update global settings.
     """
-    global WORKDIR, DEPSRC, SRCDIR, DEPTARGET
+    global WORKDIR, DEPSRC, SDKPATH, SRCDIR, DEPTARGET
     global UNIVERSALOPTS, UNIVERSALARCHS, ARCHLIST, CC, CXX
     global FW_VERSION_PREFIX
     global FW_SSL_DIRECTORY
@@ -679,7 +691,7 @@ def parseOptions(args=None):
             DEPSRC=v
 
         elif k in ('--sdk-path',):
-            print(" WARNING: --sdk-path is no longer supported")
+            SDKPATH=v
 
         elif k in ('--src-dir',):
             SRCDIR=v
@@ -705,6 +717,9 @@ def parseOptions(args=None):
     SRCDIR=os.path.abspath(SRCDIR)
     WORKDIR=os.path.abspath(WORKDIR)
     DEPSRC=os.path.abspath(DEPSRC)
+    SDKPATH=os.path.abspath(SDKPATH)
+    if not os.path.isdir(SDKPATH):
+        fatal("SDK %s does not exist" % (SDKPATH,))
 
     CC, CXX = getTargetCompilers()
 
@@ -715,6 +730,7 @@ def parseOptions(args=None):
     print("   * Source directory:    %s" % SRCDIR)
     print("   * Build directory:     %s" % WORKDIR)
     print("   * Third-party source:  %s" % DEPSRC)
+    print("   * SDK location:        %s" % SDKPATH)
     print("   * Deployment target:   %s" % DEPTARGET)
     print("   * Universal archs:     %s" % str(ARCHLIST))
     print("   * C compiler:          %s" % CC)
@@ -854,6 +870,10 @@ def build_universal_openssl(basedir, archList):
         ]
         if no_asm:
             configure_opts.append("no-asm")
+        if SDKPATH != '/':
+            # Joined: Configure does not take "/Developer/..." as a
+            # separate argument.
+            configure_opts.append("-isysroot" + SDKPATH)
         # OpenSSL 1.0.2o broke the Configure test for whether the compiler
         # in use supports dependency rule generation (cc -M) with gcc-4.2
         # used for the 10.6+ installer builds.  Patch Configure here to
@@ -1024,22 +1044,25 @@ def buildRecipe(recipe, basedir, archList):
 
         if recipe.get('useLDFlags', 1):
             configure_args.extend([
-                "CFLAGS=%s-mmacosx-version-min=%s -arch %s "
+                "CFLAGS=%s%s-mmacosx-version-min=%s -arch %s "
                             "-I%s/usr/local/include"%(
                         recipe.get('extra_cflags', ''),
+                        sdkFlags(),
                         DEPTARGET,
                         ' -arch '.join(archList),
                         shellQuote(basedir)[1:-1],),
-                "LDFLAGS=-mmacosx-version-min=%s -L%s/usr/local/lib -arch %s"%(
+                "LDFLAGS=%s-mmacosx-version-min=%s -L%s/usr/local/lib -arch %s"%(
+                    sdkFlags(),
                     DEPTARGET,
                     shellQuote(basedir)[1:-1],
                     ' -arch '.join(archList)),
             ])
         else:
             configure_args.extend([
-                "CFLAGS=%s-mmacosx-version-min=%s -arch %s "
+                "CFLAGS=%s%s-mmacosx-version-min=%s -arch %s "
                             "-I%s/usr/local/include"%(
                         recipe.get('extra_cflags', ''),
+                        sdkFlags(),
                         DEPTARGET,
                         ' -arch '.join(archList),
                         shellQuote(basedir)[1:-1],),
@@ -1129,7 +1152,7 @@ def buildPython():
     version = getVersion()
 
     print("Running configure...")
-    runCommand("%s -C --enable-framework --enable-universalsdk=/ "
+    runCommand("%s -C --enable-framework --enable-universalsdk=%s "
                "--with-universal-archs=%s "
                "%s "
                "%s "
@@ -1137,7 +1160,7 @@ def buildPython():
                "%s "
                "LDFLAGS='-g -L%s/libraries/usr/local/lib' "
                "CFLAGS='-g -I%s/libraries/usr/local/include' 2>&1"%(
-        shellQuote(os.path.join(SRCDIR, 'configure')),
+        shellQuote(os.path.join(SRCDIR, 'configure')), shellQuote(SDKPATH),
         UNIVERSALARCHS,
         (' ', '--with-computed-gotos ')[PYTHON_3],
         (' ', '--without-ensurepip ')[PYTHON_3],
