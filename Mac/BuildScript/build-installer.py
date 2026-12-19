@@ -1235,7 +1235,7 @@ def buildPython():
 
     frmDir = os.path.join(rootDir, 'Library', 'Frameworks', 'Python.framework')
     frmDirVersioned = os.path.join(frmDir, 'Versions', version)
-    path_to_lib = os.path.join(frmDirVersioned, 'lib', 'python%s'%(version,))
+    path_to_lib = os.path.join(frmDirVersioned, 'lib', 'tauthon%s'%(version,))
     # create directory for OpenSSL certificates
     sslDir = os.path.join(frmDirVersioned, 'etc', 'openssl')
     os.makedirs(sslDir)
