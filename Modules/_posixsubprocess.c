@@ -1,13 +1,5 @@
 /* Authors: Gregory P. Smith & Jeffrey Yasskin */
-#ifndef Py_BUILD_CORE_BUILTIN
-#  define Py_BUILD_CORE_MODULE 1
-#endif
-
 #include "Python.h"
-#include "pycore_fileutils.h"     // _Py_set_inheritable_async_safe()
-#include "pycore_interp.h"        // _PyInterpreterState_GetFinalizing()
-#include "pycore_pystate.h"       // _PyInterpreterState_GET()
-#include "pycore_signal.h"        // _Py_RestoreSignals()
 
 #if defined(HAVE_PIPE2) && !defined(_GNU_SOURCE)
 #  define _GNU_SOURCE
@@ -34,6 +26,14 @@
 #endif
 
 #include "posixmodule.h"
+
+#ifndef Py_NO_INLINE
+#  if defined(__GNUC__) || defined(__clang__)
+#    define Py_NO_INLINE __attribute__ ((noinline))
+#  else
+#    define Py_NO_INLINE
+#  endif
+#endif
 
 #ifdef _Py_MEMORY_SANITIZER
 # include <sanitizer/msan_interface.h>
@@ -76,15 +76,6 @@
 #endif
 
 #define POSIX_CALL(call)   do { if ((call) == -1) goto error; } while (0)
-
-static struct PyModuleDef _posixsubprocessmodule;
-
-/*[clinic input]
-module _posixsubprocess
-[clinic start generated code]*/
-/*[clinic end generated code: output=da39a3ee5e6b4b0d input=c62211df27cf7334]*/
-
-#include "clinic/_posixsubprocess.c.h"
 
 /* Convert ASCII to a positive int, no libc call. no overflow. -1 on error. */
 static int
@@ -133,7 +124,7 @@ _sanity_check_python_fd_sequence(PyObject *fd_sequence)
     for (seq_idx = 0; seq_idx < PyTuple_GET_SIZE(fd_sequence); ++seq_idx) {
         PyObject* py_fd = PyTuple_GET_ITEM(fd_sequence, seq_idx);
         long iter_fd;
-        if (!PyLong_Check(py_fd)) {
+        if (!PyInt_Check(py_fd) && !PyLong_Check(py_fd)) {
             return 1;
         }
         iter_fd = PyLong_AsLong(py_fd);
@@ -424,7 +415,7 @@ _close_open_fds_safe(int start_fd, int *fds_to_keep, Py_ssize_t fds_to_keep_len)
 {
     int fd_dir_fd;
 
-    fd_dir_fd = _Py_open_noraise(FD_DIR, O_RDONLY);
+    fd_dir_fd = open(FD_DIR, O_RDONLY | O_CLOEXEC);
     if (fd_dir_fd == -1) {
         /* No way to get a list of open fds. */
         _close_range_except(start_fd, -1,
@@ -776,7 +767,6 @@ child_exec(char *const exec_array[],
 #endif
 
 #ifdef HAVE_SETPGID
-    static_assert(_Py_IS_TYPE_SIGNED(pid_t), "pid_t is unsigned");
     if (pgid_to_set >= 0) {
         POSIX_CALL(setpgid(0, pgid_to_set));
     }
@@ -853,7 +843,7 @@ error:
         _Py_write_noraise(errpipe_write, "OSError:", 8);
         cur = hex_errno + sizeof(hex_errno);
         while (saved_errno != 0 && cur != hex_errno) {
-            *--cur = Py_hexdigits[saved_errno % 16];
+            *--cur = "0123456789abcdef"[saved_errno % 16];
             saved_errno /= 16;
         }
         _Py_write_noraise(errpipe_write, cur, hex_errno + sizeof(hex_errno) - cur);
@@ -949,7 +939,7 @@ do_fork_exec(char *const exec_array[],
          * This call may not be async-signal-safe but neither is calling
          * back into Python.  The user asked us to use hope as a strategy
          * to avoid deadlock... */
-        PyOS_AfterFork_Child();
+        PyOS_AfterFork();
     }
 
     child_exec(exec_array, argv, envp, cwd,
@@ -964,54 +954,6 @@ do_fork_exec(char *const exec_array[],
     return 0;  /* Dead code to avoid a potential compiler warning. */
 }
 
-/*[clinic input]
-_posixsubprocess.fork_exec as subprocess_fork_exec
-    args as process_args: object
-    executable_list: object
-    close_fds: bool
-    pass_fds as py_fds_to_keep: object(subclass_of='&PyTuple_Type')
-    cwd as cwd_obj: object
-    env as env_list: object
-    p2cread: int
-    p2cwrite: int
-    c2pread: int
-    c2pwrite: int
-    errread: int
-    errwrite: int
-    errpipe_read: int
-    errpipe_write: int
-    restore_signals: bool
-    call_setsid: bool
-    pgid_to_set: pid_t
-    gid as gid_object: object
-    extra_groups as extra_groups_packed: object
-    uid as uid_object: object
-    child_umask: int
-    preexec_fn: object
-    /
-
-Spawn a fresh new child process.
-
-Fork a child process, close parent file descriptors as appropriate in
-the child and duplicate the few that are needed before calling exec() in
-the child process.
-
-If close_fds is True, close file descriptors 3 and higher, except those
-listed in the sorted tuple pass_fds.
-
-The preexec_fn, if supplied, will be called immediately before closing
-file descriptors and exec.
-
-WARNING: preexec_fn is NOT SAFE if your application uses threads.
-         It may trigger infrequent, difficult to debug deadlocks.
-
-If an error occurs in the child process before the exec, it is
-serialized and written to the errpipe_write fd per subprocess.py.
-
-Returns: the child process's PID.
-
-Raises: Only on an error in the parent process.
-[clinic start generated code]*/
 
 static PyObject *
 subprocess_fork_exec_impl(PyObject *module, PyObject *process_args,
@@ -1025,12 +967,9 @@ subprocess_fork_exec_impl(PyObject *module, PyObject *process_args,
                           PyObject *extra_groups_packed,
                           PyObject *uid_object, int child_umask,
                           PyObject *preexec_fn)
-/*[clinic end generated code: output=288464dc56e373c7 input=5e56eac3e036e349]*/
 {
-    PyObject *converted_args = NULL, *fast_args = NULL;
     PyObject *preexec_fn_args_tuple = NULL;
     gid_t *extra_groups = NULL;
-    PyObject *cwd_obj2 = NULL;
     const char *cwd = NULL;
     pid_t pid = -1;
     int need_to_reenable_gc = 0;
@@ -1039,20 +978,6 @@ subprocess_fork_exec_impl(PyObject *module, PyObject *process_args,
     int saved_errno = 0;
     int *c_fds_to_keep = NULL;
     Py_ssize_t fds_to_keep_len = PyTuple_GET_SIZE(py_fds_to_keep);
-
-    PyInterpreterState *interp = _PyInterpreterState_GET();
-    if ((preexec_fn != Py_None) &&
-        _PyInterpreterState_GetFinalizing(interp) != NULL)
-    {
-        PyErr_SetString(PyExc_PythonFinalizationError,
-                        "preexec_fn not supported at interpreter shutdown");
-        return NULL;
-    }
-    if ((preexec_fn != Py_None) && (interp != PyInterpreterState_Main())) {
-        PyErr_SetString(PyExc_RuntimeError,
-                        "preexec_fn not supported within subinterpreters");
-        return NULL;
-    }
 
     if (close_fds && errpipe_write < 3) {  /* precondition */
         PyErr_SetString(PyExc_ValueError, "errpipe_write must be >= 3");
@@ -1075,38 +1000,9 @@ subprocess_fork_exec_impl(PyObject *module, PyObject *process_args,
     /* Convert args and env into appropriate arguments for exec() */
     /* These conversions are done in the parent process to avoid allocating
        or freeing memory in the child process. */
+    /* subprocess.py encodes the arguments and cwd as Python 2.7 did. */
     if (process_args != Py_None) {
-        Py_ssize_t num_args;
-        /* Equivalent to:  */
-        /*  tuple(PyUnicode_FSConverter(arg) for arg in process_args)  */
-        fast_args = PySequence_Fast(process_args, "argv must be a tuple");
-        if (fast_args == NULL)
-            goto cleanup;
-        num_args = PySequence_Fast_GET_SIZE(fast_args);
-        converted_args = PyTuple_New(num_args);
-        if (converted_args == NULL)
-            goto cleanup;
-        for (Py_ssize_t arg_num = 0; arg_num < num_args; ++arg_num) {
-            PyObject *borrowed_arg, *converted_arg;
-            if (PySequence_Fast_GET_SIZE(fast_args) != num_args) {
-                PyErr_SetString(PyExc_RuntimeError, "args changed during iteration");
-                goto cleanup;
-            }
-            borrowed_arg = PySequence_Fast_GET_ITEM(fast_args, arg_num);
-            /* borrowed_arg is only borrowed; its __fspath__() may run Python
-               that drops fast_args' last reference to it. */
-            Py_INCREF(borrowed_arg);
-            if (PyUnicode_FSConverter(borrowed_arg, &converted_arg) == 0) {
-                Py_DECREF(borrowed_arg);
-                goto cleanup;
-            }
-            Py_DECREF(borrowed_arg);
-            PyTuple_SET_ITEM(converted_args, arg_num, converted_arg);
-        }
-
-        argv = _PySequence_BytesToCharpArray(converted_args);
-        Py_CLEAR(converted_args);
-        Py_CLEAR(fast_args);
+        argv = _PySequence_BytesToCharpArray(process_args);
         if (!argv)
             goto cleanup;
     }
@@ -1118,9 +1014,8 @@ subprocess_fork_exec_impl(PyObject *module, PyObject *process_args,
     }
 
     if (cwd_obj != Py_None) {
-        if (PyUnicode_FSConverter(cwd_obj, &cwd_obj2) == 0)
+        if (PyBytes_AsStringAndSize(cwd_obj, (char **)&cwd, NULL) < 0)
             goto cleanup;
-        cwd = PyBytes_AsString(cwd_obj2);
     }
 
     // Special initial value meaning that subprocess API was called with
@@ -1149,7 +1044,7 @@ subprocess_fork_exec_impl(PyObject *module, PyObject *process_args,
 
         /* Deliberately keep extra_groups == NULL for extra_group_size == 0 */
         if (extra_group_size > 0) {
-            extra_groups = PyMem_RawMalloc(extra_group_size * sizeof(gid_t));
+            extra_groups = PyMem_Malloc(extra_group_size * sizeof(gid_t));
             if (extra_groups == NULL) {
                 PyErr_SetString(PyExc_MemoryError,
                         "failed to allocate memory for group list");
@@ -1162,7 +1057,7 @@ subprocess_fork_exec_impl(PyObject *module, PyObject *process_args,
             elem = PySequence_GetItem(extra_groups_packed, i);
             if (!elem)
                 goto cleanup;
-            if (!PyLong_Check(elem)) {
+            if (!PyInt_Check(elem) && !PyLong_Check(elem)) {
                 PyErr_SetString(PyExc_TypeError,
                                 "extra_groups must be integers");
                 Py_DECREF(elem);
@@ -1218,27 +1113,14 @@ subprocess_fork_exec_impl(PyObject *module, PyObject *process_args,
         goto cleanup;
     }
 
-    /* NOTE: user-defined classes may be able to present different
-     * executable/argument/env lists to the eventual exec as to this hook.
-     * The audit hook receives the original object, so would nevertheless
-     * be able to detect weird behaviour, hence we do not add extra
-     * complexity or performance penalties to attempt to avoid this. */
-    if (PySys_Audit("_posixsubprocess.fork_exec",
-                    "OOO",
-                    executable_list,
-                    process_args,
-                    env_list) < 0) {
-        goto cleanup;
-    }
-
     /* This must be the last thing done before fork() because we do not
-     * want to call PyOS_BeforeFork() if there is any chance of another
+     * want to acquire the import lock if there is any chance of another
      * error leading to the cleanup: code without calling fork(). */
     if (preexec_fn != Py_None) {
         preexec_fn_args_tuple = PyTuple_New(0);
         if (!preexec_fn_args_tuple)
             goto cleanup;
-        PyOS_BeforeFork();
+        _PyImport_AcquireLock();
         need_after_fork = 1;
     }
 
@@ -1300,8 +1182,13 @@ subprocess_fork_exec_impl(PyObject *module, PyObject *process_args,
     }
 #endif
 
-    if (need_after_fork)
-        PyOS_AfterFork_Parent();
+    if (need_after_fork) {
+        if (_PyImport_ReleaseLock() < 0 && saved_errno == 0) {
+            PyErr_SetString(PyExc_RuntimeError,
+                            "not holding the import lock");
+            pid = -1;
+        }
+    }
 
 cleanup:
     if (c_fds_to_keep != NULL) {
@@ -1310,18 +1197,16 @@ cleanup:
 
     if (saved_errno != 0) {
         errno = saved_errno;
-        /* We can't call this above as PyOS_AfterFork_Parent() calls back
-         * into Python code which would see the unreturned error. */
+        /* We can't call this above as releasing the import lock might
+         * call back into Python code which would see the unreturned
+         * error. */
         PyErr_SetFromErrno(PyExc_OSError);
     }
 
     Py_XDECREF(preexec_fn_args_tuple);
-    PyMem_RawFree(extra_groups);
-    Py_XDECREF(cwd_obj2);
+    PyMem_Free(extra_groups);
     if (envp)
         _Py_FreeCharPArray(envp);
-    Py_XDECREF(converted_args);
-    Py_XDECREF(fast_args);
     if (argv)
         _Py_FreeCharPArray(argv);
     if (exec_array)
@@ -1331,7 +1216,74 @@ cleanup:
         PyGC_Enable();
     }
 
-    return pid == -1 ? NULL : PyLong_FromPid(pid);
+    return pid == -1 ? NULL : PyInt_FromLong((long)pid);
+}
+
+
+PyDoc_STRVAR(subprocess_fork_exec__doc__,
+"fork_exec(args, executable_list, close_fds, pass_fds, cwd, env,\n"
+"          p2cread, p2cwrite, c2pread, c2pwrite,\n"
+"          errread, errwrite, errpipe_read, errpipe_write,\n"
+"          restore_signals, call_setsid, pgid_to_set,\n"
+"          gid, extra_groups, uid, child_umask, preexec_fn)\n"
+"\n"
+"Spawn a fresh new child process.\n"
+"\n"
+"Fork a child process, close parent file descriptors as appropriate in\n"
+"the child and duplicate the few that are needed before calling exec() in\n"
+"the child process.\n"
+"\n"
+"If close_fds is True, close file descriptors 3 and higher, except those\n"
+"listed in the sorted tuple pass_fds.\n"
+"\n"
+"The preexec_fn, if supplied, will be called immediately before closing\n"
+"file descriptors and exec.\n"
+"\n"
+"WARNING: preexec_fn is NOT SAFE if your application uses threads.\n"
+"         It may trigger infrequent, difficult to debug deadlocks.\n"
+"\n"
+"If an error occurs in the child process before the exec, it is\n"
+"serialized and written to the errpipe_write fd per subprocess.py.\n"
+"\n"
+"Returns: the child process's PID.\n"
+"\n"
+"Raises: Only on an error in the parent process.");
+
+static PyObject *
+subprocess_fork_exec(PyObject *module, PyObject *args)
+{
+    PyObject *process_args, *executable_list, *py_fds_to_keep, *cwd_obj;
+    PyObject *env_list, *gid_object, *extra_groups_packed, *uid_object;
+    PyObject *preexec_fn;
+    int close_fds, p2cread, p2cwrite, c2pread, c2pwrite, errread, errwrite;
+    int errpipe_read, errpipe_write, restore_signals, call_setsid;
+    int child_umask;
+    long pgid;
+    pid_t pgid_to_set;
+
+    if (!PyArg_ParseTuple(args, "OOiO!OOiiiiiiiiiilOOOiO:fork_exec",
+                          &process_args, &executable_list, &close_fds,
+                          &PyTuple_Type, &py_fds_to_keep, &cwd_obj, &env_list,
+                          &p2cread, &p2cwrite, &c2pread, &c2pwrite,
+                          &errread, &errwrite, &errpipe_read, &errpipe_write,
+                          &restore_signals, &call_setsid, &pgid,
+                          &gid_object, &extra_groups_packed, &uid_object,
+                          &child_umask, &preexec_fn))
+        return NULL;
+    pgid_to_set = (pid_t)pgid;
+    if ((long)pgid_to_set != pgid) {
+        PyErr_SetString(PyExc_OverflowError, "pgid_to_set out of range");
+        return NULL;
+    }
+    return subprocess_fork_exec_impl(module, process_args, executable_list,
+                                     close_fds, py_fds_to_keep, cwd_obj,
+                                     env_list, p2cread, p2cwrite,
+                                     c2pread, c2pwrite, errread, errwrite,
+                                     errpipe_read, errpipe_write,
+                                     restore_signals, call_setsid,
+                                     pgid_to_set, gid_object,
+                                     extra_groups_packed, uid_object,
+                                     child_umask, preexec_fn);
 }
 
 /* module level code ********************************************************/
@@ -1340,28 +1292,13 @@ PyDoc_STRVAR(module_doc,
 "A POSIX helper for the subprocess module.");
 
 static PyMethodDef module_methods[] = {
-    SUBPROCESS_FORK_EXEC_METHODDEF
+    {"fork_exec", subprocess_fork_exec, METH_VARARGS,
+     subprocess_fork_exec__doc__},
     {NULL, NULL}  /* sentinel */
 };
 
-static PyModuleDef_Slot _posixsubprocess_slots[] = {
-    _Py_ABI_SLOT,
-    {Py_mod_multiple_interpreters, Py_MOD_PER_INTERPRETER_GIL_SUPPORTED},
-    {Py_mod_gil, Py_MOD_GIL_NOT_USED},
-    {0, NULL}
-};
-
-static struct PyModuleDef _posixsubprocessmodule = {
-        PyModuleDef_HEAD_INIT,
-        .m_name = "_posixsubprocess",
-        .m_doc = module_doc,
-        .m_size = 0,
-        .m_methods = module_methods,
-        .m_slots = _posixsubprocess_slots,
-};
-
 PyMODINIT_FUNC
-PyInit__posixsubprocess(void)
+init_posixsubprocess28(void)
 {
-    return PyModuleDef_Init(&_posixsubprocessmodule);
+    Py_InitModule3("_posixsubprocess28", module_methods, module_doc);
 }

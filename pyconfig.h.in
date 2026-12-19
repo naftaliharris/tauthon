@@ -225,6 +225,9 @@
    */
 #undef HAVE_DIRENT_H
 
+/* Define if you have the 'dirfd' function or macro. */
+#undef HAVE_DIRFD
+
 /* Define to 1 if you have the <dlfcn.h> header file. */
 #undef HAVE_DLFCN_H
 
@@ -907,6 +910,9 @@
 /* Define to 1 if you have the <sys/stat.h> header file. */
 #undef HAVE_SYS_STAT_H
 
+/* Define to 1 if you have the <sys/syscall.h> header file. */
+#undef HAVE_SYS_SYSCALL_H
+
 /* Define to 1 if you have the <sys/sysmacros.h> header file. */
 #undef HAVE_SYS_SYSMACROS_H
 
@@ -1018,6 +1024,9 @@
 
 /* Define to 1 if you have the <utime.h> header file. */
 #undef HAVE_UTIME_H
+
+/* Define to 1 if you have the 'vfork' function. */
+#undef HAVE_VFORK
 
 /* Define to 1 if you have the 'wait3' function. */
 #undef HAVE_WAIT3

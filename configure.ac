@@ -1707,12 +1707,19 @@ unistd.h utime.h \
 sys/audioio.h sys/bsdtty.h sys/epoll.h sys/event.h sys/file.h sys/ioctl.h \
 sys/loadavg.h sys/lock.h sys/mkdev.h sys/modem.h \
 sys/param.h sys/poll.h sys/random.h sys/select.h sys/socket.h sys/statvfs.h sys/stat.h \
-sys/termio.h sys/time.h \
+sys/syscall.h sys/termio.h sys/time.h \
 sys/times.h sys/types.h sys/un.h sys/utsname.h sys/wait.h pty.h libutil.h \
 sys/resource.h netpacket/packet.h sysexits.h bluetooth.h \
 bluetooth/bluetooth.h linux/tipc.h spawn.h util.h alloca.h sys/sysmacros.h)
 AC_HEADER_DIRENT
 AC_HEADER_MAJOR
+
+AC_CHECK_DECL([dirfd],
+    [AC_DEFINE([HAVE_DIRFD], [1],
+               [Define if you have the 'dirfd' function or macro.])],
+    [],
+    [@%:@include <sys/types.h>
+     @%:@include <dirent.h>])
 
 # On Linux, netlink.h requires asm/types.h
 AC_CHECK_HEADERS(linux/netlink.h,,,[
@@ -3175,7 +3182,8 @@ AC_CHECK_FUNCS(alarm setitimer getitimer chown \
  setsid setpgid setpgrp setuid setvbuf snprintf \
  sigaction siginterrupt sigrelse strftime symlinkat \
  sysconf tcgetpgrp tcsetpgrp tempnam timegm times tmpfile tmpnam tmpnam_r \
- truncate uname unlinkat unsetenv utimensat utimes waitpid wait3 wait4 \
+ truncate uname unlinkat unsetenv utimensat utimes vfork waitpid wait3 \
+ wait4 \
  wcscoll _getpty)
 
 # Force lchmod off for Linux. Linux disallows changing the mode of symbolic

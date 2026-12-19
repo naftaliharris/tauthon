@@ -751,6 +751,11 @@ class PyBuildExt(build_ext):
         # select(2); not on ancient System V
         exts.append( Extension('select', ['selectmodule.c']) )
 
+        # fork() and exec() for subprocess on POSIX
+        if host_platform != 'win32':
+            exts.append( Extension('_posixsubprocess28',
+                                   ['_posixsubprocess.c']) )
+
         # Fred Drake's interface to the Python parser
         exts.append( Extension('parser', ['parsermodule.c']) )
 
