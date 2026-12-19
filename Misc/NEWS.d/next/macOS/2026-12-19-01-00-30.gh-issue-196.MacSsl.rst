@@ -1,0 +1,1 @@
+The macOS installer is built with OpenSSL 3.5.10 instead of 1.0.2u.
