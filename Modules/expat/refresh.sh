@@ -75,6 +75,18 @@ This may be due to source changes and will require updating this script" >&2
   exit 1
 fi
 
+# Step 5: Give GCC before 4.5, which takes no message, a plain deprecated
+# attribute.
+sed -z -i 's@#  if defined(__clang__) || defined(__GNUC__)\n#    define XML_ATTR_DEPRECATED(message)@#  if defined(__clang__)                                                       \\\n      || (defined(__GNUC__)                                                    \\\n          \&\& ((__GNUC__ > 4) || (__GNUC__ == 4 \&\& __GNUC_MINOR__ >= 5)))\n#    define XML_ATTR_DEPRECATED(message)@' expat_external.h
+sed -z -i 's@#  elif defined(_MSC_VER)\n#    define XML_ATTR_DEPRECATED(message) __declspec@#  elif defined(__GNUC__)\n/* GCC before 4.5 takes no message */\n#    define XML_ATTR_DEPRECATED(message) __attribute__((__deprecated__))\n&@' expat_external.h
+
+if ! grep -q 'GCC before 4.5 takes no message' expat_external.h; then
+  echo "
+Error: GCC 4 deprecated attribute not patched in expat_external.h;
+This may be due to source changes and will require updating this script" >&2
+  exit 1
+fi
+
 echo '
 Updated! next steps:
 - Verify all is okay:
