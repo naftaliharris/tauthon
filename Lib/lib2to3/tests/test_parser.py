@@ -11,6 +11,7 @@ from . import support
 from .support import driver, test_dir
 
 # Python imports
+import difflib
 import itertools
 import operator
 import os
@@ -419,7 +420,8 @@ class TestParserIdempotency(support.TestCase):
                 source = source.decode(encoding)
             tree = driver.parse_string(source)
             new = unicode(tree)
-            if diff(filepath, new, encoding):
+            if new != source:
+                print("\n".join(diff_texts(source, new, filepath)))
                 self.fail("Idempotency failed: %s" % filepath)
 
     def test_extended_unpacking(self):
@@ -471,14 +473,9 @@ class TestLiterals(GrammarTest):
         self.validate(s)
 
 
-def diff(fn, result, encoding):
-    f = open("@", "w")
-    try:
-        f.write(result.encode(encoding))
-    finally:
-        f.close()
-    try:
-        fn = fn.replace('"', '\\"')
-        return os.system('diff -u "%s" @' % fn)
-    finally:
-        os.remove("@")
+def diff_texts(a, b, filename):
+    a = a.splitlines()
+    b = b.splitlines()
+    return difflib.unified_diff(a, b, filename, filename,
+                                "(original)", "(reserialized)",
+                                lineterm="")
