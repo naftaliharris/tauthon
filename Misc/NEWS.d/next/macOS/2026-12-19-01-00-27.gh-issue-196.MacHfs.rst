@@ -1,0 +1,3 @@
+The disk image of the macOS installer is HFS+ again.  On macOS 10.13 and
+later hdiutil made it APFS, which macOS 10.12 and older cannot open, and the
+build failed in ``hdiutil convert`` because the APFS image stayed attached.

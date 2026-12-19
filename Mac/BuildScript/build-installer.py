@@ -1598,8 +1598,11 @@ def buildDMG():
     # when hdiutil create fails with  "Resource busy".  For now, just retry
     # the create a few times and hope that it eventually works.
 
+    # HFS+, not the APFS that hdiutil picks on 10.13 and later: 10.12 and
+    # older cannot open APFS images, and detaching the APFS volume leaves
+    # the image attached, so the convert below fails.
     volname='Python %s'%(getFullVersion())
-    cmd = ("hdiutil create -format UDRW -volname %s -srcfolder %s -size 100m %s"%(
+    cmd = ("hdiutil create -fs HFS+ -format UDRW -volname %s -srcfolder %s -size 100m %s"%(
             shellQuote(volname),
             shellQuote(os.path.join(WORKDIR, 'installer')),
             shellQuote(imagepath + ".tmp.dmg" )))
