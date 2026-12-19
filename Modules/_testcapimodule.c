@@ -3238,6 +3238,60 @@ static PyTypeObject py27Type = {
     sizeof(PyObject),       /*tp_basicsize*/
 };
 
+/* A metatype as built with the headers of Python 2.7, as those of SIP and
+   Shiboken are: its own fields behind the PyHeapTypeObject of 2.7, and an
+   nb_add that it fills at the offset of 2.7. */
+
+typedef struct {
+    /* PyHeapTypeObject of 2.7: PyTypeObject without tp_as_async, then
+       PyNumberMethods without the matrix multiplication slots */
+    char ht_type[offsetof(PyTypeObject, tp_as_async)];
+    char as_number[offsetof(PyNumberMethods, nb_matrix_multiply)];
+    PyMappingMethods as_mapping;
+    PySequenceMethods as_sequence;
+    PyBufferProcs as_buffer;
+    PyObject *ht_name, *ht_slots;
+    /* the metatype's own fields */
+    long fields[2];
+} py27MetaObject;
+
+static PyObject *
+py27Meta_add(PyObject *self, PyObject *other)
+{
+    return PyString_FromString("nb_add of py27Meta");
+}
+
+static PyObject *
+py27Meta_new(PyTypeObject *meta, PyObject *args, PyObject *kwds)
+{
+    py27MetaObject *t = (py27MetaObject *)PyType_Type.tp_new(meta, args,
+                                                               kwds);
+    if (t != NULL) {
+        t->fields[0] = 2;
+        t->fields[1] = 7;
+        ((PyNumberMethods *)t->as_number)->nb_add = py27Meta_add;
+    }
+    return (PyObject *)t;
+}
+
+static PyObject *
+py27Meta_fields(PyObject *self)
+{
+    py27MetaObject *t = (py27MetaObject *)self;
+    return Py_BuildValue("(ll)", t->fields[0], t->fields[1]);
+}
+
+static PyMethodDef py27Meta_methods[] = {
+    {"fields", (PyCFunction)py27Meta_fields, METH_NOARGS},
+    {NULL}
+};
+
+static PyTypeObject py27Meta = {
+    PyVarObject_HEAD_INIT(NULL, 0)
+    "py27Meta",                 /*tp_name*/
+    sizeof(py27MetaObject),     /*tp_basicsize*/
+};
+
 PyMODINIT_FUNC
 init_testcapi(void)
 {
@@ -3276,6 +3330,16 @@ init_testcapi(void)
         return;
     Py_INCREF(&py27Type);
     PyModule_AddObject(m, "py27Type", (PyObject *)&py27Type);
+
+    py27Meta.tp_base = &PyType_Type;
+    py27Meta.tp_flags = (Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE) &
+                        ~Py_TPFLAGS_HAVE_TAUTHON_SLOTS;
+    py27Meta.tp_new = py27Meta_new;
+    py27Meta.tp_methods = py27Meta_methods;
+    if (PyType_Ready(&py27Meta) < 0)
+        return;
+    Py_INCREF(&py27Meta);
+    PyModule_AddObject(m, "py27Meta", (PyObject *)&py27Meta);
 
     PyModule_AddObject(m, "CHAR_MAX", PyInt_FromLong(CHAR_MAX));
     PyModule_AddObject(m, "CHAR_MIN", PyInt_FromLong(CHAR_MIN));
