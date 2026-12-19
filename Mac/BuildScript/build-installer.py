@@ -23,16 +23,9 @@ so will fetch them from PyPI if necessary.  Since python3 is now used for
 Sphinx, build-installer.py should also be converted to use python3!
 
 For 10.6 or greater deployment targets, build-installer builds and links
-with its own copy of Tcl/Tk 8.6 and the rest of this paragraph does not
-apply.  Otherwise, build-installer requires an installed third-party version
-of Tcl/Tk 8.4 (for OS X 10.4 and 10.5 deployment targets) installed in
-/Library/Frameworks.  For 10.4 or 10.5, the Python built by this script
-when installed will attempt to dynamically link first to Tcl and Tk frameworks
-in /Library/Frameworks if available otherwise fall back to the ones in
-/System/Library/Framework.  For 10.4 or 10.5, we recommend
-installing the most recent ActiveTcl 8.5 or 8.4 version, depending
-on the deployment target.  The actual version linked to depends on the
-path of /Library/Frameworks/{Tcl,Tk}.framework/Versions/Current.
+with its own copy of Tcl/Tk 8.6.  Tk 8.6 and later need 10.6 for Aqua, so
+for 10.4 and 10.5 deployment targets, _tkinter links with the Aqua Tcl/Tk
+8.4 frameworks that these systems ship in /System/Library/Frameworks.
 
 Usage: see USAGE variable in the script.
 """
@@ -153,6 +146,16 @@ SRCDIR = os.path.dirname(
 # $MACOSX_DEPLOYMENT_TARGET -> minimum OS X level
 DEPTARGET = '10.5'
 
+# SDK to build against.  "/" leaves the choice to the compiler (SDKROOT,
+# xcrun).  The gcc-4.0 of Xcode 2.5 ignores SDKROOT, so 10.4 universal
+# builds need --sdk-path=/Developer/SDKs/MacOSX10.4u.sdk.
+SDKPATH = '/'
+
+def sdkFlags():
+    if SDKPATH == '/':
+        return ''
+    return '-isysroot %s ' % (SDKPATH,)
+
 def getDeptargetTuple():
     return tuple([int(n) for n in DEPTARGET.split('.')[0:2]])
 
@@ -177,7 +180,7 @@ USAGE = textwrap.dedent("""\
     -b DIR
     --build-dir=DIR:     Create build here (default: %(WORKDIR)r)
     --third-party=DIR:   Store third-party sources here (default: %(DEPSRC)r)
-    --sdk-path=DIR:      Location of the SDK (deprecated, use SDKROOT env variable)
+    --sdk-path=DIR:      Location of the SDK (default: %(SDKPATH)r, needed for Xcode 2.5)
     --src-dir=DIR:       Location of the Python sources (default: %(SRCDIR)r)
     --dep-target=10.n    macOS deployment target (default: %(DEPTARGET)r)
     --universal-archs=x  universal architectures (options: %(UNIVERSALOPTS)r, default: %(UNIVERSALARCHS)r)
@@ -366,9 +369,10 @@ def library_recipes():
               url="http://bzip.org/1.0.6/bzip2-1.0.6.tar.gz",
               checksum='00b516f4704d4a7cb50a1d97e6e8e15b',
               configure=None,
-              install='make install CC=%s CXX=%s, PREFIX=%s/usr/local/ CFLAGS="-arch %s"'%(
+              install='make install CC=%s CXX=%s, PREFIX=%s/usr/local/ CFLAGS="%s-arch %s"'%(
                   CC, CXX,
                   shellQuote(os.path.join(WORKDIR, 'libraries')),
+                  sdkFlags(),
                   ' -arch '.join(ARCHLIST),
               ),
           ),
@@ -377,9 +381,10 @@ def library_recipes():
               url="http://www.gzip.org/zlib/zlib-1.2.3.tar.gz",
               checksum='debc62758716a169df9f62e6ab2bc634',
               configure=None,
-              install='make install CC=%s CXX=%s, prefix=%s/usr/local/ CFLAGS="-arch %s"'%(
+              install='make install CC=%s CXX=%s, prefix=%s/usr/local/ CFLAGS="%s-arch %s"'%(
                   CC, CXX,
                   shellQuote(os.path.join(WORKDIR, 'libraries')),
+                  sdkFlags(),
                   ' -arch '.join(ARCHLIST),
               ),
           ),
@@ -577,40 +582,36 @@ def checkEnvironment():
     if int(platform.release().split('.')[0]) < 8:
         fatal("This script should be run on a macOS 10.5 (or later) system")
 
-    # Because we only support dynamic load of only one major/minor version of
-    # Tcl/Tk, if we are not using building and using our own private copy of
-    # Tcl/Tk, ensure:
-    # 1. there is a user-installed framework (usually ActiveTcl) in (or linked
-    #       in) SDKROOT/Library/Frameworks.  As of Python 3.6.5, we no longer
-    #       enforce that the version of the user-installed framework also
-    #       exists in the system-supplied Tcl/Tk frameworks.  Time to support
-    #       Tcl/Tk 8.6 even if Apple does not.
+    # Tk 8.6 and later need macOS 10.6 for Aqua.  For older deployment
+    # targets, link with the Aqua Tcl/Tk 8.4 that Mac OS X 10.4 and 10.5
+    # ship, from the SDK.
     if not internalTk():
         frameworks = {}
         for framework in ['Tcl', 'Tk']:
             fwpth = 'Library/Frameworks/%s.framework/Versions/Current' % framework
-            libfw = os.path.join('/', fwpth)
+            sysfw = os.path.join(SDKPATH, 'System', fwpth)
+            libfw = os.path.join(SDKPATH, fwpth)
             usrfw = os.path.join(os.getenv('HOME'), fwpth)
-            frameworks[framework] = os.readlink(libfw)
-            if not os.path.exists(libfw):
-                fatal("Please install a link to a current %s %s as %s so "
-                        "the user can override the system framework."
-                        % (framework, frameworks[framework], libfw))
-            if os.path.exists(usrfw):
-                fatal("Please rename %s to avoid possible dynamic load issues."
-                        % usrfw)
+            if not os.path.exists(sysfw):
+                fatal("The SDK %s has no %s framework" % (SDKPATH, framework))
+            frameworks[framework] = os.readlink(sysfw)
+            # setup.py (in the SDK) or dyld (in $HOME) would pick these
+            for fw in (libfw, usrfw):
+                if os.path.exists(fw):
+                    fatal("Please rename %s to build with the system's %s."
+                            % (fw, framework))
 
         if frameworks['Tcl'] != frameworks['Tk']:
             fatal("The Tcl and Tk frameworks are not the same version.")
 
-        print(" -- Building with external Tcl/Tk %s frameworks"
+        print(" -- Building with the system's Tcl/Tk %s frameworks"
                     % frameworks['Tk'])
 
         # add files to check after build
         EXPECTED_SHARED_LIBS['_tkinter.so'] = [
-                "/Library/Frameworks/Tcl.framework/Versions/%s/Tcl"
+                "/System/Library/Frameworks/Tcl.framework/Versions/%s/Tcl"
                     % frameworks['Tcl'],
-                "/Library/Frameworks/Tk.framework/Versions/%s/Tk"
+                "/System/Library/Frameworks/Tk.framework/Versions/%s/Tk"
                     % frameworks['Tk'],
                 ]
     else:
@@ -646,7 +647,7 @@ def parseOptions(args=None):
     """
     Parse arguments and update global settings.
     """
-    global WORKDIR, DEPSRC, SRCDIR, DEPTARGET
+    global WORKDIR, DEPSRC, SDKPATH, SRCDIR, DEPTARGET
     global UNIVERSALOPTS, UNIVERSALARCHS, ARCHLIST, CC, CXX
     global FW_VERSION_PREFIX
     global FW_SSL_DIRECTORY
@@ -679,7 +680,7 @@ def parseOptions(args=None):
             DEPSRC=v
 
         elif k in ('--sdk-path',):
-            print(" WARNING: --sdk-path is no longer supported")
+            SDKPATH=v
 
         elif k in ('--src-dir',):
             SRCDIR=v
@@ -705,6 +706,9 @@ def parseOptions(args=None):
     SRCDIR=os.path.abspath(SRCDIR)
     WORKDIR=os.path.abspath(WORKDIR)
     DEPSRC=os.path.abspath(DEPSRC)
+    SDKPATH=os.path.abspath(SDKPATH)
+    if not os.path.isdir(SDKPATH):
+        fatal("SDK %s does not exist" % (SDKPATH,))
 
     CC, CXX = getTargetCompilers()
 
@@ -715,6 +719,7 @@ def parseOptions(args=None):
     print("   * Source directory:    %s" % SRCDIR)
     print("   * Build directory:     %s" % WORKDIR)
     print("   * Third-party source:  %s" % DEPSRC)
+    print("   * SDK location:        %s" % SDKPATH)
     print("   * Deployment target:   %s" % DEPTARGET)
     print("   * Universal archs:     %s" % str(ARCHLIST))
     print("   * C compiler:          %s" % CC)
@@ -854,6 +859,10 @@ def build_universal_openssl(basedir, archList):
         ]
         if no_asm:
             configure_opts.append("no-asm")
+        if SDKPATH != '/':
+            # Joined: Configure does not take "/Developer/..." as a
+            # separate argument.
+            configure_opts.append("-isysroot" + SDKPATH)
         # OpenSSL 1.0.2o broke the Configure test for whether the compiler
         # in use supports dependency rule generation (cc -M) with gcc-4.2
         # used for the 10.6+ installer builds.  Patch Configure here to
@@ -1024,22 +1033,25 @@ def buildRecipe(recipe, basedir, archList):
 
         if recipe.get('useLDFlags', 1):
             configure_args.extend([
-                "CFLAGS=%s-mmacosx-version-min=%s -arch %s "
+                "CFLAGS=%s%s-mmacosx-version-min=%s -arch %s "
                             "-I%s/usr/local/include"%(
                         recipe.get('extra_cflags', ''),
+                        sdkFlags(),
                         DEPTARGET,
                         ' -arch '.join(archList),
                         shellQuote(basedir)[1:-1],),
-                "LDFLAGS=-mmacosx-version-min=%s -L%s/usr/local/lib -arch %s"%(
+                "LDFLAGS=%s-mmacosx-version-min=%s -L%s/usr/local/lib -arch %s"%(
+                    sdkFlags(),
                     DEPTARGET,
                     shellQuote(basedir)[1:-1],
                     ' -arch '.join(archList)),
             ])
         else:
             configure_args.extend([
-                "CFLAGS=%s-mmacosx-version-min=%s -arch %s "
+                "CFLAGS=%s%s-mmacosx-version-min=%s -arch %s "
                             "-I%s/usr/local/include"%(
                         recipe.get('extra_cflags', ''),
+                        sdkFlags(),
                         DEPTARGET,
                         ' -arch '.join(archList),
                         shellQuote(basedir)[1:-1],),
@@ -1128,13 +1140,8 @@ def buildPython():
     # several paths.
     version = getVersion()
 
-    # Since the extra libs are not in their installed framework location
-    # during the build, augment the library path so that the interpreter
-    # will find them during its extension import sanity checks.
-    os.environ['DYLD_LIBRARY_PATH'] = os.path.join(WORKDIR,
-                                        'libraries', 'usr', 'local', 'lib')
     print("Running configure...")
-    runCommand("%s -C --enable-framework --enable-universalsdk=/ "
+    runCommand("%s -C --enable-framework --enable-universalsdk=%s "
                "--with-universal-archs=%s "
                "%s "
                "%s "
@@ -1142,7 +1149,7 @@ def buildPython():
                "%s "
                "LDFLAGS='-g -L%s/libraries/usr/local/lib' "
                "CFLAGS='-g -I%s/libraries/usr/local/include' 2>&1"%(
-        shellQuote(os.path.join(SRCDIR, 'configure')),
+        shellQuote(os.path.join(SRCDIR, 'configure')), shellQuote(SDKPATH),
         UNIVERSALARCHS,
         (' ', '--with-computed-gotos ')[PYTHON_3],
         (' ', '--without-ensurepip ')[PYTHON_3],
@@ -1165,23 +1172,48 @@ def buildPython():
     #                         GITTAG='echo v3.6.0' \
     #                         GITBRANCH='echo 3.6'"
 
+    # Since the extra libs are not in their installed framework location
+    # during the build, augment the library path so that the interpreter
+    # will find them during its extension import sanity checks.
+    #
+    # As of macOS 10.11 with SYSTEM INTEGRITY PROTECTION, DYLD_*
+    # environment variables are no longer automatically inherited
+    # by child processes from their parents. We used to just set
+    # DYLD_LIBRARY_PATH, pointing to the third-party libs,
+    # in build-installer.py's process environment and it was
+    # passed through the make utility into the environment of
+    # setup.py. Instead, we now append DYLD_LIBRARY_PATH to
+    # the existing RUNSHARED configuration value when we call
+    # make for extension module builds.
+
+    runshared_for_make = "".join([
+            " RUNSHARED=",
+            "'",
+            grepValue("Makefile", "RUNSHARED"),
+            ' DYLD_LIBRARY_PATH=',
+            os.path.join(WORKDIR, 'libraries', 'usr', 'local', 'lib'),
+            "'" ])
+
     make_extras = os.getenv("BUILDINSTALLER_BUILDPYTHON_MAKE_EXTRAS")
     if make_extras:
-        make_cmd = "make " + make_extras
+        make_cmd = "make " + make_extras + runshared_for_make
     else:
-        make_cmd = "make"
+        make_cmd = "make" + runshared_for_make
     print("Running " + make_cmd)
     runCommand(make_cmd)
 
-    print("Running make install")
-    runCommand("make install DESTDIR=%s"%(
-        shellQuote(rootDir)))
+    make_cmd = "make install DESTDIR=%s %s"%(
+        shellQuote(rootDir),
+        runshared_for_make)
+    print("Running " + make_cmd)
+    runCommand(make_cmd)
 
-    print("Running make frameworkinstallextras")
-    runCommand("make frameworkinstallextras DESTDIR=%s"%(
-        shellQuote(rootDir)))
+    make_cmd = "make frameworkinstallextras DESTDIR=%s %s"%(
+        shellQuote(rootDir),
+        runshared_for_make)
+    print("Running " + make_cmd)
+    runCommand(make_cmd)
 
-    del os.environ['DYLD_LIBRARY_PATH']
     print("Copying required shared libraries")
     if os.path.exists(os.path.join(WORKDIR, 'libraries', 'Library')):
         build_lib_dir = os.path.join(
@@ -1203,7 +1235,7 @@ def buildPython():
 
     frmDir = os.path.join(rootDir, 'Library', 'Frameworks', 'Python.framework')
     frmDirVersioned = os.path.join(frmDir, 'Versions', version)
-    path_to_lib = os.path.join(frmDirVersioned, 'lib', 'python%s'%(version,))
+    path_to_lib = os.path.join(frmDirVersioned, 'lib', 'tauthon%s'%(version,))
     # create directory for OpenSSL certificates
     sslDir = os.path.join(frmDirVersioned, 'etc', 'openssl')
     os.makedirs(sslDir)
@@ -1566,8 +1598,11 @@ def buildDMG():
     # when hdiutil create fails with  "Resource busy".  For now, just retry
     # the create a few times and hope that it eventually works.
 
+    # HFS+, not the APFS that hdiutil picks on 10.13 and later: 10.12 and
+    # older cannot open APFS images, and detaching the APFS volume leaves
+    # the image attached, so the convert below fails.
     volname='Python %s'%(getFullVersion())
-    cmd = ("hdiutil create -format UDRW -volname %s -srcfolder %s -size 100m %s"%(
+    cmd = ("hdiutil create -fs HFS+ -format UDRW -volname %s -srcfolder %s -size 100m %s"%(
             shellQuote(volname),
             shellQuote(os.path.join(WORKDIR, 'installer')),
             shellQuote(imagepath + ".tmp.dmg" )))

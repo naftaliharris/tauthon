@@ -1,0 +1,4 @@
+``Mac/BuildScript/build-installer.py`` builds installers for Mac OS X 10.4
+again: ``--sdk-path`` passes the SDK to every compiler and linker call, as
+the gcc-4.0 of Xcode 2.5 ignores ``SDKROOT``.  A universal ppc/i386
+installer for 10.4 needs ``--sdk-path=/Developer/SDKs/MacOSX10.4u.sdk``.

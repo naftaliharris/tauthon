@@ -1,6 +1,6 @@
 #!/bin/sh
 
-/Library/Frameworks/Python.framework/Versions/@PYVER@/bin/python@PYVER@ << "EOF"
+/Library/Frameworks/Python.framework/Versions/@PYVER@/bin/tauthon@PYVER@ << "EOF"
 
 # install_certifi.py
 #

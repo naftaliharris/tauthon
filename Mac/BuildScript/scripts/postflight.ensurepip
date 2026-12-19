@@ -10,26 +10,26 @@ RELFWKBIN="../../..${FWK}/bin"
 
 umask 022
 
-"${FWK}/bin/python${PYVER}" -m ensurepip --upgrade
+"${FWK}/bin/tauthon${PYVER}" -m ensurepip --upgrade
 
-"${FWK}/bin/python${PYVER}" -Wi \
-    "${FWK}/lib/python${PYVER}/compileall.py" \
+"${FWK}/bin/tauthon${PYVER}" -Wi \
+    "${FWK}/lib/tauthon${PYVER}/compileall.py" \
     -f -x badsyntax \
-    "${FWK}/lib/python${PYVER}/site-packages"
+    "${FWK}/lib/tauthon${PYVER}/site-packages"
 
-"${FWK}/bin/python${PYVER}" -Wi -O \
-    "${FWK}/lib/python${PYVER}/compileall.py" \
+"${FWK}/bin/tauthon${PYVER}" -Wi -O \
+    "${FWK}/lib/tauthon${PYVER}/compileall.py" \
     -f -x badsyntax \
-    "${FWK}/lib/python${PYVER}/site-packages"
+    "${FWK}/lib/tauthon${PYVER}/site-packages"
 
-chgrp -R admin "${FWK}/lib/python${PYVER}/site-packages" "${FWK}/bin"
-chmod -R g+w "${FWK}/lib/python${PYVER}/site-packages" "${FWK}/bin"
+chgrp -R admin "${FWK}/lib/tauthon${PYVER}/site-packages" "${FWK}/bin"
+chmod -R g+w "${FWK}/lib/tauthon${PYVER}/site-packages" "${FWK}/bin"
 
 # We do not know if the user selected the Python command-line tools
 # package that installs symlinks to /usr/local/bin.  So we assume
 # that the command-line tools package has already completed or was
 # not selected and we will only install /usr/local/bin symlinks for
-# pip et al if there are /usr/local/bin/python* symlinks to our
+# pip et al if there are /usr/local/bin/tauthon* symlinks to our
 # framework bin directory.
 
 if [ -d /usr/local/bin ] ; then
@@ -51,18 +51,18 @@ if [ -d /usr/local/bin ] ; then
 
         cd /usr/local/bin
 
-        # Create pipx.y and easy_install-x.y links if /usr/local/bin/pythonx.y
+        # Create pipx.y and easy_install-x.y links if /usr/local/bin/tauthonx.y
         #   is linked to this framework version
-        install_links_if_our_fw "python${PYVER}" \
+        install_links_if_our_fw "tauthon${PYVER}" \
                                     "pip${PYVER}" "easy_install-${PYVER}"
 
-        # Create pipx link if /usr/local/bin/pythonx is linked to this version
-        install_links_if_our_fw "python${PYMAJOR}" \
+        # Create pipx link if /usr/local/bin/tauthonx is linked to this version
+        install_links_if_our_fw "tauthon${PYMAJOR}" \
                                     "pip${PYMAJOR}"
 
-        # Create pip and easy_install link if /usr/local/bin/python
+        # Create pip and easy_install link if /usr/local/bin/tauthon
         #   is linked to this version
-        install_links_if_our_fw "python" \
+        install_links_if_our_fw "tauthon" \
                                     "pip" "easy_install"
     )
 fi

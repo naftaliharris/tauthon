@@ -1,0 +1,4 @@
+The macOS installer works with the names that Tauthon installs: the build
+script and the postflight scripts used ``lib/python2.8`` and ``bin/python2.8``
+of CPython 2.7 instead of ``lib/tauthon2.8`` and ``bin/tauthon2.8``, so the
+build stopped after ``make install``.
