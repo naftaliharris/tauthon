@@ -1,0 +1,5 @@
+``build-installer.py`` works on macOS 10.11 and later again.  System
+Integrity Protection drops ``DYLD_LIBRARY_PATH`` from the environment of
+``setup.py``, so the import check removed ``_ssl``, ``_hashlib``,
+``_tkinter``, ``_curses``, ``_curses_panel`` and ``readline``.  The script
+now passes it in ``RUNSHARED``.
