@@ -23,7 +23,7 @@ so will fetch them from PyPI if necessary.  Since python3 is now used for
 Sphinx, build-installer.py should also be converted to use python3!
 
 For 10.6 or greater deployment targets, build-installer builds and links
-with its own copy of Tcl/Tk 8.6.  Tk 8.6 and later need 10.6 for Aqua, so
+with its own copy of Tcl/Tk 9.  Tk 8.6 and later need 10.6 for Aqua, so
 for 10.4 and 10.5 deployment targets, _tkinter links with the Aqua Tcl/Tk
 8.4 frameworks that these systems ship in /System/Library/Frameworks.
 
@@ -252,41 +252,36 @@ def library_recipes():
     if internalTk():
         result.extend([
           dict(
-              name="Tcl 8.6.8",
-              url="ftp://ftp.tcl.tk/pub/tcl//tcl8_6/tcl8.6.8-src.tar.gz",
-              checksum='81656d3367af032e0ae6157eff134f89',
+              name="Tcl 9.1.0",
+              url="https://prdownloads.sourceforge.net/tcl/tcl9.1.0-src.tar.gz",
+              checksum="536c45543f64d6eb11832d97ba3494aacff046fbc5040273bd55258d0e448ff1",
               buildDir="unix",
               configure_pre=[
                     '--enable-shared',
-                    '--enable-threads',
                     '--libdir=/Library/Frameworks/Python.framework/Versions/%s/lib'%(getVersion(),),
               ],
               useLDFlags=False,
               buildrecipe=tweak_tcl_build,
               install='make TCL_LIBRARY=%(TCL_LIBRARY)s && make install TCL_LIBRARY=%(TCL_LIBRARY)s DESTDIR=%(DESTDIR)s'%{
                   "DESTDIR": shellQuote(os.path.join(WORKDIR, 'libraries')),
-                  "TCL_LIBRARY": shellQuote('/Library/Frameworks/Python.framework/Versions/%s/lib/tcl8.6'%(getVersion())),
+                  "TCL_LIBRARY": shellQuote('/Library/Frameworks/Python.framework/Versions/%s/lib/tcl9.1'%(getVersion())),
                   },
               ),
           dict(
-              name="Tk 8.6.8",
-              url="ftp://ftp.tcl.tk/pub/tcl//tcl8_6/tk8.6.8-src.tar.gz",
-              checksum='5e0faecba458ee1386078fb228d008ba',
-              patches=[
-                  "tk868_on_10_8_10_9.patch",
-                   ],
+              name="Tk 9.1.0",
+              url="https://prdownloads.sourceforge.net/tcl/tk9.1.0-src.tar.gz",
+              checksum="772ce7a97c07c2db4c957c93af7ab4dff4bd3037772836b6afbcd0974023b3d6",
               buildDir="unix",
               configure_pre=[
                     '--enable-aqua',
                     '--enable-shared',
-                    '--enable-threads',
                     '--libdir=/Library/Frameworks/Python.framework/Versions/%s/lib'%(getVersion(),),
               ],
               useLDFlags=False,
               install='make TCL_LIBRARY=%(TCL_LIBRARY)s TK_LIBRARY=%(TK_LIBRARY)s && make install TCL_LIBRARY=%(TCL_LIBRARY)s TK_LIBRARY=%(TK_LIBRARY)s DESTDIR=%(DESTDIR)s'%{
                   "DESTDIR": shellQuote(os.path.join(WORKDIR, 'libraries')),
-                  "TCL_LIBRARY": shellQuote('/Library/Frameworks/Python.framework/Versions/%s/lib/tcl8.6'%(getVersion())),
-                  "TK_LIBRARY": shellQuote('/Library/Frameworks/Python.framework/Versions/%s/lib/tk8.6'%(getVersion())),
+                  "TCL_LIBRARY": shellQuote('/Library/Frameworks/Python.framework/Versions/%s/lib/tcl9.1'%(getVersion())),
+                  "TK_LIBRARY": shellQuote('/Library/Frameworks/Python.framework/Versions/%s/lib/tk9.1'%(getVersion())),
                   },
                 ),
         ])
@@ -1176,7 +1171,7 @@ def buildPython():
         (' ', '--without-ensurepip ')[PYTHON_3],
         (' ', "--with-tcltk-includes='-I%s/libraries/usr/local/include'"%(
                             shellQuote(WORKDIR)[1:-1],))[internalTk()],
-        (' ', "--with-tcltk-libs='-L%s/libraries/usr/local/lib -ltcl8.6 -ltk8.6'"%(
+        (' ', "--with-tcltk-libs='-L%s/libraries/usr/local/lib -ltcl9.1 -ltcl9tk9.1'"%(
                             shellQuote(WORKDIR)[1:-1],))[internalTk()],
         shellQuote(WORKDIR)[1:-1],
         shellQuote(WORKDIR)[1:-1]))

@@ -1,0 +1,2 @@
+The macOS installer for 10.6 and later is built with Tcl/Tk 9.1.0 instead
+of 8.6.8.
