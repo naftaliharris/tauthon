@@ -632,32 +632,8 @@ AC_PROG_CC
 
 # MIPSpro only: AC_PROG_CC sets GCC to yes for gcc, whatever CC is called
 if test "$MACHDEP" = "irix6" && test "$GCC" != yes; then
-    # Normally, MIPSpro CC treats #error directives as warnings, which means
-    # a successful exit code is returned (0).  This is a problem because IRIX
-    # has a bunch of system headers with this guard at the top:
-    #
-    #  #ifndef __c99
-    #  #error This header file is to be used only for c99 mode compilations
-    #  #else
-    #
-    # When autoconf tests for such a header, like stdint.h, this happens:
-    #
-    #  configure:4619: cc -c   conftest.c >&5
-    #  cc-1035 cc: WARNING File = /usr/include/stdint.h, Line = 5
-    #    #error directive:  This header file is to be used only for c99 mode
-    #            compilations
-    #
-    #    #error This header file is to be used only for c99 mode compilations
-    #     ^
-    #
-    #  configure:4619: $? = 0
-    #  configure:4619: result: yes
-    #
-    # Therefore, we use `-diag_error 1035` to have the compiler treat the
-    # warning as an error, which causes cc to return a non-zero result,
-    # which autoconf can interpret correctly.  MIPSpro gets the CFLAGS of the
-    # user, without the -g of AC_PROG_CC, as before.
-    CFLAGS="$preset_cflags -diag_error 1035"
+    # MIPSpro gets the CFLAGS of the user, without the -g of AC_PROG_CC.
+    CFLAGS="$preset_cflags"
     # Whilst we're here, we might as well make sure CXX defaults to something
     # sensible if we're not using gcc.
     if test -z "$CXX"; then
