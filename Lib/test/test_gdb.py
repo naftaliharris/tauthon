@@ -353,8 +353,13 @@ class PrettyPrintTests(DebuggerTests):
         # This is:
         # UTF-8: 0xF0 0x9D 0x84 0xA1
         # UTF-16: 0xD834 0xDD21
-        # This will only work on wide-unicode builds:
+        # Tauthon: every build supports it (PEP 393):
         self.assertGdbRepr(u"\U0001D121")
+
+        # Tauthon: strings of each kind
+        for s in (u'caf\xe9', u'x' * 600, u'x' * 300 + u'\u20ac',
+                  u'x' * 150 + u'\U0001D121', u'a\U0001D121b'):
+            self.assertGdbRepr(s)
 
     def test_sets(self):
         'Verify the pretty-printing of sets'
