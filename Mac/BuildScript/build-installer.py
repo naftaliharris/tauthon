@@ -286,6 +286,25 @@ def library_recipes():
                 ),
         ])
 
+    # setup.py builds _ctypes on macOS with the libffi of the SDK, which
+    # older SDKs such as the 10.4u SDK do not have.
+    if os.system('echo "#include <ffi/ffi.h>" | %s %s-E -x c - '
+                 '>/dev/null 2>&1' % (CC, sdkFlags())) != 0:
+        result.extend([
+          dict(
+              name="libffi 3.8.3",
+              url="https://github.com/libffi/libffi/releases/download/v3.8.3/libffi-3.8.3.tar.gz",
+              checksum="ec4eced49619165c5a18a66b00a0a501250e74eb1b0e7b6547c8beabf95a98e2",
+              patches=[
+                  "libffi-3.8.3-p2align.patch",
+                  "libffi-3.8.3-ppc-machine.patch",
+                   ],
+              buildrecipe=build_universal_libffi,
+              configure=None,
+              install=None,
+          ),
+        ])
+
     if PYTHON_3:
         result.extend([
           dict(
@@ -978,6 +997,70 @@ def build_universal_openssl(basedir, archList):
         )
 
     return
+
+def build_universal_libffi(basedir, archList):
+    """
+    Special case build recipe for universal build of libffi.
+
+    libffi's configure picks the assembler sources of one architecture, so
+    each one is built separately and the static libraries are lipoed
+    together.  As libffi's own generate-darwin-source-and-headers.py does,
+    ffi.h and ffitarget.h include the headers of the architecture being
+    compiled.
+    """
+    hosts = {
+        "i386": ("i686", "__i386__"),
+        "x86_64": ("x86_64", "__x86_64__"),
+        "arm64": ("aarch64", "__arm64__"),
+        "ppc": ("powerpc", "__ppc__"),
+        "ppc64": ("powerpc64", "__ppc64__"),
+    }
+    srcdir = os.getcwd()
+    universalbase = os.path.join(srcdir, "..",
+                        os.path.basename(srcdir) + "-universal")
+    os.mkdir(universalbase)
+    archroots = []
+    for arch in archList:
+        archsrc = os.path.join(universalbase, arch, "src")
+        shutil.copytree(srcdir, archsrc, symlinks=True)
+        archroot = os.path.join(universalbase, arch, "root")
+        os.chdir(archsrc)
+        # CFLAGS of our own, as distributions pass them: without, configure
+        # adds the -mcpu of the build machine (-mcpu=970 on a G5).
+        runCommand(" ".join([
+            "./configure", "--host=%s-apple-darwin" % (hosts[arch][0],),
+            "--prefix=/usr/local", "--enable-static", "--disable-shared",
+            "--disable-docs",
+            shellQuote("CC=%s -arch %s %s-mmacosx-version-min=%s" % (
+                CC, arch, sdkFlags(), DEPTARGET)),
+            "CFLAGS=-O2",
+            ]) + " 2>&1")
+        runCommand("make && make install DESTDIR=%s 2>&1" % (
+            shellQuote(archroot),))
+        os.chdir(srcdir)
+        archroots.append(os.path.join(archroot, "usr", "local"))
+
+    local = os.path.join(basedir, "usr", "local")
+    for d in ("include", "lib"):
+        if not os.path.exists(os.path.join(local, d)):
+            os.makedirs(os.path.join(local, d))
+    runCommand("lipo -create -output %s %s" % (
+        shellQuote(os.path.join(local, "lib", "libffi.a")),
+        " ".join(shellQuote(os.path.join(r, "lib", "libffi.a"))
+                 for r in archroots)))
+    for header in os.listdir(os.path.join(archroots[0], "include")):
+        base = os.path.splitext(header)[0]
+        lines = []
+        for arch, root in zip(archList, archroots):
+            archheader = "%s_%s.h" % (base, arch)
+            shutil.copy(os.path.join(root, "include", header),
+                        os.path.join(local, "include", archheader))
+            lines.append("#%s defined(%s)\n#include \"%s\"\n" % (
+                ("elif", "if")[not lines], hosts[arch][1], archheader))
+        with open(os.path.join(local, "include", header), "w") as f:
+            f.write("".join(lines))
+            f.write("#else\n#error \"libffi was not built for this "
+                    "architecture\"\n#endif\n")
 
 def buildRecipe(recipe, basedir, archList):
     """
