@@ -14,6 +14,10 @@ import unittest
 
 from test import test_support
 from test.test_support import run_unittest, findfile
+try:
+    import _testcapi
+except ImportError:
+    _testcapi = None
 
 # Is this Python configured to support threads?
 try:
@@ -353,8 +357,27 @@ class PrettyPrintTests(DebuggerTests):
         # This is:
         # UTF-8: 0xF0 0x9D 0x84 0xA1
         # UTF-16: 0xD834 0xDD21
-        # This will only work on wide-unicode builds:
+        # Tauthon: every build holds it, as in PEP 393:
         self.assertGdbRepr(u"\U0001D121")
+
+        # Tauthon: strings of each kind, compact and in the form of Python 2.7
+        # (larger than the blocks of pymalloc)
+        for s in (u'caf\xe9', u'x' * 600, u'x' * 300 + u'\u20ac',
+                  u'x' * 150 + u'\U0001D121', u'a\U0001D121b'):
+            self.assertGdbRepr(s)
+
+    @unittest.skipUnless(hasattr(_testcapi, 'unicode_enter_abi27'),
+                         'needs _testcapi.unicode_enter_abi27')
+    def test_unicode_abi27(self):
+        'Verify the pretty-printing of unicode values in the 2.7 ABI mode'
+        # Tauthon: strings get the Py_UNICODE form that compiled extensions
+        # for Python 2.7 read, and with a 2-byte Py_UNICODE a string with
+        # characters above U+FFFF keeps that length at length
+        for s in (u'hello', u'a\U0001D121b', u'x' * 300 + u'\u20ac'):
+            gdb_repr, gdb_output = self.get_gdb_repr(
+                'import _testcapi; _testcapi.unicode_enter_abi27(); '
+                'print ' + repr(s))
+            self.assertEqual(gdb_repr, repr(s))
 
     def test_sets(self):
         'Verify the pretty-printing of sets'

@@ -1120,37 +1120,52 @@ class PyUnicodeObjectPtr(PyObjectPtr):
         return _type_Py_UNICODE.sizeof
 
     def proxyval(self, visited):
-        # From unicodeobject.h:
-        #     Py_ssize_t length;  /* Length of raw Unicode data in buffer */
-        #     Py_UNICODE *str;    /* Raw Unicode buffer */
-        field_length = long(self.field('length'))
-        field_str = self.field('str')
-
-        # Gather a list of ints from the Py_UNICODE array; these are either
-        # UCS-2 or UCS-4 code points:
-        if self.char_width() > 2:
+        # Tauthon stores strings as in PEP 393, in the layout of Python 2.7
+        # (Include/unicodeobject.h): compact strings have their characters
+        # behind the structure, the others at wstr, both in the kind of the
+        # string.  A string that is not ready, or whose characters are in
+        # the extras of unicodeobject.c (state.sidedata), is read from its
+        # Py_UNICODE buffer at wstr.
+        ascii = self._gdbval.cast(
+            gdb.lookup_type('PyASCIIObject').pointer()).dereference()
+        state = ascii['state']
+        field_length = long(ascii['length'])
+        if int(state['ready']) and (int(state['compact']) or
+                                    not int(state['sidedata'])):
+            if int(state['compact']) and int(state['ascii']):
+                field_str = ascii.address + 1
+            elif int(state['compact']):
+                compact = self._gdbval.cast(
+                    gdb.lookup_type('PyCompactUnicodeObject').pointer())
+                field_str = compact + 1
+                if int(state['lenswap']):
+                    field_length = long(compact.dereference()['wstr_length'])
+            else:
+                field_str = ascii['wstr']
+            kind = int(state['kind'])
+            char_type = {1: 'unsigned char', 2: 'unsigned short',
+                         4: 'unsigned int'}[kind]
+            field_str = field_str.cast(gdb.lookup_type(char_type).pointer())
             Py_UNICODEs = [int(field_str[i]) for i in safe_range(field_length)]
         else:
-            # A more elaborate routine if sizeof(Py_UNICODE) is 2 in the
-            # inferior process: we must join surrogate pairs.
+            field_str = ascii['wstr']
+            # A ready string without state.lenswap has its length in code
+            # points, so the number of code units is not known
+            units = (not int(state['ready']) or int(state['lenswap']))
             Py_UNICODEs = []
             i = 0
             limit = safety_limit(field_length)
-            while i < limit:
+            while len(Py_UNICODEs) < limit and (not units or i < limit):
                 ucs = int(field_str[i])
                 i += 1
-                if ucs < 0xD800 or ucs >= 0xDC00 or i == field_length:
-                    Py_UNICODEs.append(ucs)
-                    continue
-                # This could be a surrogate pair.
-                ucs2 = int(field_str[i])
-                if ucs2 < 0xDC00 or ucs2 > 0xDFFF:
-                    continue
-                code = (ucs & 0x03FF) << 10
-                code |= ucs2 & 0x03FF
-                code += 0x00010000
-                Py_UNICODEs.append(code)
-                i += 1
+                if (self.char_width() == 2 and 0xD800 <= ucs < 0xDC00 and
+                        (not units or i < field_length)):
+                    # This could be a surrogate pair.
+                    ucs2 = int(field_str[i])
+                    if 0xDC00 <= ucs2 <= 0xDFFF:
+                        ucs = 0x10000 + ((ucs & 0x03FF) << 10 | ucs2 & 0x03FF)
+                        i += 1
+                Py_UNICODEs.append(ucs)
 
         # Convert the int code points to unicode characters, and generate a
         # local unicode instance.
