@@ -8,8 +8,10 @@ import cmd
 import sys
 from test import test_support
 import re
+import textwrap
 import unittest
 import StringIO
+from test.support.pty_helper import run_pty
 
 class samplecmdclass(cmd.Cmd):
     """
@@ -222,10 +224,40 @@ class TestAlternateInput(unittest.TestCase):
              "(Cmd) *** Unknown syntax: EOF\n"))
 
 
+class CmdTestReadline(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # Ensure that the readline module is loaded
+        # If this fails, the test is skipped because SkipTest will be raised
+        readline = test_support.import_module('readline')
+
+    def test_basic_completion(self):
+        script = textwrap.dedent("""
+            import cmd
+            class simplecmd(cmd.Cmd):
+                def do_tab_completion_test(self, args):
+                    print('tab completion success')
+                    return True
+                def default(self, line):
+                    # end the loop when the completion fails
+                    return True
+
+            simplecmd().cmdloop()
+        """)
+
+        # 't' and complete 'ab_completion_test' to 'tab_completion_test'
+        input = b"t\t\n"
+
+        output = run_pty(script, input)
+
+        self.assertIn(b'ab_completion_test', output)
+        self.assertIn(b'tab completion success', output)
+
+
 def test_main(verbose=None):
     from test import test_cmd
     test_support.run_doctest(test_cmd, verbose)
-    test_support.run_unittest(TestAlternateInput)
+    test_support.run_unittest(TestAlternateInput, CmdTestReadline)
 
 def test_coverage(coverdir):
     trace = test_support.import_module('trace')

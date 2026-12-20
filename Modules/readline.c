@@ -80,6 +80,165 @@ on_completion_display_matches_hook(char **matches,
    (see issue #17289 for the motivation). */
 static char *completer_word_break_characters;
 
+/* Scripts pass the init file syntax of GNU readline to parse_and_bind(), as
+   in "tab: complete", which libedit does not read: it has its own bind
+   command.  With libedit, a line that binds a key to one of the functions
+   both libraries have, or sets the editing mode, is translated; any other
+   line goes to libedit as it is. */
+static const char *const gnu_functions[][2] = {
+    {"complete", "rl_complete"},
+    {"beginning-of-line", "ed-move-to-beg"},
+    {"end-of-line", "ed-move-to-end"},
+    {"previous-history", "ed-prev-history"},
+    {"next-history", "ed-next-history"},
+    {"history-search-backward", "ed-search-prev-history"},
+    {"history-search-forward", "ed-search-next-history"},
+    {"backward-kill-word", "ed-delete-prev-word"},
+    {"kill-line", "ed-kill-line"},
+    {NULL, NULL}
+};
+
+/* Append key c in the notation of libedit's bind command: ^X for control
+   keys, ^[ before a meta key, \\ before \\ and ^ */
+static void
+libedit_key(char **out, int c, int meta, int control)
+{
+    if (control)
+        c = c == '?' ? 0x7f : c & 0x1f;
+    if (meta)
+        libedit_key(out, 0x1b, 0, 0);
+    c &= 0xff;
+    if (c < 0x20 || c == 0x7f) {
+        *(*out)++ = '^';
+        *(*out)++ = c == 0x7f ? '?' : c + '@';
+    }
+    else {
+        if (c == '\\' || c == '^')
+            *(*out)++ = '\\';
+        *(*out)++ = c;
+    }
+}
+
+/* GNU's key names and its escapes in quoted key sequences */
+static int
+gnu_key(const char **p, const char *end, int quoted)
+{
+    static const struct { const char *name; int key; } names[] = {
+        {"DEL", 0x7f}, {"RUBOUT", 0x7f}, {"ESC", 0x1b}, {"ESCAPE", 0x1b},
+        {"LFD", '\n'}, {"NEWLINE", '\n'}, {"RET", '\r'}, {"RETURN", '\r'},
+        {"SPACE", ' '}, {"SPC", ' '}, {"TAB", '\t'}, {NULL, 0}};
+    const char *s = *p;
+    int i, c;
+
+    if (!quoted) {
+        for (i = 0; names[i].name; i++) {
+            size_t n = strlen(names[i].name);
+            if ((size_t)(end - s) == n && PyOS_strnicmp(s, names[i].name, n) == 0) {
+                *p = end;
+                return names[i].key;
+            }
+        }
+        *p = s + 1;
+        return (unsigned char)*s;
+    }
+    if (*s != '\\' || s + 1 >= end) {
+        *p = s + 1;
+        return (unsigned char)*s;
+    }
+    s++;
+    *p = s + 1;
+    switch (*s) {
+    case 'a': return '\a';
+    case 'b': return '\b';
+    case 'd': return 0x7f;
+    case 'e': return 0x1b;
+    case 'f': return '\f';
+    case 'n': return '\n';
+    case 'r': return '\r';
+    case 't': return '\t';
+    case 'v': return '\v';
+    }
+    if (*s >= '0' && *s <= '7') {
+        for (c = 0, i = 0; i < 3 && s < end && *s >= '0' && *s <= '7'; i++)
+            c = c * 8 + *s++ - '0';
+        *p = s;
+        return c;
+    }
+    return (unsigned char)*s;
+}
+
+/* Translate a GNU line for libedit into out; return 0 if it is not one */
+static int
+translate_gnu_line(const char *line, char *out)
+{
+    const char *s = line, *colon, *end, *f;
+    char *o = out;
+    int i, meta, control;
+
+    while (*s == ' ' || *s == '\t')
+        s++;
+    if (strncmp(s, "set", 3) == 0 && (s[3] == ' ' || s[3] == '\t')) {
+        char var[32], value[32];
+        if (sscanf(s + 3, " %31s %31s", var, value) == 2
+            && strcmp(var, "editing-mode") == 0
+            && (strcmp(value, "vi") == 0 || strcmp(value, "emacs") == 0)) {
+            strcpy(out, value[0] == 'v' ? "bind -v" : "bind -e");
+            return 1;
+        }
+        return 0;
+    }
+    if (*s == '"') {
+        for (end = ++s; *end != '\0' && *end != '"'; end++)
+            if (*end == '\\' && end[1] != '\0')
+                end++;
+        if (*end != '"' || (colon = strchr(end, ':')) == NULL)
+            return 0;
+    }
+    else {
+        if ((colon = strchr(s, ':')) == NULL)
+            return 0;
+        for (end = colon; end > s && (end[-1] == ' ' || end[-1] == '\t'); end--)
+            ;
+    }
+    for (f = colon + 1; *f == ' ' || *f == '\t'; f++)
+        ;
+    for (i = 0; gnu_functions[i][0]; i++) {
+        size_t n = strlen(gnu_functions[i][0]);
+        if (strncmp(f, gnu_functions[i][0], n) == 0
+            && strspn(f + n, " \t\r\n") == strlen(f + n))
+            break;
+    }
+    if (gnu_functions[i][0] == NULL || end <= s || end - s > 64)
+        return 0;
+    o += sprintf(o, "bind ");
+    if (line[strspn(line, " \t")] == '"') {
+        while (s < end) {
+            meta = control = 0;
+            for (;;) {
+                if (s + 2 < end && strncmp(s, "\\M-", 3) == 0) { meta = 1; s += 3; }
+                else if (s + 2 < end && strncmp(s, "\\C-", 3) == 0) { control = 1; s += 3; }
+                else break;
+            }
+            libedit_key(&o, gnu_key(&s, end, 1), meta, control);
+        }
+    }
+    else {
+        meta = control = 0;
+        for (;;) {
+            if (end - s > 8 && PyOS_strnicmp(s, "Control-", 8) == 0) { control = 1; s += 8; }
+            else if (end - s > 2 && PyOS_strnicmp(s, "C-", 2) == 0) { control = 1; s += 2; }
+            else if (end - s > 5 && PyOS_strnicmp(s, "Meta-", 5) == 0) { meta = 1; s += 5; }
+            else if (end - s > 2 && PyOS_strnicmp(s, "M-", 2) == 0) { meta = 1; s += 2; }
+            else break;
+        }
+        libedit_key(&o, gnu_key(&s, end, 0), meta, control);
+        if (s != end)
+            return 0;
+    }
+    sprintf(o, " %s", gnu_functions[i][1]);
+    return 1;
+}
+
 /* Exported function to send one line to readline's init file parser */
 
 static PyObject *
@@ -90,10 +249,11 @@ parse_and_bind(PyObject *self, PyObject *args)
         return NULL;
     /* Make a copy -- rl_parse_and_bind() modifies its argument */
     /* Bernard Herzog */
-    copy = malloc(1 + strlen(s));
+    copy = malloc(1 + strlen(s) + 64 * 4 + 64);
     if (copy == NULL)
         return PyErr_NoMemory();
-    strcpy(copy, s);
+    if (!using_libedit_emulation || !translate_gnu_line(s, copy))
+        strcpy(copy, s);
     rl_parse_and_bind(copy);
     free(copy); /* Free the copy */
     Py_RETURN_NONE;
@@ -128,13 +288,118 @@ is used, or if none, one of the default ones as specified by Readline\n\
 
 /* Exported function to load a readline history file */
 
+/* libedit starts a history file with a cookie line and encodes its entries
+   with strvis(3); GNU readline writes them as they are.  Neither reads the
+   other's files right, so read_history_file() reads the other format itself;
+   write_history_file() keeps the format of the library in use. */
+static const char libedit_cookie[] = "_HiStOrY_V2_\n";
+
+static int
+has_libedit_cookie(const char *path)
+{
+    char head[sizeof(libedit_cookie) - 1];
+    FILE *f = fopen(path, "r");
+    int found = 0;
+
+    if (f != NULL) {
+        found = fread(head, 1, sizeof(head), f) == sizeof(head)
+                && memcmp(head, libedit_cookie, sizeof(head)) == 0;
+        fclose(f);
+    }
+    return found;
+}
+
+/* Decode in place what strvis(3) made of an entry: \\, \ooo, \M-c, \M^c, \^c */
+static void
+history_unvis(char *s)
+{
+    char *o = s;
+    int c, i;
+
+    while (*s != '\0') {
+        if (*s != '\\' || s[1] == '\0') {
+            *o++ = *s++;
+            continue;
+        }
+        s++;
+        if (*s >= '0' && *s <= '7') {
+            for (c = 0, i = 0; i < 3 && *s >= '0' && *s <= '7'; i++)
+                c = c * 8 + *s++ - '0';
+        }
+        else if (*s == 'M' && (s[1] == '-' || s[1] == '^') && s[2] != '\0') {
+            c = s[1] == '-' ? s[2] : s[2] == '?' ? 0x7f : s[2] & 0x1f;
+            c |= 0x80;
+            s += 3;
+        }
+        else if (*s == '^' && s[1] != '\0') {
+            c = s[1] == '?' ? 0x7f : s[1] & 0x1f;
+            s += 2;
+        }
+        else
+            c = *s++;           /* \\ and anything unknown */
+        *o++ = (char)c;
+    }
+    *o = '\0';
+}
+
+/* Add the entries of a history file in the format of the other library */
+static int
+read_other_history(const char *path, int libedit_format)
+{
+    FILE *f = fopen(path, "r");
+    char *line = NULL, *bigger;
+    size_t len = 0, size = 0;
+    int c, err = 0;
+
+    if (f == NULL)
+        return errno;
+    if (libedit_format)
+        fseek(f, sizeof(libedit_cookie) - 1, SEEK_SET);
+    do {
+        c = getc(f);
+        if (c != EOF && c != '\n') {
+            if (len + 1 >= size) {
+                size = size ? 2 * size : 256;
+                if ((bigger = PyMem_Realloc(line, size)) == NULL) {
+                    err = ENOMEM;
+                    break;
+                }
+                line = bigger;
+            }
+            line[len++] = (char)c;
+        }
+        else if (len > 0 || c == '\n') {
+            if (line == NULL && (line = PyMem_Malloc(size = 256)) == NULL) {
+                err = ENOMEM;
+                break;
+            }
+            line[len] = '\0';
+            if (libedit_format)
+                history_unvis(line);
+            add_history(line);
+            len = 0;
+        }
+    } while (c != EOF);
+    if (ferror(f))
+        err = EIO;
+    fclose(f);
+    PyMem_Free(line);
+    return err;
+}
+
 static PyObject *
 read_history_file(PyObject *self, PyObject *args)
 {
     char *s = NULL;
     if (!PyArg_ParseTuple(args, "|z:read_history_file", &s))
         return NULL;
-    errno = read_history(s);
+    if (s != NULL && !using_libedit_emulation && has_libedit_cookie(s))
+        errno = read_other_history(s, 1);
+    else {
+        errno = read_history(s);
+        if (errno && s != NULL && using_libedit_emulation && !has_libedit_cookie(s))
+            errno = read_other_history(s, 0);
+    }
     if (errno)
         return PyErr_SetFromErrno(PyExc_IOError);
     Py_RETURN_NONE;
@@ -1238,4 +1503,6 @@ initreadline(void)
 
     PyModule_AddIntConstant(m, "_READLINE_VERSION", RL_READLINE_VERSION);
     PyModule_AddIntConstant(m, "_READLINE_RUNTIME_VERSION", rl_readline_version);
+    PyModule_AddStringConstant(m, "backend",
+                               using_libedit_emulation ? "editline" : "readline");
 }
