@@ -1,0 +1,2 @@
+``make -jN`` passes ``-jN`` on to the tests with BSD make too, which has no
+``filter`` function and puts ``-j N`` into ``MAKEFLAGS``.
