@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Daemonratte <daemonratte@daemonratte.net>
+Date: Sun, 20 Dec 2026 11:30:50 +0100
+Subject: [PATCH] build: run libtool-ldflags without $(shell)
+
+LTLDFLAGS was set with $(shell ...), which only GNU make has. FreeBSD's
+and NetBSD's make warned and left it empty, so -f and -- options in
+LDFLAGS reached libtool without -Xcompiler. LTLDFLAGS now runs
+libtool-ldflags in backquotes, which the shell expands in the link
+command. Makefile.in is regenerated as in the commit before.
+---
+ Makefile.am | 2 +-
+ Makefile.in | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/Makefile.am b/Makefile.am
+index 5dfebd525d2..99aa269eb09 100644
+--- a/Makefile.am
++++ b/Makefile.am
+@@ -118,7 +118,7 @@ libffi_convenience_la_LIBADD = $(libffi_la_LIBADD)
+ libffi_convenience_la_DEPENDENCIES = $(libffi_la_DEPENDENCIES)
+ nodist_libffi_convenience_la_SOURCES = $(nodist_libffi_la_SOURCES)
+ 
+-LTLDFLAGS = $(shell $(SHELL) $(top_srcdir)/libtool-ldflags $(LDFLAGS))
++LTLDFLAGS = `$(SHELL) $(top_srcdir)/libtool-ldflags $(LDFLAGS)`
+ 
+ AM_CFLAGS =
+ if FFI_DEBUG
+diff --git a/Makefile.in b/Makefile.in
+index 32a70aed070..1a8b1b7b52a 100644
+--- a/Makefile.in
++++ b/Makefile.in
+@@ -621,7 +621,7 @@ EXTRA_libffi_convenience_la_SOURCES = $(EXTRA_libffi_la_SOURCES)
+ libffi_convenience_la_LIBADD = $(libffi_la_LIBADD)
+ libffi_convenience_la_DEPENDENCIES = $(libffi_la_DEPENDENCIES)
+ nodist_libffi_convenience_la_SOURCES = $(nodist_libffi_la_SOURCES)
+-LTLDFLAGS = $(shell $(SHELL) $(top_srcdir)/libtool-ldflags $(LDFLAGS))
++LTLDFLAGS = `$(SHELL) $(top_srcdir)/libtool-ldflags $(LDFLAGS)`
+ AM_CFLAGS = $(am__append_3)
+ @LIBFFI_BUILD_VERSIONED_SHLIB_FALSE@libffi_version_script = 
+ @LIBFFI_BUILD_VERSIONED_SHLIB_GNU_TRUE@@LIBFFI_BUILD_VERSIONED_SHLIB_TRUE@libffi_version_script = -Wl,--version-script,libffi.map

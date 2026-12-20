@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Daemonratte <daemonratte@daemonratte.net>
+Date: Sun, 20 Dec 2026 11:35:42 +0100
+Subject: [PATCH] closures: skip the W|X mapping on OpenBSD
+
+OpenBSD refuses a writable and executable mapping to most programs, and
+with kern.wxabort set it kills the program for asking. dlmmap() asked
+first, so there the first closure could kill the program. On OpenBSD it
+now takes the separate RW and RX mappings straight away, as OpenBSD's
+own libffi package does.
+---
+ src/closures.c | 12 +++++++++++-
+ 1 file changed, 11 insertions(+), 1 deletion(-)
+
+diff --git a/src/closures.c b/src/closures.c
+index 3e7ae7bcb4d..45cc6dfb165 100644
+--- a/src/closures.c
++++ b/src/closures.c
+@@ -564,6 +564,16 @@ pax_flags_check (void)
+ # define is_emutramp_enabled() 0
+ #endif /* !defined FFI_MMAP_PAX */
+ 
++/* OpenBSD gives a writable and executable mapping only to a program
++   linked with -z wxneeded that runs from a filesystem mounted
++   wxallowed.  It refuses it to any other program, and kills it for
++   asking when kern.wxabort is set, so do not ask there.  */
++#if defined (__OpenBSD__)
++# define is_wx_refused() 1
++#else
++# define is_wx_refused() 0
++#endif
++
+ /* Declare all functions defined in dlmalloc.c as static.  */
+ static void *dlmalloc(size_t);
+ static void dlfree(void*);
+@@ -1241,7 +1251,7 @@ dlmmap (void *start, size_t length, int prot,
+ #endif
+       /* fallback to dlmmap_locked.  */
+     }
+-  else if (execfd == -1 && !is_selinux_enabled ())
++  else if (execfd == -1 && !is_selinux_enabled () && !is_wx_refused ())
+     {
+       ptr = mmap (start, length, prot | PROT_EXEC, flags, fd, offset);
+ 

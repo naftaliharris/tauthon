@@ -1,0 +1,99 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Daemonratte <daemonratte@daemonratte.net>
+Date: Thu, 3 Dec 2026 09:49:59 +0100
+Subject: [PATCH] build: include tmake_file only where it is set
+
+Since 3.4.3, Makefile.am ends in "-include $(tmake_file)" for GCC's AIX
+build, and on every other target the file name is empty. OpenBSD's make
+stops at such a line with "Filename missing from -include", so libffi
+needed GNU make there. The line is now under the automake conditional
+TMAKE_FILE. configure and Makefile.in are regenerated with Autoconf
+2.72 and Automake 1.18.1, as in 3.8.3.
+---
+ Makefile.am  |  5 ++++-
+ Makefile.in  |  5 +++--
+ configure    | 14 ++++++++++++++
+ configure.ac |  1 +
+ 4 files changed, 22 insertions(+), 3 deletions(-)
+
+diff --git a/Makefile.am b/Makefile.am
+index d7069fbe95a..5dfebd525d2 100644
+--- a/Makefile.am
++++ b/Makefile.am
+@@ -172,5 +172,8 @@ endif
+ 	s=`awk '/was released on/{ print NR; exit}' $(top_srcdir)/README.md`; \
+ 	if [ -n "$$s" ]; then tail -n +$$(($$s-1)) $(top_srcdir)/README.md; else cat $(top_srcdir)/README.md; fi > $(distdir)/README.md
+ 
+-# target overrides
++# target overrides; only where a target has some, as OpenBSD's make
++# stops at an include without a file name
++if TMAKE_FILE
+ -include $(tmake_file)
++endif
+diff --git a/Makefile.in b/Makefile.in
+index 4aa14a39fea..32a70aed070 100644
+--- a/Makefile.in
++++ b/Makefile.in
+@@ -2132,8 +2132,9 @@ dist-hook:
+ 	s=`awk '/was released on/{ print NR; exit}' $(top_srcdir)/README.md`; \
+ 	if [ -n "$$s" ]; then tail -n +$$(($$s-1)) $(top_srcdir)/README.md; else cat $(top_srcdir)/README.md; fi > $(distdir)/README.md
+ 
+-# target overrides
+--include $(tmake_file)
++# target overrides; only where a target has some, as OpenBSD's make
++# stops at an include without a file name
++@TMAKE_FILE_TRUE@-include $(tmake_file)
+ 
+ # Tell versions [3.59,3.63) of GNU make to not export all variables.
+ # Otherwise a system limit (for SysV at least) may be exceeded.
+diff --git a/configure b/configure
+index c45626ee2bc..00678e2fc95 100755
+--- a/configure
++++ b/configure
+@@ -663,6 +663,8 @@ LIBFFI_BUILD_VERSIONED_SHLIB_FALSE
+ LIBFFI_BUILD_VERSIONED_SHLIB_TRUE
+ OPT_LDFLAGS
+ SECTION_LDFLAGS
++TMAKE_FILE_FALSE
++TMAKE_FILE_TRUE
+ tmake_file
+ toolexeclibdir
+ toolexecdir
+@@ -21562,6 +21564,14 @@ for f in ${tmake_file}; do
+ done
+ tmake_file="${tmake_file_}"
+ 
++ if test -n "$tmake_file"; then
++  TMAKE_FILE_TRUE=
++  TMAKE_FILE_FALSE='#'
++else
++  TMAKE_FILE_TRUE='#'
++  TMAKE_FILE_FALSE=
++fi
++
+ 
+ # Check linker support.
+ 
+@@ -22073,6 +22083,10 @@ if test -z "${FFI_DEBUG_TRUE}" && test -z "${FFI_DEBUG_FALSE}"; then
+   as_fn_error $? "conditional \"FFI_DEBUG\" was never defined.
+ Usually this means the macro was only invoked conditionally." "$LINENO" 5
+ fi
++if test -z "${TMAKE_FILE_TRUE}" && test -z "${TMAKE_FILE_FALSE}"; then
++  as_fn_error $? "conditional \"TMAKE_FILE\" was never defined.
++Usually this means the macro was only invoked conditionally." "$LINENO" 5
++fi
+ if test -z "${LIBFFI_BUILD_VERSIONED_SHLIB_TRUE}" && test -z "${LIBFFI_BUILD_VERSIONED_SHLIB_FALSE}"; then
+   as_fn_error $? "conditional \"LIBFFI_BUILD_VERSIONED_SHLIB\" was never defined.
+ Usually this means the macro was only invoked conditionally." "$LINENO" 5
+diff --git a/configure.ac b/configure.ac
+index 5a2a16a461d..136843589e3 100644
+--- a/configure.ac
++++ b/configure.ac
+@@ -481,6 +481,7 @@ for f in ${tmake_file}; do
+ done
+ tmake_file="${tmake_file_}"
+ AC_SUBST(tmake_file)
++AM_CONDITIONAL(TMAKE_FILE, test -n "$tmake_file")
+ 
+ # Check linker support.
+ LIBFFI_ENABLE_SYMVERS
