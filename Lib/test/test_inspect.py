@@ -2207,6 +2207,17 @@ class TestSignatureObject(unittest.TestCase):
             pass
         self.assertEqual(str(inspect.signature(foo)), '()')
 
+    def test_signature_str_typing(self):
+        # The test_typing_pydoc test of Python 3.6, through signature(),
+        # since pydoc does not show annotations.
+        import typing
+        def foo(data: typing.List[typing.Any],
+                x: int) -> typing.Iterator[typing.Tuple[int, typing.Any]]:
+            pass
+        self.assertEqual(str(inspect.signature(foo)),
+                         '(data:List[Any], x:int)'
+                         ' -> Iterator[Tuple[int, Any]]')
+
     def test_signature_str_positional_only(self):
         P = inspect.Parameter
         S = inspect.Signature

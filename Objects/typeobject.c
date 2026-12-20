@@ -637,6 +637,20 @@ type_get_doc(PyTypeObject *type, void *context)
     return result;
 }
 
+static int
+type_set_doc(PyTypeObject *type, PyObject *value, void *context)
+{
+    /* Only setting the __doc__ of a heap type is new; anything else fails
+       with the AttributeError of Python 2, not the TypeError of Python 3. */
+    if (!(type->tp_flags & Py_TPFLAGS_HEAPTYPE) || !value) {
+        PyErr_SetString(PyExc_AttributeError,
+                        "attribute '__doc__' of 'type' objects is not writable");
+        return -1;
+    }
+    PyType_Modified(type);
+    return PyDict_SetItemString(type->tp_dict, "__doc__", value);
+}
+
 static PyObject *
 type___instancecheck__(PyObject *type, PyObject *inst)
 {
@@ -672,7 +686,7 @@ static PyGetSetDef type_getsets[] = {
     {"__abstractmethods__", (getter)type_abstractmethods,
      (setter)type_set_abstractmethods, NULL},
     {"__dict__",  (getter)type_dict,  NULL, NULL},
-    {"__doc__", (getter)type_get_doc, NULL, NULL},
+    {"__doc__", (getter)type_get_doc, (setter)type_set_doc, NULL},
     {0}
 };
 

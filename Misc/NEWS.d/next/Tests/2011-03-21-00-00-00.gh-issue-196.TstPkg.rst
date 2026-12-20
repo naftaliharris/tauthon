@@ -1,0 +1,2 @@
+regrtest finds tests in packages, such as test_dataclasses, as well as in
+modules.

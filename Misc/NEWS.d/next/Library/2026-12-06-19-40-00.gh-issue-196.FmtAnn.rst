@@ -1,0 +1,3 @@
+Show typing annotations in :func:`inspect.signature` without the
+``typing.`` prefix and with their parameters, as Python 3.6 does
+(bpo-27989).

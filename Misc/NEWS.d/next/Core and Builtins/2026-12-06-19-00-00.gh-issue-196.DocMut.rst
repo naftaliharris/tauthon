@@ -1,0 +1,2 @@
+Make ``__doc__`` mutable on user-defined new-style classes, as Python 3.3
+does (bpo-12773). Classic classes already allowed it.

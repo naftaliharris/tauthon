@@ -1,5 +1,6 @@
 from __future__ import absolute_import, unicode_literals
 
+import __future__
 import abc
 from abc import abstractmethod, abstractproperty
 import collections
@@ -214,7 +215,11 @@ class _ForwardRef(_TypingBase):
         if not isinstance(arg, basestring):
             raise TypeError('Forward reference must be a string -- got %r' % (arg,))
         try:
-            code = compile(arg, '<string>', 'eval')
+            # as written, without the future features of this module, as
+            # the annotations of PEP 563 are evaluated; print is a name, as
+            # an annotation can contain it only with print_function
+            code = compile(arg, '<string>', 'eval',
+                           __future__.print_function.compiler_flag, True)
         except SyntaxError:
             raise SyntaxError('Forward reference must be an expression -- got %r' %
                               (arg,))
@@ -231,8 +236,14 @@ class _ForwardRef(_TypingBase):
                 globalns = localns
             elif localns is None:
                 localns = globalns
+            code = self.__forward_code__
+            if globalns.get('division') is __future__.division:
+                # true division, as in the module it is written in
+                code = compile(self.__forward_arg__, '<string>', 'eval',
+                               __future__.print_function.compiler_flag |
+                               __future__.division.compiler_flag, True)
             self.__forward_value__ = _type_check(
-                eval(self.__forward_code__, globalns, localns),
+                eval(code, globalns, localns),
                 "Forward references must evaluate to types.")
             self.__forward_evaluated__ = True
         return self.__forward_value__
