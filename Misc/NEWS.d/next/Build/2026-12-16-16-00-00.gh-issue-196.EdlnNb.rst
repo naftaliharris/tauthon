@@ -1,0 +1,2 @@
+``--with-readline=editline`` also finds the libedit of NetBSD's base
+system, which installs its readline interface as ``readline/readline.h``.

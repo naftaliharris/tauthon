@@ -211,12 +211,16 @@ HOST_GNU_TYPE=  @host@
 TCLTK_INCLUDES=	@TCLTK_INCLUDES@
 TCLTK_LIBS=	@TCLTK_LIBS@
 
+# The -j option of make goes to regrtest as well. GNU make puts it into
+# MAKEFLAGS as -j4, BSD make as -j 4, and BSD make has no filter function,
+# so the shell finds it, before the variables given on the command line.
+PARALLEL_JOBS=	`echo " $(MAKEFLAGS) " | sed -n 's/^[^=]* -j *\([0-9][0-9]*\) .*/-j\1/p'`
+
 # The task to run when building the profile-opt target
 #
 # We exclude unittests (using "-x") that take a ridiculous amount of time to
 # run in the instrumented training build, do not provide much value or fail
 # randomly when run in parallel.
-PARALLEL_JOBS:=$(filter -j%,$(MAKEFLAGS))
 PROFILE_TASK=-m test.regrtest --pgo -w $(PARALLEL_JOBS) $(EXTRATESTOPTS) -x test_concurrent_futures -x test_gdb -x test_subprocess
 
 # report files for gcov / lcov coverage report

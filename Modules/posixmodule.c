@@ -7161,11 +7161,14 @@ posix_fdopen(PyObject *self, PyObject *args)
     have_stat = !is_bad_fd && fstat(fd, &buf) == 0;
 #ifdef MS_WINDOWS
     /* With the CRT of Visual Studio 2015 and later, _PyVerify_fd() checks
-       nothing: let fstat() tell whether fd is valid (bpo-23524).  Elsewhere,
-       as in CPython 2.7, fdopen() reports a bad fd, and fstat() can fail on
-       a valid one: Mac OS X 10.4 gives EBADF for a pipe whose other end is
-       closed. */
+       nothing: let fstat() tell whether fd is valid (bpo-23524). */
     if (!have_stat)
+        is_bad_fd = 1;
+#elif defined(HAVE_FCNTL_H)
+    /* fstat() can fail on a valid fd: Mac OS X 10.4 gives EBADF for a pipe
+       whose other end is closed.  fdopen() need not check fd (musl does
+       not), so ask fcntl(), which only looks at the descriptor. */
+    if (!have_stat && fcntl(fd, F_GETFD) < 0)
         is_bad_fd = 1;
 #endif
     _Py_END_SUPPRESS_IPH
