@@ -564,6 +564,16 @@ pax_flags_check (void)
 # define is_emutramp_enabled() 0
 #endif /* !defined FFI_MMAP_PAX */
 
+/* OpenBSD gives a writable and executable mapping only to a program
+   linked with -z wxneeded that runs from a filesystem mounted
+   wxallowed.  It refuses it to any other program, and kills it for
+   asking when kern.wxabort is set, so do not ask there.  */
+#if defined (__OpenBSD__)
+# define is_wx_refused() 1
+#else
+# define is_wx_refused() 0
+#endif
+
 /* Declare all functions defined in dlmalloc.c as static.  */
 static void *dlmalloc(size_t);
 static void dlfree(void*);
@@ -1241,7 +1251,7 @@ dlmmap (void *start, size_t length, int prot,
 #endif
       /* fallback to dlmmap_locked.  */
     }
-  else if (execfd == -1 && !is_selinux_enabled ())
+  else if (execfd == -1 && !is_selinux_enabled () && !is_wx_refused ())
     {
       ptr = mmap (start, length, prot | PROT_EXEC, flags, fd, offset);
 
