@@ -11,10 +11,9 @@ import _ctypes
 
 def bundled_libffi():
     # setup.py links the bundled libffi into _ctypes everywhere but on
-    # Windows (libffi_msvc), macOS (the SDK's) and OpenBSD (the system's),
-    # unless configure was given --with-system-ffi
-    if (sys.platform in ('win32', 'darwin')
-            or sys.platform.startswith('openbsd')):
+    # Windows (libffi_msvc) and macOS (the SDK's), unless configure was
+    # given --with-system-ffi
+    if sys.platform in ('win32', 'darwin'):
         return False
     config_args = sysconfig.get_config_var('CONFIG_ARGS') or ''
     return '--with-system-ffi' not in config_args
