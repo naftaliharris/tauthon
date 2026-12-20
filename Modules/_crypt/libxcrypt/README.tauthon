@@ -1,0 +1,18 @@
+libxcrypt 4.5.2 (https://github.com/besser82/libxcrypt), for the crypt
+module where the system's crypt() is not libxcrypt; see configure.ac
+(--with-system-crypt) and add_libxcrypt_copy() in setup.py.
+
+lib/ holds the sources of libcrypt from the release tarball, unchanged,
+without crypt-static.c, crypt-gensalt-static.c (crypt() and crypt_gensalt()
+with static buffers), crypt-des-obsolete.c, crypt-obsolete.h (the obsolete
+API) and gen-des-tables.c (a build tool).  crypt.h, crypt-hashes.h and
+crypt-symbol-vers.h are generated: in a build directory of the tarball,
+
+    .../configure --enable-hashes=all --enable-obsolete-api=no \
+        --disable-shared ac_cv_header_sys_cdefs_h=no
+    make crypt.h crypt-hashes.h crypt-symbol-vers.h
+
+(ac_cv_header_sys_cdefs_h=no for a crypt.h without <sys/cdefs.h>, which
+musl does not have).  config.h is Tauthon's: it takes the answers of
+libxcrypt's configure from pyconfig.h and the compiler, so the copy builds
+without Perl.  LICENSING and COPYING.LIB are libxcrypt's.

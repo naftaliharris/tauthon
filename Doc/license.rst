@@ -872,6 +872,29 @@ sources unless the build is configured ``--with-system-libffi``::
    DEALINGS IN THE SOFTWARE.
 
 
+libxcrypt
+---------
+
+Where the system's ``crypt()`` is not libxcrypt, the :mod:`crypt` extension
+also uses an included copy of the libxcrypt sources, for the hashing methods
+the system lacks, unless the build is configured ``--with-system-crypt``.
+libxcrypt as a whole is under the GNU Lesser General Public License, version
+2.1 or later (``Modules/_crypt/libxcrypt/COPYING.LIB``), and so are the code
+that picks the hashing method and MD5-crypt.  The other hashing methods are in
+the public domain or under BSD licenses.
+``Modules/_crypt/libxcrypt/LICENSING`` lists the license of every file::
+
+   Copyright Thorsten Kukuk, Björn Esser, Zack Weinberg and others;
+   LGPL (v2.1 or later): crypt.c, crypt-port.h.
+   Copyright Free Software Foundation, Inc.; LGPL (v2.1 or later):
+   crypt.h, crypt-md5.c.
+   Copyright David Burren et al.; 3-clause BSD: DES.
+   Public domain, written by Ulrich Drepper et al.: SHA-256, SHA-512.
+   Public domain, written by Solar Designer et al.: bcrypt, MD4, MD5.
+   Copyright Solar Designer, Colin Percival; 0-clause and 2-clause BSD:
+   yescrypt, scrypt, SHA-256, SHA-512.
+
+
 zlib
 ----
 

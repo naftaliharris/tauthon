@@ -1,0 +1,5 @@
+Where the system's ``crypt()`` is not libxcrypt, :func:`crypt.crypt` uses a
+copy of libxcrypt 4.5.2 for the hashing methods the system lacks, as DES, MD5
+and SHA-crypt on OpenBSD, SHA-crypt on NetBSD and yescrypt on FreeBSD and
+musl, so a password hash from one system checks on every other one.
+``--with-system-crypt`` builds without the copy.

@@ -616,6 +616,19 @@ What's new in Tauthon
 
     *More info: [API Docs](https://docs.python.org/3/library/hashlib.html#sha-3-and-shake)*
 
+* ### Hashing methods in "crypt"
+
+    ```python
+    >>> import crypt
+    >>> crypt.methods[0]
+    <crypt.METHOD_SHA512>
+    >>> hashed = crypt.crypt('secret', crypt.mksalt(crypt.METHOD_SHA512))
+    >>> crypt.crypt('secret', hashed) == hashed
+    True
+    ```
+
+    *More info: [API Docs](https://docs.python.org/3.12/library/crypt.html)*
+
 * ### "venv" Module
 
     ```

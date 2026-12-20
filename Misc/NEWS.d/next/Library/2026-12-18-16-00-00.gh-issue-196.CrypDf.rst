@@ -1,0 +1,4 @@
+:func:`crypt.mksalt` and :func:`crypt.crypt` without a salt make new hashes
+with the strongest method the C library has itself, as in Python 3, also
+where the copy of libxcrypt adds others: bcrypt on OpenBSD and NetBSD, so
+that the system's own tools check them.
