@@ -219,7 +219,7 @@ jobs:
           # for the Tk tests
           /usr/X11R6/bin/Xvfb :99 -nolisten tcp >/dev/null 2>&1 &
           export DISPLAY=:99
-          # -j for regrtest, as on macOS.
+          # -j for regrtest, because there's something about our "sed" invocation it does not like.
           make -j${ncpu} buildbottest EXTRATESTOPTS="-j${ncpu} -uall,-cpu"
           # Needs to run sequentially.
           make buildbottest EXTRATESTOPTS="test_curses"
@@ -287,8 +287,7 @@ jobs:
           # for the Tk tests, which skip when Tk finds no display
           export DISPLAY=$(route -n get default | awk '/gateway:/ {print $2}'):99
           LD_LIBRARY_PATH=. ./tauthon -E -c 'import Tkinter; Tkinter.Tk().destroy()'
-          # -j for regrtest, as on macOS.
-          make -j${ncpu} buildbottest EXTRATESTOPTS="-j${ncpu} -uall,-cpu"
+          make -j${ncpu} buildbottest EXTRATESTOPTS="-uall,-cpu"
           # Needs to run sequentially.
           make buildbottest EXTRATESTOPTS="test_curses"
 
@@ -357,8 +356,7 @@ jobs:
           # for the Tk tests
           /usr/X11R7/bin/Xvfb :99 -nolisten tcp >/dev/null 2>&1 &
           export DISPLAY=:99
-          # -j for regrtest, as on macOS.
-          make -j${ncpu} buildbottest EXTRATESTOPTS="-j${ncpu} -uall,-cpu"
+          make -j${ncpu} buildbottest EXTRATESTOPTS="-uall,-cpu"
           # Needs to run sequentially.
           make buildbottest EXTRATESTOPTS="test_curses"
 

@@ -211,10 +211,11 @@ HOST_GNU_TYPE=  @host@
 TCLTK_INCLUDES=	@TCLTK_INCLUDES@
 TCLTK_LIBS=	@TCLTK_LIBS@
 
-# The -j option of make goes to regrtest as well. GNU make puts it into
-# MAKEFLAGS as -j4, BSD make as -j 4, and BSD make has no filter function,
+# The -j option of Make goes to "regrtest" as well. GNU Make puts it into
+# MAKEFLAGS as "-j4", BSD Make as "-j 4", and BSD Make has no "filter" function,
 # so the shell finds it, before the variables given on the command line.
-PARALLEL_JOBS=	`echo " $(MAKEFLAGS) " | sed -n 's/^[^=]* -j *\([0-9][0-9]*\) .*/-j\1/p'`
+# Note: *BSD "sed" does not seem to support "\+" in regex. Only "*".
+PARALLEL_JOBS:=	`echo "$(MAKEFLAGS)" | sed -n 's/^.*\(-j *[0-9][0-9]*\).*/\1/p'`
 
 # The task to run when building the profile-opt target
 #
