@@ -54,9 +54,9 @@ if sys.platform.startswith("sunos"):
     raise unittest.SkipTest("test doesn't work very well on Solaris")
 
 
-# Location of custom hooks file in a repository checkout.
-checkout_hook_path = os.path.join(os.path.dirname(sys.executable),
-                                  'python-gdb.py')
+# Location of custom hooks file in a repository checkout, named after the
+# interpreter by the Makefile (tauthon-gdb.py).
+checkout_hook_path = sys.executable + '-gdb.py'
 
 
 def cet_protection():
