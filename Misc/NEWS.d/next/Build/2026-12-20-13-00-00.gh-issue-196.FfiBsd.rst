@@ -1,0 +1,3 @@
+The bundled libffi builds with the make of the BSDs. OpenBSD's make stopped
+at its empty ``-include`` line, and FreeBSD's and NetBSD's warned about its
+``$(shell ...)``.

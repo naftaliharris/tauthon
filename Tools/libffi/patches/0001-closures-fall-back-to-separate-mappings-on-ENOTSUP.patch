@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Showta Ishizaki <zakinko@snowrabbit.org>
+Date: Tue, 8 Dec 2026 14:52:54 +0900
+Subject: [PATCH] closures: fall back to separate mappings on ENOTSUP
+
+dlmmap() tries a PROT_WRITE|PROT_EXEC mapping first and falls back to
+separate RW and RX mappings only when mmap() fails with EPERM or
+EACCES.  OpenBSD refuses a W|X mapping with ENOTSUP (uvm_wxcheck() in
+sys/uvm/uvm_mmap.c, documented in mmap(2)), so the error is returned
+instead and every closure allocation fails; Python reports importing
+_ctypes as a MemoryError.
+
+Treat ENOTSUP like EPERM and EACCES.
+
+From libffi pull request #1203
+(https://github.com/libffi/libffi/pull/1203, commit 06dff42bfe),
+applied to Modules/_ctypes/libffi.
+---
+ src/closures.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/src/closures.c b/src/closures.c
+index b052e1b3ac2..3e7ae7bcb4d 100644
+--- a/src/closures.c
++++ b/src/closures.c
+@@ -1245,7 +1245,8 @@ dlmmap (void *start, size_t length, int prot,
+     {
+       ptr = mmap (start, length, prot | PROT_EXEC, flags, fd, offset);
+ 
+-      if (ptr != MFAIL || (errno != EPERM && errno != EACCES))
++      if (ptr != MFAIL
++	  || (errno != EPERM && errno != EACCES && errno != ENOTSUP))
+ 	/* Cool, no need to mess with separate segments.  */
+ 	return ptr;
+ 

@@ -1,0 +1,3 @@
+On OpenBSD, :mod:`ctypes` uses the bundled libffi too, unless configure is
+given ``--with-system-ffi``, as on the other systems. Its closures now work
+under OpenBSD's W^X, also with ``kern.wxabort`` set.

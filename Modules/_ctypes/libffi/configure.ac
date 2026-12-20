@@ -481,6 +481,7 @@ for f in ${tmake_file}; do
 done
 tmake_file="${tmake_file_}"
 AC_SUBST(tmake_file)
+AM_CONDITIONAL(TMAKE_FILE, test -n "$tmake_file")
 
 # Check linker support.
 LIBFFI_ENABLE_SYMVERS

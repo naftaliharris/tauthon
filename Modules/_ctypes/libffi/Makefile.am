@@ -118,7 +118,7 @@ libffi_convenience_la_LIBADD = $(libffi_la_LIBADD)
 libffi_convenience_la_DEPENDENCIES = $(libffi_la_DEPENDENCIES)
 nodist_libffi_convenience_la_SOURCES = $(nodist_libffi_la_SOURCES)
 
-LTLDFLAGS = $(shell $(SHELL) $(top_srcdir)/libtool-ldflags $(LDFLAGS))
+LTLDFLAGS = `$(SHELL) $(top_srcdir)/libtool-ldflags $(LDFLAGS)`
 
 AM_CFLAGS =
 if FFI_DEBUG
@@ -172,5 +172,8 @@ endif
 	s=`awk '/was released on/{ print NR; exit}' $(top_srcdir)/README.md`; \
 	if [ -n "$$s" ]; then tail -n +$$(($$s-1)) $(top_srcdir)/README.md; else cat $(top_srcdir)/README.md; fi > $(distdir)/README.md
 
-# target overrides
+# target overrides; only where a target has some, as OpenBSD's make
+# stops at an include without a file name
+if TMAKE_FILE
 -include $(tmake_file)
+endif
