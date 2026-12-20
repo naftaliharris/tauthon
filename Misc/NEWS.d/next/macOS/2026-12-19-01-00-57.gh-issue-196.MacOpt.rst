@@ -1,0 +1,2 @@
+The libraries of the macOS installer are built with -O2.  ncurses, readline,
+Berkeley DB, bzip2 and zlib were built without optimization.

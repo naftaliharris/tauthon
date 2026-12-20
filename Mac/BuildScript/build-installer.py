@@ -23,13 +23,14 @@ so will fetch them from PyPI if necessary.  Since python3 is now used for
 Sphinx, build-installer.py should also be converted to use python3!
 
 For 10.6 or greater deployment targets, build-installer builds and links
-with its own copy of Tcl/Tk 8.6.  Tk 8.6 and later need 10.6 for Aqua, so
+with its own copy of Tcl/Tk 9.  Tk 8.6 and later need 10.6 for Aqua, so
 for 10.4 and 10.5 deployment targets, _tkinter links with the Aqua Tcl/Tk
 8.4 frameworks that these systems ship in /System/Library/Frameworks.
 
 Usage: see USAGE variable in the script.
 """
 import platform, os, sys, getopt, textwrap, shutil, stat, time, pwd, grp
+import hashlib
 try:
     import urllib2 as urllib_request
 except ImportError:
@@ -239,58 +240,69 @@ def library_recipes():
 
     result.extend([
           dict(
-              name="OpenSSL 1.0.2u",
-              url="https://www.openssl.org/source/old/1.0.2/openssl-1.0.2u.tar.gz",
-              checksum='cdc2638f789ecc2db2c91488265686c1',
+              name="OpenSSL 3.5.10",
+              url="https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz",
+              checksum="809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03",
               buildrecipe=build_universal_openssl,
               configure=None,
               install=None,
-              patches=[
-                  "openssl-mac-arm64.patch",
-                   ],
           ),
     ])
 
     if internalTk():
         result.extend([
           dict(
-              name="Tcl 8.6.8",
-              url="ftp://ftp.tcl.tk/pub/tcl//tcl8_6/tcl8.6.8-src.tar.gz",
-              checksum='81656d3367af032e0ae6157eff134f89',
+              name="Tcl 9.1.0",
+              url="https://prdownloads.sourceforge.net/tcl/tcl9.1.0-src.tar.gz",
+              checksum="536c45543f64d6eb11832d97ba3494aacff046fbc5040273bd55258d0e448ff1",
               buildDir="unix",
               configure_pre=[
                     '--enable-shared',
-                    '--enable-threads',
                     '--libdir=/Library/Frameworks/Python.framework/Versions/%s/lib'%(getVersion(),),
               ],
               useLDFlags=False,
               buildrecipe=tweak_tcl_build,
               install='make TCL_LIBRARY=%(TCL_LIBRARY)s && make install TCL_LIBRARY=%(TCL_LIBRARY)s DESTDIR=%(DESTDIR)s'%{
                   "DESTDIR": shellQuote(os.path.join(WORKDIR, 'libraries')),
-                  "TCL_LIBRARY": shellQuote('/Library/Frameworks/Python.framework/Versions/%s/lib/tcl8.6'%(getVersion())),
+                  "TCL_LIBRARY": shellQuote('/Library/Frameworks/Python.framework/Versions/%s/lib/tcl9.1'%(getVersion())),
                   },
               ),
           dict(
-              name="Tk 8.6.8",
-              url="ftp://ftp.tcl.tk/pub/tcl//tcl8_6/tk8.6.8-src.tar.gz",
-              checksum='5e0faecba458ee1386078fb228d008ba',
-              patches=[
-                  "tk868_on_10_8_10_9.patch",
-                   ],
+              name="Tk 9.1.0",
+              url="https://prdownloads.sourceforge.net/tcl/tk9.1.0-src.tar.gz",
+              checksum="772ce7a97c07c2db4c957c93af7ab4dff4bd3037772836b6afbcd0974023b3d6",
               buildDir="unix",
               configure_pre=[
                     '--enable-aqua',
                     '--enable-shared',
-                    '--enable-threads',
                     '--libdir=/Library/Frameworks/Python.framework/Versions/%s/lib'%(getVersion(),),
               ],
               useLDFlags=False,
               install='make TCL_LIBRARY=%(TCL_LIBRARY)s TK_LIBRARY=%(TK_LIBRARY)s && make install TCL_LIBRARY=%(TCL_LIBRARY)s TK_LIBRARY=%(TK_LIBRARY)s DESTDIR=%(DESTDIR)s'%{
                   "DESTDIR": shellQuote(os.path.join(WORKDIR, 'libraries')),
-                  "TCL_LIBRARY": shellQuote('/Library/Frameworks/Python.framework/Versions/%s/lib/tcl8.6'%(getVersion())),
-                  "TK_LIBRARY": shellQuote('/Library/Frameworks/Python.framework/Versions/%s/lib/tk8.6'%(getVersion())),
+                  "TCL_LIBRARY": shellQuote('/Library/Frameworks/Python.framework/Versions/%s/lib/tcl9.1'%(getVersion())),
+                  "TK_LIBRARY": shellQuote('/Library/Frameworks/Python.framework/Versions/%s/lib/tk9.1'%(getVersion())),
                   },
                 ),
+        ])
+
+    # setup.py builds _ctypes on macOS with the libffi of the SDK, which
+    # older SDKs such as the 10.4u SDK do not have.
+    if os.system('echo "#include <ffi/ffi.h>" | %s %s-E -x c - '
+                 '>/dev/null 2>&1' % (CC, sdkFlags())) != 0:
+        result.extend([
+          dict(
+              name="libffi 3.8.3",
+              url="https://github.com/libffi/libffi/releases/download/v3.8.3/libffi-3.8.3.tar.gz",
+              checksum="ec4eced49619165c5a18a66b00a0a501250e74eb1b0e7b6547c8beabf95a98e2",
+              patches=[
+                  "libffi-3.8.3-p2align.patch",
+                  "libffi-3.8.3-ppc-machine.patch",
+                   ],
+              buildrecipe=build_universal_libffi,
+              configure=None,
+              install=None,
+          ),
         ])
 
     if PYTHON_3:
@@ -307,9 +319,9 @@ def library_recipes():
 
     result.extend([
           dict(
-              name="NCurses 5.9",
-              url="http://ftp.gnu.org/pub/gnu/ncurses/ncurses-5.9.tar.gz",
-              checksum='8cb9c412e5f2d96bc6f459aa8c6282a1',
+              name="NCurses 6.6",
+              url="https://ftp.gnu.org/gnu/ncurses/ncurses-6.6.tar.gz",
+              checksum="355b4cbbed880b0381a04c46617b7656e362585d52e9cf84a67e2009b749ff11",
               configure_pre=[
                   "--enable-widec",
                   "--without-cxx",
@@ -329,10 +341,6 @@ def library_recipes():
                   "--with-default-terminfo-dir=/usr/share/terminfo",
                   "--libdir=/Library/Frameworks/Python.framework/Versions/%s/lib"%(getVersion(),),
               ],
-              patchscripts=[
-                  ("ftp://invisible-island.net/ncurses//5.9/ncurses-5.9-20120616-patch.sh.bz2",
-                   "f54bf02a349f96a7c4f0d00922f3a0d4"),
-                   ],
               useLDFlags=False,
               install='make && make install DESTDIR=%s && cd %s/usr/local/lib && ln -fs ../../../Library/Frameworks/Python.framework/Versions/%s/lib/lib* .'%(
                   shellQuote(os.path.join(WORKDIR, 'libraries')),
@@ -341,66 +349,73 @@ def library_recipes():
                   ),
           ),
           dict(
-              name="SQLite 3.31.1",
-              url="https://sqlite.org/2020/sqlite-autoconf-3310100.tar.gz",
-              checksum='2d0a553534c521504e3ac3ad3b90f125',
+              name="SQLite 3.55.0",
+              url="https://www.sqlite.org/2026/sqlite-autoconf-3550000.tar.gz",
+              checksum="1d9c4569215c99f8e8e1c4a8aa405a89105de45bb1ce010a6bfba9dfa74049e8",
               extra_cflags=('-Os '
                             '-DSQLITE_ENABLE_FTS5 '
                             '-DSQLITE_ENABLE_FTS4 '
                             '-DSQLITE_ENABLE_FTS3_PARENTHESIS '
-                            '-DSQLITE_ENABLE_JSON1 '
                             '-DSQLITE_ENABLE_RTREE '
                             '-DSQLITE_TCL=0 '
                  '%s' % ('','-DSQLITE_WITHOUT_ZONEMALLOC ')[LT_10_5]),
               configure_pre=[
                   '--enable-threadsafe',
-                  '--enable-shared=no',
-                  '--enable-static=yes',
                   '--disable-readline',
                   '--disable-dependency-tracking',
-              ]
+              ],
+              install="make && ranlib libsqlite3.a && make install DESTDIR=%s"%(
+                  shellQuote(os.path.join(WORKDIR, 'libraries')),),
           ),
         ])
 
     if getDeptargetTuple() < (10, 5):
         result.extend([
           dict(
-              name="Bzip2 1.0.6",
-              url="http://bzip.org/1.0.6/bzip2-1.0.6.tar.gz",
-              checksum='00b516f4704d4a7cb50a1d97e6e8e15b',
+              name="Bzip2 1.0.8",
+              url="https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz",
+              checksum="ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269",
               configure=None,
-              install='make install CC=%s CXX=%s, PREFIX=%s/usr/local/ CFLAGS="%s-arch %s"'%(
-                  CC, CXX,
+              install='make install CC=%s PREFIX=%s/usr/local/ CFLAGS="-O2 %s-arch %s"'%(
+                  CC,
                   shellQuote(os.path.join(WORKDIR, 'libraries')),
                   sdkFlags(),
                   ' -arch '.join(ARCHLIST),
               ),
           ),
           dict(
-              name="ZLib 1.2.3",
-              url="http://www.gzip.org/zlib/zlib-1.2.3.tar.gz",
-              checksum='debc62758716a169df9f62e6ab2bc634',
+              name="ZLib 1.4",
+              url="https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.gz",
+              checksum="02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584",
               configure=None,
-              install='make install CC=%s CXX=%s, prefix=%s/usr/local/ CFLAGS="%s-arch %s"'%(
-                  CC, CXX,
-                  shellQuote(os.path.join(WORKDIR, 'libraries')),
+              install='CC=%s CFLAGS="-O2 %s-arch %s" ./configure --static --prefix=/usr/local && make install DESTDIR=%s'%(
+                  CC,
                   sdkFlags(),
                   ' -arch '.join(ARCHLIST),
+                  shellQuote(os.path.join(WORKDIR, 'libraries')),
               ),
           ),
           dict(
               # Note that GNU readline is GPL'd software
-              name="GNU Readline 6.1.2",
-              url="http://ftp.gnu.org/pub/gnu/readline/readline-6.1.tar.gz" ,
-              checksum='fc2f7e714fe792db1ce6ddc4c9fb4ef3',
+              name="GNU Readline 8.3.6",
+              url="https://ftp.gnu.org/gnu/readline/readline-8.3.tar.gz",
+              checksum="fe5383204467828cd495ee8d1d3c037a7eba1389c22bc6a041f627976f9061cc",
               patchlevel='0',
               patches=[
                   # The readline maintainers don't do actual micro releases, but
                   # just ship a set of patches.
-                  ('http://ftp.gnu.org/pub/gnu/readline/readline-6.1-patches/readline61-001',
-                   'c642f2e84d820884b0bf9fd176bc6c3f'),
-                  ('http://ftp.gnu.org/pub/gnu/readline/readline-6.1-patches/readline61-002',
-                   '1a76781a1ea734e831588285db7ec9b1'),
+                  ('https://ftp.gnu.org/gnu/readline/readline-8.3-patches/readline83-001',
+                   "21f0a03106dbe697337cd25c70eb0edbaa2bdb6d595b45f83285cdd35bac84de"),
+                  ('https://ftp.gnu.org/gnu/readline/readline-8.3-patches/readline83-002',
+                   "e27364396ba9f6debf7cbaaf1a669e2b2854241ae07f7eca74ca8a8ba0c97472"),
+                  ('https://ftp.gnu.org/gnu/readline/readline-8.3-patches/readline83-003',
+                   "72dee13601ce38f6746eb15239999a7c56f8e1ff5eb1ec8153a1f213e4acdb29"),
+                  ('https://ftp.gnu.org/gnu/readline/readline-8.3-patches/readline83-004',
+                   "1f189c4566aa35950964647b9ec3be1a821e42b86048129c63eb7f9d4d2f5a74"),
+                  ('https://ftp.gnu.org/gnu/readline/readline-8.3-patches/readline83-005',
+                   "5481adbe161c9f6ba972c74db9e18c7aa351d3df3035cc4a673a1aa06247d1c6"),
+                  ('https://ftp.gnu.org/gnu/readline/readline-8.3-patches/readline83-006',
+                   "4ebd261a608287796e171af0ea9af5a1e3122e46672accda2484b6698c47c1a4"),
               ]
           ),
         ])
@@ -408,13 +423,17 @@ def library_recipes():
     if not PYTHON_3:
         result.extend([
           dict(
-              name="Sleepycat DB 4.7.25",
-              url="http://download.oracle.com/berkeley-db/db-4.7.25.tar.gz",
-              checksum='ec2b87e833779681a0c3a814aa71359e',
+              name="Sleepycat DB 5.3.28",
+              url="http://download.oracle.com/berkeley-db/db-5.3.28.tar.gz",
+              checksum="e0a992d740709892e81f9d93f06daf305cf73fb81b545afe72478043172c3628",
+              patchlevel='0',
+              patches=[
+                  "db-5.3.28-clang.patch",
+                   ],
               buildDir="build_unix",
               configure="../dist/configure",
               configure_pre=[
-                  '--includedir=/usr/local/include/db4',
+                  '--includedir=/usr/local/include/db5',
               ]
           ),
         ])
@@ -804,7 +823,7 @@ def downloadURL(url, fname):
 def verifyThirdPartyFile(url, checksum, fname):
     """
     Download file from url to filename fname if it does not already exist.
-    Abort if file contents does not match supplied md5 checksum.
+    Abort if file contents does not match supplied md5 or sha256 checksum.
     """
     name = os.path.basename(fname)
     if os.path.exists(fname):
@@ -814,10 +833,25 @@ def verifyThirdPartyFile(url, checksum, fname):
         print("Downloading %s"%(name,))
         downloadURL(url, fname)
         print("Archive for %s stored as %s"%(name, fname))
-    if os.system(
-            'MD5=$(openssl md5 %s) ; test "${MD5##*= }" = "%s"'
-                % (shellQuote(fname), checksum) ):
-        fatal('MD5 checksum mismatch for file %s' % fname)
+    if len(checksum) == 32:
+        algo = 'md5'
+    elif len(checksum) == 64:
+        algo = 'sha256'
+    else:
+        raise ValueError(checksum)
+    # hashlib, not the openssl command: the one of Mac OS X 10.4 has no
+    # sha256.
+    h = hashlib.new(algo)
+    fp = open(fname, 'rb')
+    try:
+        block = fp.read(65536)
+        while block:
+            h.update(block)
+            block = fp.read(65536)
+    finally:
+        fp.close()
+    if h.hexdigest() != checksum:
+        fatal('%s checksum mismatch for file %s' % (algo, fname))
 
 def build_universal_openssl(basedir, archList):
     """
@@ -842,39 +876,47 @@ def build_universal_openssl(basedir, archList):
             "ppc": ["darwin-ppc-cc"],
             "ppc64": ["darwin64-ppc-cc"],
         }
+
+        # Somewhere between OpenSSL 1.1.0j and 1.1.1c, changes cause the
+        # "enable-ec_nistp_64_gcc_128" option to get compile errors when
+        # building on our 10.6 gcc-4.2 environment.  There have been other
+        # reports of projects running into this when using older compilers.
+        # So, for now, do not try to use "enable-ec_nistp_64_gcc_128" when
+        # building for 10.6.
+        if getDeptargetTuple() == (10, 6):
+            arch_opts['x86_64'].remove('enable-ec_nistp_64_gcc_128')
+
         configure_opts = [
-            "no-krb5",
             "no-idea",
             "no-mdc2",
             "no-rc5",
             "no-zlib",
-            "enable-tlsext",
-            "no-ssl2",
             "no-ssl3",
             # "enable-unit-test",
             "shared",
-            "--install_prefix=%s"%shellQuote(archbase),
             "--prefix=%s"%os.path.join("/", *FW_VERSION_PREFIX),
             "--openssldir=%s"%os.path.join("/", *FW_SSL_DIRECTORY),
         ]
         if no_asm:
             configure_opts.append("no-asm")
+        # Mac OS X 10.4 has no makecontext() for OpenSSL's async jobs, and
+        # its ld rejects common symbols in dylibs (only darwin-ppc-cc passes
+        # -fno-common).  The 10.4 SDK has no <Availability.h>, which OpenSSL
+        # includes for a random source that needs 10.12 anyway, and its
+        # timezone is a function, not the variable a test helper subtracts.
+        if getDeptargetTuple() < (10, 5):
+            configure_opts.extend(["no-async", "-fno-common",
+                                   "-DOPENSSL_NO_APPLE_CRYPTO_RANDOM",
+                                   "-DUSE_TIMEGM"])
         if SDKPATH != '/':
             # Joined: Configure does not take "/Developer/..." as a
             # separate argument.
             configure_opts.append("-isysroot" + SDKPATH)
-        # OpenSSL 1.0.2o broke the Configure test for whether the compiler
-        # in use supports dependency rule generation (cc -M) with gcc-4.2
-        # used for the 10.6+ installer builds.  Patch Configure here to
-        # force use of "cc -M" rather than "makedepend".
-        runCommand(
-            """sed -i "" 's|my $cc_as_makedepend = 0|my $cc_as_makedepend = 1|g' Configure""")
-
         runCommand(" ".join(["perl", "Configure"]
                         + arch_opts[arch] + configure_opts))
         runCommand("make depend")
         runCommand("make all")
-        runCommand("make install_sw")
+        runCommand("make install_sw DESTDIR=%s"%shellQuote(archbase))
         # runCommand("make test")
         return
 
@@ -956,6 +998,70 @@ def build_universal_openssl(basedir, archList):
 
     return
 
+def build_universal_libffi(basedir, archList):
+    """
+    Special case build recipe for universal build of libffi.
+
+    libffi's configure picks the assembler sources of one architecture, so
+    each one is built separately and the static libraries are lipoed
+    together.  As libffi's own generate-darwin-source-and-headers.py does,
+    ffi.h and ffitarget.h include the headers of the architecture being
+    compiled.
+    """
+    hosts = {
+        "i386": ("i686", "__i386__"),
+        "x86_64": ("x86_64", "__x86_64__"),
+        "arm64": ("aarch64", "__arm64__"),
+        "ppc": ("powerpc", "__ppc__"),
+        "ppc64": ("powerpc64", "__ppc64__"),
+    }
+    srcdir = os.getcwd()
+    universalbase = os.path.join(srcdir, "..",
+                        os.path.basename(srcdir) + "-universal")
+    os.mkdir(universalbase)
+    archroots = []
+    for arch in archList:
+        archsrc = os.path.join(universalbase, arch, "src")
+        shutil.copytree(srcdir, archsrc, symlinks=True)
+        archroot = os.path.join(universalbase, arch, "root")
+        os.chdir(archsrc)
+        # CFLAGS of our own, as distributions pass them: without, configure
+        # adds the -mcpu of the build machine (-mcpu=970 on a G5).
+        runCommand(" ".join([
+            "./configure", "--host=%s-apple-darwin" % (hosts[arch][0],),
+            "--prefix=/usr/local", "--enable-static", "--disable-shared",
+            "--disable-docs",
+            shellQuote("CC=%s -arch %s %s-mmacosx-version-min=%s" % (
+                CC, arch, sdkFlags(), DEPTARGET)),
+            "CFLAGS=-O2",
+            ]) + " 2>&1")
+        runCommand("make && make install DESTDIR=%s 2>&1" % (
+            shellQuote(archroot),))
+        os.chdir(srcdir)
+        archroots.append(os.path.join(archroot, "usr", "local"))
+
+    local = os.path.join(basedir, "usr", "local")
+    for d in ("include", "lib"):
+        if not os.path.exists(os.path.join(local, d)):
+            os.makedirs(os.path.join(local, d))
+    runCommand("lipo -create -output %s %s" % (
+        shellQuote(os.path.join(local, "lib", "libffi.a")),
+        " ".join(shellQuote(os.path.join(r, "lib", "libffi.a"))
+                 for r in archroots)))
+    for header in os.listdir(os.path.join(archroots[0], "include")):
+        base = os.path.splitext(header)[0]
+        lines = []
+        for arch, root in zip(archList, archroots):
+            archheader = "%s_%s.h" % (base, arch)
+            shutil.copy(os.path.join(root, "include", header),
+                        os.path.join(local, "include", archheader))
+            lines.append("#%s defined(%s)\n#include \"%s\"\n" % (
+                ("elif", "if")[not lines], hosts[arch][1], archheader))
+        with open(os.path.join(local, "include", header), "w") as f:
+            f.write("".join(lines))
+            f.write("#else\n#error \"libffi was not built for this "
+                    "architecture\"\n#endif\n")
+
 def buildRecipe(recipe, basedir, archList):
     """
     Build software using a recipe. This function does the
@@ -1033,7 +1139,7 @@ def buildRecipe(recipe, basedir, archList):
 
         if recipe.get('useLDFlags', 1):
             configure_args.extend([
-                "CFLAGS=%s%s-mmacosx-version-min=%s -arch %s "
+                "CFLAGS=-O2 %s%s-mmacosx-version-min=%s -arch %s "
                             "-I%s/usr/local/include"%(
                         recipe.get('extra_cflags', ''),
                         sdkFlags(),
@@ -1048,7 +1154,7 @@ def buildRecipe(recipe, basedir, archList):
             ])
         else:
             configure_args.extend([
-                "CFLAGS=%s%s-mmacosx-version-min=%s -arch %s "
+                "CFLAGS=-O2 %s%s-mmacosx-version-min=%s -arch %s "
                             "-I%s/usr/local/include"%(
                         recipe.get('extra_cflags', ''),
                         sdkFlags(),
@@ -1155,7 +1261,7 @@ def buildPython():
         (' ', '--without-ensurepip ')[PYTHON_3],
         (' ', "--with-tcltk-includes='-I%s/libraries/usr/local/include'"%(
                             shellQuote(WORKDIR)[1:-1],))[internalTk()],
-        (' ', "--with-tcltk-libs='-L%s/libraries/usr/local/lib -ltcl8.6 -ltk8.6'"%(
+        (' ', "--with-tcltk-libs='-L%s/libraries/usr/local/lib -ltcl9.1 -ltcl9tk9.1'"%(
                             shellQuote(WORKDIR)[1:-1],))[internalTk()],
         shellQuote(WORKDIR)[1:-1],
         shellQuote(WORKDIR)[1:-1]))

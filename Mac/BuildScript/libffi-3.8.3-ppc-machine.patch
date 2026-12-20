@@ -1,0 +1,18 @@
+powerpc/darwin: assemble the closure code for any 32-bit PowerPC
+
+darwin_closure.S says .machine ppc7400, so every program that links it
+is marked for the G4 and up, and Mac OS X will not load it on a G3.  The
+code has no G4 instruction: with .machine ppc it assembles to the same
+bytes.
+
+--- a/src/powerpc/darwin_closure.S
++++ b/src/powerpc/darwin_closure.S
+@@ -34,7 +34,7 @@
+ #define MODE_CHOICE(x, y) x
+ #endif
+ 
+-#define machine_choice	MODE_CHOICE(ppc7400,ppc64)
++#define machine_choice	MODE_CHOICE(ppc,ppc64)
+ 
+ ; Define some pseudo-opcodes for size-independent load & store of GPRs ...
+ #define lgu		MODE_CHOICE(lwzu, ldu)
