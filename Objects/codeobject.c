@@ -281,6 +281,9 @@ PyDoc_STRVAR(code_doc,
 "code(argcount, nlocals, stacksize, flags, codestring, constants, names,\n\
       varnames, filename, name, firstlineno, lnotab[, freevars[, cellvars[,\n\
       kwonlyargcount]]])\n\
+code(argcount, kwonlyargcount, nlocals, stacksize, flags, codestring,\n\
+      constants, names, varnames, filename, name, firstlineno, lnotab[,\n\
+      freevars[, cellvars]])\n\
 \n\
 Create a code object.  Not for the faint of heart.");
 
@@ -304,16 +307,35 @@ code_new(PyTypeObject *type, PyObject *args, PyObject *kw)
     int firstlineno;
     PyObject *lnotab;
 
-    if (!PyArg_ParseTuple(args, "iiiiSO!O!O!SSiS|O!O!i:code",
-                          &argcount, &nlocals, &stacksize, &flags,
-                          &code,
-                          &PyTuple_Type, &consts,
-                          &PyTuple_Type, &names,
-                          &PyTuple_Type, &varnames,
-                          &filename, &name,
-                          &firstlineno, &lnotab,
-                          &PyTuple_Type, &freevars,
-                          &PyTuple_Type, &cellvars, &kwonlyargcount))
+    /* Python 3.0-3.7 take kwonlyargcount second.  Code that finds
+       co_kwonlyargcount and calls code() in that order (Automat, dill)
+       passes the integer flags as the fifth argument, where 2.7's order
+       has the code string. */
+    if (PyTuple_GET_SIZE(args) > 4 &&
+        _PyAnyInt_Check(PyTuple_GET_ITEM(args, 4))) {
+        if (!PyArg_ParseTuple(args, "iiiiiSO!O!O!SSiS|O!O!:code",
+                              &argcount, &kwonlyargcount,
+                              &nlocals, &stacksize, &flags,
+                              &code,
+                              &PyTuple_Type, &consts,
+                              &PyTuple_Type, &names,
+                              &PyTuple_Type, &varnames,
+                              &filename, &name,
+                              &firstlineno, &lnotab,
+                              &PyTuple_Type, &freevars,
+                              &PyTuple_Type, &cellvars))
+            return NULL;
+    }
+    else if (!PyArg_ParseTuple(args, "iiiiSO!O!O!SSiS|O!O!i:code",
+                               &argcount, &nlocals, &stacksize, &flags,
+                               &code,
+                               &PyTuple_Type, &consts,
+                               &PyTuple_Type, &names,
+                               &PyTuple_Type, &varnames,
+                               &filename, &name,
+                               &firstlineno, &lnotab,
+                               &PyTuple_Type, &freevars,
+                               &PyTuple_Type, &cellvars, &kwonlyargcount))
         return NULL;
 
     if (argcount < 0) {

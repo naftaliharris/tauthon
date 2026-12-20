@@ -1,0 +1,5 @@
+The FullArgSpec of inspect.getfullargspec() also has the attribute
+``keywords`` of Python 2's ArgSpec, another name for ``varkw``.
+
+Problem observed with Twisted 20.3.0 and Automat 20.2.0, which reads
+``spec.keywords`` on Python 2 from getfullargspec() when it exists.

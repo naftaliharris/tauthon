@@ -925,6 +925,10 @@ def getargspec(func):
 
 FullArgSpec = namedtuple('FullArgSpec',
     'args, varargs, varkw, defaults, kwonlyargs, kwonlydefaults, annotations')
+# ArgSpec of Python 2 names the third item "keywords".  Code that takes
+# getfullargspec() where it exists and reads .keywords on Python 2
+# (Automat 20.2.0, which Twisted imports) needs that name too.
+FullArgSpec.keywords = FullArgSpec.varkw
 
 def getfullargspec(func):
     """Get the names and default values of a function's arguments.

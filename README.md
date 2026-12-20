@@ -340,6 +340,9 @@ What's new in Tauthon
     'foo'
     ```
 
+    `inspect.getfullargspec()` gives a `FullArgSpec`, which also has the
+    attribute `keywords` of Python 2's `ArgSpec`.
+
     *More info: [PEP 362](https://www.python.org/dev/peps/pep-0362/),
                 [API Docs](https://docs.python.org/3/library/inspect.html#introspecting-callables-with-the-signature-object)*
 
@@ -613,6 +616,9 @@ What's new in Tauthon
       File "<stdin>", line 3, in get_id
     KeyError: 'id'
     ```
+
+    `types.CodeType()` also takes its arguments in the order of Python 3.0
+    to 3.7, with `kwonlyargcount` second.
 
     *More info: [API Docs](https://docs.python.org/3/library/types.html#types.CodeType.replace)*
 
