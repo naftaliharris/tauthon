@@ -844,8 +844,9 @@ class SizeofTest(unittest.TestCase):
                    u'1'*1000, u'\U0010ffff'*200]
         # Python 2: length, str, hash and the state in place of defenc.  struct
         # has no "n", but P has the size of Py_ssize_t.
+        # Tauthon: compact strings only have these fields.  The others of PEP
+        # 393 are in the extras of unicodeobject.c.
         asciifields = "PPli"
-        compactfields = asciifields + "PPP"
         # Tauthon: a string too large for the unicode pools has the layout of
         # Python 2.7, a PyUnicodeObject (length, str, hash, defenc) and a
         # separate block for the characters
@@ -854,8 +855,7 @@ class SizeofTest(unittest.TestCase):
         for s in samples:
             maxchar = ord(max(s))
             kind = 1 if maxchar < 256 else 2 if maxchar < 65536 else 4
-            fields = asciifields if maxchar < 128 else compactfields
-            L = size(fields) + kind*(len(s) + 1)
+            L = size(asciifields) + kind*(len(s) + 1)
             if limit and L > limit:
                 L = size("PPlP") + kind*(len(s) + 1)
             check(s, L)
