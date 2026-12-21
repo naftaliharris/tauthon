@@ -261,6 +261,18 @@ class UnicodeTest(
         self.assertEqual(u'a\nb'.splitlines(keepends=True), [u'a\n', u'b'])
         self.assertEqual(u'a\tb'.expandtabs(tabsize=2), u'a b')
 
+    def test_join_kinds(self):
+        # Tauthon: join() widens the separator and the items to the width of
+        # the result
+        items = [u'a', u'\xe9', u'\u20ac', u'\U0001f600', u'', u'bc' * 20]
+        for sep in (u'', u',', u'\xe9', u'\u20ac', u'\U0001f600', u'-' * 40):
+            for n in range(len(items) + 1):
+                for parts in (items[:n], items[n:], items[n:] + items[:n]):
+                    expected = u''
+                    for i, part in enumerate(parts):
+                        expected += (sep if i else u'') + part
+                    self.assertEqual(sep.join(parts), expected)
+
     def test_join(self):
         string_tests.MixinStrUnicodeUserStringTest.test_join(self)
 
@@ -2457,6 +2469,9 @@ class CAPITest(unittest.TestCase):
                 assert text.partition(sub) == text.partition(piece), piece
                 assert text.rpartition(sub) == text.rpartition(piece), piece
                 assert text.replace(sub, u'#') == text.replace(piece, u'#')
+            wide = u''.join([u'', u','])
+            assert wide.join([u'a', u'\xe9']) == u'a,\xe9'
+            assert u'-'.join([wide, u'a', u'\u20ac']) == u',-a-\u20ac'
             sub = u''.join([u'', u'\xe9,a'])
             assert text.find(sub) == text.rfind(sub) == 7
             assert text.count(sub) == 1 and len(text.split(sub)) == 2
