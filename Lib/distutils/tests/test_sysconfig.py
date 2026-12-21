@@ -47,6 +47,15 @@ class SysconfigTestCase(support.EnvironGuard,
         self.assertEqual(_sysconfig.get_path('platstdlib', vars=base_vars),
                          res)
 
+    def test_get_python_version(self):
+        # Tauthon's version names its installation (lib/tauthon2.8 ...)
+        short = '%d.%d' % sys.implementation.version[:2]
+        self.assertEqual(sysconfig.get_python_version(), short)
+        if os.name == 'posix':
+            self.assertEqual(sysconfig.get_python_lib(prefix='/p'),
+                             os.path.join('/p', 'lib', 'tauthon' + short,
+                                          'site-packages'))
+
     def test_get_python_inc(self):
         inc_dir = sysconfig.get_python_inc()
         # This is not much of a test.  We make sure Python.h exists

@@ -754,12 +754,12 @@ def main(argv=None):
                 s = os.path.expandvars(s)
                 # should I also call expanduser? (after all, could use $HOME)
 
+                libdir = "tauthon%d.%d" % sys.implementation.version[:2]
                 s = s.replace("$prefix",
-                              os.path.join(sys.base_prefix, "lib",
-                                           "tauthon" + sys.version[:3]))
+                              os.path.join(sys.base_prefix, "lib", libdir))
                 s = s.replace("$exec_prefix",
                               os.path.join(sys.base_exec_prefix, "lib",
-                                           "tauthon" + sys.version[:3]))
+                                           libdir))
                 s = os.path.normpath(s)
                 ignore_dirs.append(s)
             continue

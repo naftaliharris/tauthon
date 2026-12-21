@@ -1471,6 +1471,9 @@ def _sys_version(sys_version=None):
         version, buildno, builddate, buildtime, compiler = \
               match.groups()
         name = 'CPython'
+        if compiler.startswith('Tauthon '):
+            # "[Tauthon 2.8.5 with GCC 14.2.0]"
+            compiler = compiler.split(' with ', 1)[-1]
         if builddate is None:
             builddate = ''
         elif buildtime:

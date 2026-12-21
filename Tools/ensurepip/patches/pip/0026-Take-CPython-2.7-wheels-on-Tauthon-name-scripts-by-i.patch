@@ -1,0 +1,96 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Daemonratte <daemonratte@daemonratte.net>
+Date: Sat, 12 Dec 2026 14:12:55 +0100
+Subject: [PATCH] Take CPython 2.7 wheels on Tauthon, name scripts by its own
+ version
+
+Tauthon runs the code and the extension modules of Python 2.7, and its
+sys.version_info is that of Python 2.7.18, so markers such as
+'enum34; python_version == "2.7"' and Requires-Python work as on 2.7.
+Its own version, which names its installation, is 2.8, in
+sys.implementation.version.
+
+- Tags: after Tauthon's own tags, those of CPython 2.7 for Tauthon's ABI
+  (cp27mu with UCS-4, cp27m otherwise), for the running interpreter
+  only; Tauthon's own wheels still come first.
+- get_major_minor_version() gives Tauthon's version, as its installation
+  is named: pip installs pip2.8 and easy_install-2.8, which leave those
+  of CPython 2.7 in the same prefix alone, and headers in a virtual
+  environment go to include/site/python2.8, as before.
+- No warning about the end of Python 2.7 on Tauthon.
+
+Tauthon-specific, no upstream counterpart.
+---
+ pip/_internal/cli/base_command.py         |  2 ++
+ pip/_internal/locations.py                |  4 ++++
+ pip/_internal/utils/compatibility_tags.py | 15 +++++++++++++++
+ pip/_internal/utils/misc.py               |  2 +-
+ 4 files changed, 22 insertions(+), 1 deletion(-)
+
+diff --git a/pip/_internal/cli/base_command.py b/pip/_internal/cli/base_command.py
+index 41e7dcf..1647344 100644
+--- a/pip/_internal/cli/base_command.py
++++ b/pip/_internal/cli/base_command.py
+@@ -140,6 +140,8 @@ class Command(CommandContextMixIn):
+ 
+         if (
+             sys.version_info[:2] == (2, 7) and
++            getattr(getattr(sys, "implementation", None), "name", None)
++            != "tauthon" and
+             not options.no_python_version_warning
+         ):
+             message = (
+diff --git a/pip/_internal/locations.py b/pip/_internal/locations.py
+index 35a4512..c7a1b8b 100644
+--- a/pip/_internal/locations.py
++++ b/pip/_internal/locations.py
+@@ -36,6 +36,10 @@ def get_major_minor_version():
+     Return the major-minor version of the current Python as a string, e.g.
+     "3.7" or "3.10".
+     """
++    if getattr(getattr(sys, "implementation", None), "name", None) == "tauthon":
++        # Tauthon runs code for Python 2.7, and sys.version_info says 2.7,
++        # but its own version names its installation and scripts (pip2.8)
++        return '{}.{}'.format(*sys.implementation.version)
+     return '{}.{}'.format(*sys.version_info)
+ 
+ 
+diff --git a/pip/_internal/utils/compatibility_tags.py b/pip/_internal/utils/compatibility_tags.py
+index 6780f9d..45d7f13 100644
+--- a/pip/_internal/utils/compatibility_tags.py
++++ b/pip/_internal/utils/compatibility_tags.py
+@@ -167,6 +167,21 @@ def get_supported(
+                 platforms=platforms,
+             )
+         )
++        if (
++            impl is None
++            and version is None
++            and interpreter_name() == "tauthon"
++        ):
++            # Tauthon runs extension modules built for CPython 2.7: after its
++            # own wheels, take those of CPython 2.7 for its ABI (cp27mu with
++            # UCS-4, cp27m otherwise)
++            supported.extend(
++                cpython_tags(
++                    python_version=(2, 7),
++                    abis=abis,
++                    platforms=platforms,
++                )
++            )
+     supported.extend(
+         compatible_tags(
+             python_version=python_version,
+diff --git a/pip/_internal/utils/misc.py b/pip/_internal/utils/misc.py
+index 4fb64d2..b5e1728 100644
+--- a/pip/_internal/utils/misc.py
++++ b/pip/_internal/utils/misc.py
+@@ -882,7 +882,7 @@ def protect_pip_from_modification_on_windows(modifying_pip):
+     pip_names = [
+         "pip.exe",
+         "pip{}.exe".format(sys.version_info[0]),
+-        "pip{}.{}.exe".format(*sys.version_info[:2])
++        "pip{}.exe".format(get_major_minor_version())
+     ]
+ 
+     # See https://github.com/pypa/pip/issues/1299 for more discussion

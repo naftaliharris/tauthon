@@ -1,0 +1,7 @@
+:file:`Include/patchlevel.h` gives Tauthon's own version as
+``TAUTHON_MAJOR_VERSION``, ``TAUTHON_MINOR_VERSION``,
+``TAUTHON_MICRO_VERSION``, ``TAUTHON_RELEASE_LEVEL``,
+``TAUTHON_RELEASE_SERIAL``, ``TAUTHON_VERSION`` and ``TAUTHON_VERSION_HEX``.
+It names Tauthon's installation (``lib/tauthon2.8``, ``tauthon28.dll``) and
+is :data:`sys.implementation.version <sys.implementation>`, which is no longer
+the object of :data:`sys.version_info`.

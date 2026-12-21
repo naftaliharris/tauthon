@@ -476,13 +476,10 @@ static PyTypeObject _struct_sequence_template = {
     structseq_new,                              /* tp_new */
 };
 
-/* Fill in a struct sequence type from desc without readying it, so that
-   the caller can set further slots before _PyStructSequence_FinishType()
-   readies it: slots set after PyType_Ready() would not reach the special
-   methods (__eq__, __getslice__ ...) in the type's dict. */
 void
-_PyStructSequence_PrepareType(PyTypeObject *type, PyStructSequence_Desc *desc)
+PyStructSequence_InitType(PyTypeObject *type, PyStructSequence_Desc *desc)
 {
+    PyObject *dict;
     PyMemberDef* members;
     int n_members, n_unnamed_members, i, k;
 
@@ -525,21 +522,6 @@ _PyStructSequence_PrepareType(PyTypeObject *type, PyStructSequence_Desc *desc)
     members[k].name = NULL;
 
     type->tp_members = members;
-}
-
-void
-_PyStructSequence_FinishType(PyTypeObject *type, PyStructSequence_Desc *desc)
-{
-    PyObject *dict;
-    int n_members, n_unnamed_members, i;
-
-    if (type->tp_members == NULL)       /* _PyStructSequence_PrepareType() */
-        return;                         /* failed */
-    n_unnamed_members = 0;
-    for (i = 0; desc->fields[i].name != NULL; ++i)
-        if (desc->fields[i].name == PyStructSequence_UnnamedField)
-            n_unnamed_members++;
-    n_members = i;
 
     if (PyType_Ready(type) < 0)
         return;
@@ -558,11 +540,4 @@ _PyStructSequence_FinishType(PyTypeObject *type, PyStructSequence_Desc *desc)
     SET_DICT_FROM_INT(visible_length_key, desc->n_in_sequence);
     SET_DICT_FROM_INT(real_length_key, n_members);
     SET_DICT_FROM_INT(unnamed_fields_key, n_unnamed_members);
-}
-
-void
-PyStructSequence_InitType(PyTypeObject *type, PyStructSequence_Desc *desc)
-{
-    _PyStructSequence_PrepareType(type, desc);
-    _PyStructSequence_FinishType(type, desc);
 }

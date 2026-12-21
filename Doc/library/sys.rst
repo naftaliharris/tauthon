@@ -629,6 +629,34 @@ always available.
    .. versionadded:: 1.5.2
 
 
+.. data:: implementation
+
+   An object containing information about the implementation of the
+   currently running Python interpreter (:pep:`421`).  The following
+   attributes exist in all Python implementations that have it.
+
+   *name* is the implementation's identifier, ``'tauthon'`` for Tauthon.
+   It is guaranteed to be lower case.
+
+   *version* is a named tuple, in the same format as
+   :data:`sys.version_info`.  It represents the version of the Python
+   *implementation*.  This has a distinct meaning from the specific version
+   of the Python *language* to which the currently running interpreter
+   conforms, which ``sys.version_info`` represents.  For Tauthon,
+   ``sys.version_info`` is that of Python 2.7.18, and ``version`` is
+   Tauthon's version, which names its installation, as in
+   :file:`lib/tauthon2.8`.
+
+   *hexversion* is the implementation version in hexadecimal format, like
+   :data:`sys.hexversion`.  C code gets it as ``TAUTHON_VERSION_HEX``.
+
+   *cache_tag* is ``'tauthon-28'`` for Tauthon 2.8, the tag :pep:`3147`
+   gives the names of cached modules.  Tauthon itself writes its ``.pyc``
+   files next to the source, as Python 2.7 does.
+
+   .. versionadded:: 2.8
+
+
 .. data:: long_info
 
    A struct sequence that holds information about Python's
@@ -1098,6 +1126,12 @@ always available.
    out of it, rather, use :data:`version_info` and the functions provided by the
    :mod:`platform` module.
 
+   .. versionchanged:: 2.8
+      The version is that of Python 2.7.18, see :data:`version_info`.
+      Tauthon's own version follows in the brackets of the compiler, as in
+      ``'2.7.18 (default, Dec 12 2026, 12:00:00) \n[Tauthon 2.8.5 with GCC
+      14.2.0]'``.
+
 
 .. data:: api_version
 
@@ -1122,18 +1156,11 @@ always available.
       Added named component attributes
 
    .. versionchanged:: 2.8
-      Version checks written for Python 2.7 accept Tauthon: compared with a
-      2.x version other than Tauthon's own, such as ``(2, 7)`` or ``(2, 7,
-      9)``, ``version_info`` and the tuples sliced from its start, such as
-      ``version_info[:2]``, compare as 2.7.18, the release of Python 2.7 that
-      Tauthon is compatible with.  ``sys.version_info[:2] == (2, 7)`` is true
-      and ``sys.version_info[:2] > (2, 7)`` is false, as on Python 2.7.
-      Compared with Tauthon's own version, such as ``(2, 8)``, and with any
-      other version, they compare as Tauthon's version, which they also show
-      and give as values (``version_info[:2]`` hashes, pickles and formats as
-      Tauthon's version).  The tuples sliced from its start are of a subtype
-      of :class:`tuple`; pickling and copying them gives plain tuples.  Code
-      that asks for Tauthon can also use :data:`sys.implementation`.
+      Tauthon runs code written for Python 2.7 as Python 2.7.18 does, so
+      ``version_info``, :data:`version` and :data:`hexversion` are those of
+      Python 2.7.18, as on PyPy, and version checks written for Python 2.7
+      accept Tauthon.  Tauthon's own version is
+      :data:`sys.implementation.version <implementation>`.
 
 
 .. data:: warnoptions

@@ -96,7 +96,7 @@ def getFullVersion():
         return _cache_getFullVersion
     fn = os.path.join(SRCDIR, 'Include', 'patchlevel.h')
     for ln in open(fn):
-        if 'PY_VERSION' in ln:
+        if ln.split()[:2] == ['#define', 'TAUTHON_VERSION']:
             _cache_getFullVersion = ln.split()[-1][1:-1]
             return _cache_getFullVersion
     raise RuntimeError("Cannot find full version??")

@@ -13,21 +13,21 @@
 #endif
 
 /* e.g., 2.1a2
- * PY_VERSION comes from patchevel.h
+ * TAUTHON_VERSION comes from patchevel.h
  */
-#define PYTHON_VERSION PY_VERSION "\0"
+#define PYTHON_VERSION TAUTHON_VERSION "\0"
 
 /* 64-bit version number as comma-separated list of 4 16-bit ints */
-#if PY_MICRO_VERSION > 64
-#   error "PY_MICRO_VERSION > 64"
+#if TAUTHON_MICRO_VERSION > 64
+#   error "TAUTHON_MICRO_VERSION > 64"
 #endif
-#if PY_RELEASE_LEVEL > 99
-#   error "PY_RELEASE_LEVEL > 99"
+#if TAUTHON_RELEASE_LEVEL > 99
+#   error "TAUTHON_RELEASE_LEVEL > 99"
 #endif
-#if PY_RELEASE_SERIAL > 9
-#   error "PY_RELEASE_SERIAL > 9"
+#if TAUTHON_RELEASE_SERIAL > 9
+#   error "TAUTHON_RELEASE_SERIAL > 9"
 #endif
-#define PYVERSION64 PY_MAJOR_VERSION, PY_MINOR_VERSION, FIELD3, PYTHON_API_VERSION
+#define PYVERSION64 TAUTHON_MAJOR_VERSION, TAUTHON_MINOR_VERSION, FIELD3, PYTHON_API_VERSION
 
 // String Tables
 STRINGTABLE DISCARDABLE

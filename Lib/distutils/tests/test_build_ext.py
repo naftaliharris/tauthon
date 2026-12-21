@@ -87,6 +87,27 @@ class BuildExtTestCase(support.TempdirManager,
         self.assertIsInstance(xx.Null(), xx.Null)
         self.assertIsInstance(xx.Str(), xx.Str)
 
+    @unittest.skipIf(sys.platform in ('win32', 'os2emx', 'darwin') or
+                     sys.platform.startswith(('cygwin', 'atheos', 'aix')),
+                     'links the Tauthon library in other ways')
+    def test_get_libraries_shared(self):
+        # extensions link libtauthon2.8.so, named by Tauthon's version
+        from distutils.sysconfig import _config_vars
+        dist = Distribution({'name': 'xx'})
+        cmd = build_ext(dist)
+        ext = Extension('xx', ['xx.c'], libraries=['m'])
+        old_var = _config_vars.get('Py_ENABLE_SHARED')
+        _config_vars['Py_ENABLE_SHARED'] = 1
+        try:
+            self.assertEqual(cmd.get_libraries(ext),
+                             ['m', 'tauthon%d.%d' %
+                              sys.implementation.version[:2]])
+        finally:
+            if old_var is None:
+                del _config_vars['Py_ENABLE_SHARED']
+            else:
+                _config_vars['Py_ENABLE_SHARED'] = old_var
+
     def test_solaris_enable_shared(self):
         dist = Distribution({'name': 'xx'})
         cmd = build_ext(dist)

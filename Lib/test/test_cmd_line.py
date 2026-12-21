@@ -41,8 +41,12 @@ class CmdLineTest(unittest.TestCase):
         self.assertIn('usage', self.start_python('-h'))
 
     def test_version(self):
-        version = 'Python %d.%d' % sys.version_info[:2]
-        self.assertTrue(self.start_python('-V').startswith(version))
+        version = 'Python %d.%d.%d' % sys.version_info[:3]
+        self.assertEqual(self.start_python('-V').rstrip(), version)
+        # -VV prints sys.version, with Tauthon's version, as in Python 3.6
+        out = self.start_python('-VV').rstrip()
+        self.assertEqual(out, 'Python ' + sys.version)
+        self.assertIn('[Tauthon %d.%d.%d' % sys.implementation.version[:3], out)
 
     def test_run_module(self):
         # Test expected operation of the '-m' switch

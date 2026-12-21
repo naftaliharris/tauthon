@@ -2,11 +2,9 @@
 import unittest, test.test_support
 from test.script_helper import assert_python_ok, assert_python_failure
 import cStringIO
-import copy
 import gc
 import operator
 import os
-import pickle
 import struct
 import sys
 
@@ -427,38 +425,55 @@ class SysModuleTest(unittest.TestCase):
         self.assertIsInstance(sys.float_repr_style, str)
         self.assertIn(sys.float_repr_style, ('short', 'legacy'))
 
-    def test_version_info_compat27(self):
-        # Compared with a 2.x version other than Tauthon's own,
-        # sys.version_info and the tuples sliced from its start compare as
-        # 2.7.18, so that version checks written for Python 2.7 accept
-        # Tauthon; compared with any other version, as Tauthon's version.
-        vi = sys.version_info
-        compat27 = (2, 7, 18, 'final', 0)
-        versions = [(2,), (3,), (4,), (2, 7, 9), tuple(vi[:2]), tuple(vi[:3])]
-        versions += [(2, minor) for minor in range(10) if minor != vi.minor]
-        versions += [(3, minor) for minor in range(20)]
-        ops = [operator.lt, operator.le, operator.eq, operator.ne,
-               operator.gt, operator.ge]
-        for n in range(1, 6):
-            v = vi if n == 5 else vi[:n]
-            for other in versions:
-                as27 = other[0] == 2 and other[1:2] != (vi.minor,)
-                expected = (compat27 if as27 else tuple(vi))[:n]
-                for op in ops:
-                    self.assertEqual(op(v, other), op(expected, other))
-                    self.assertEqual(op(other, v), op(other, expected))
-        # other slices are plain tuples
-        self.assertIs(type(vi[1:]), tuple)
-        # as values, prefixes are Tauthon's version as plain tuples
-        own = (vi.major, vi.minor)
-        self.assertEqual(repr(vi[:2]), repr(own))
-        self.assertEqual(hash(vi[:2]), hash(own))
-        for proto in range(pickle.HIGHEST_PROTOCOL + 1):
-            p = pickle.loads(pickle.dumps(vi[:2], proto))
-            self.assertIs(type(p), tuple)
-            self.assertEqual(p, own)
-        self.assertIs(type(copy.copy(vi[:2])), tuple)
-        self.assertIs(type(copy.deepcopy(vi[:2])), tuple)
+    def test_implementation(self):
+        # This test applies to all implementations equally.
+
+        levels = {'alpha': 0xA, 'beta': 0xB, 'candidate': 0xC, 'final': 0xF}
+
+        self.assertTrue(hasattr(sys.implementation, 'name'))
+        self.assertTrue(hasattr(sys.implementation, 'version'))
+        self.assertTrue(hasattr(sys.implementation, 'hexversion'))
+        self.assertTrue(hasattr(sys.implementation, 'cache_tag'))
+
+        version = sys.implementation.version
+        self.assertEqual(version[:2], (version.major, version.minor))
+
+        hexversion = (version.major << 24 | version.minor << 16 |
+                      version.micro << 8 | levels[version.releaselevel] << 4 |
+                      version.serial << 0)
+        self.assertEqual(sys.implementation.hexversion, hexversion)
+
+        # PEP 421 requires that .name be lower case.
+        self.assertEqual(sys.implementation.name,
+                         sys.implementation.name.lower())
+
+    def test_implementation_tauthon(self):
+        # Tauthon's own version, of the type of sys.version_info, which
+        # names its installation
+        impl = sys.implementation
+        self.assertEqual(impl.name, 'tauthon')
+        self.assertIs(type(impl.version), type(sys.version_info))
+        self.assertIsNot(impl.version, sys.version_info)
+        self.assertEqual(impl.cache_tag, 'tauthon-%d%d' % impl.version[:2])
+
+    def test_version_python27(self):
+        # Tauthon runs code written for Python 2.7 as Python 2.7.18 does and
+        # gives it that version, as PyPy does; Tauthon's own version is
+        # sys.implementation.version, which sys.version shows too
+        import platform
+        self.assertEqual(sys.version_info, (2, 7, 18, 'final', 0))
+        self.assertIs(type(sys.version_info[:2]), tuple)
+        self.assertEqual(sys.hexversion, 0x020712f0)
+        self.assertTrue(sys.version.startswith('2.7.18 ('), sys.version)
+        self.assertIn('[Tauthon %d.%d.%d' % sys.implementation.version[:3],
+                      sys.version)
+        self.assertEqual(platform.python_version(), '2.7.18')
+        self.assertGreaterEqual(sys.implementation.version[:2], (2, 8))
+        # checks of lxml, PyInstaller, boto and gevent.testing
+        self.assertTrue((2, 7) == sys.version_info[:2] < (3, 5))
+        self.assertIn(sys.version[:3], ('2.6', '2.7'))
+        self.assertTrue(sys.version.startswith('2.7'))
+        self.assertEqual(sys.version_info[1], 7)
 
     def test_43581(self):
         # Can't use sys.stdout, as this is a cStringIO object when

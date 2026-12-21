@@ -187,10 +187,19 @@ Generic options
 
    Print the Python version number and exit.  Example output could be::
 
-       Python 2.5.1
+       Python 2.7.18
+
+   When given twice, print more information about the build, with the
+   version of Tauthon, like::
+
+       Python 2.7.18 (default, Dec 12 2026, 12:00:00)
+       [Tauthon 2.8.5 with GCC 14.2.0]
 
    .. versionchanged:: 2.5
       The ``--version`` variant.
+
+   .. versionadded:: 2.8
+      The ``-VV`` option, as in Python 3.6.
 
 
 Miscellaneous options

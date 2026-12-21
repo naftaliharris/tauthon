@@ -7,6 +7,7 @@ __revision__ = "$Id$"
 import sys, os
 
 from distutils.util import get_platform
+from distutils.sysconfig import get_python_version
 from distutils.core import Command
 from distutils.errors import DistutilsOptionError
 
@@ -79,7 +80,8 @@ class build(Command):
                             "--plat-name only supported on Windows (try "
                             "using './configure --help' on your platform)")
 
-        plat_specifier = ".%s-%s" % (self.plat_name, sys.version[0:3])
+        # Tauthon's version, so that CPython 2.7 doesn't share them
+        plat_specifier = ".%s-%s" % (self.plat_name, get_python_version())
 
         # Make it so Python 2.x and Python 2.x with --with-pydebug don't
         # share the same build directories. Doing so confuses the build
@@ -112,7 +114,8 @@ class build(Command):
                                            'temp' + plat_specifier)
         if self.build_scripts is None:
             self.build_scripts = os.path.join(self.build_base,
-                                              'scripts-' + sys.version[0:3])
+                                              'scripts-' +
+                                              get_python_version())
 
         if self.executable is None and sys.executable:
             self.executable = os.path.normpath(sys.executable)

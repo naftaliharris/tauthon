@@ -213,18 +213,11 @@ Process-wide parameters
    modify its value.  The value is available to Python code as ``sys.version``.
 
    .. versionchanged:: 2.8
-      Extension modules built for Python 2.7 get the version of Python
-      2.7.18, the release Tauthon is compatible with, in this format, so that
-      their checks of the version pass; see :c:func:`PySys_GetObject`.
-
-
-.. c:function:: const char* Py_GetVersion28()
-
-   Return the version of this interpreter, as :c:func:`Py_GetVersion` does
-   for modules built with Tauthon's headers, which call this function under
-   that name.
-
-   .. versionadded:: 2.8
+      The version is that of Python 2.7.18, which Tauthon runs, as are
+      ``PY_VERSION`` and ``PY_VERSION_HEX``.  Tauthon's own version follows
+      in the brackets of the compiler, as in ``"2.7.18 (default, Dec 12 2026,
+      12:00:00) \n[Tauthon 2.8.5 with GCC 14.2.0]"``, and is
+      ``TAUTHON_VERSION`` and ``TAUTHON_VERSION_HEX`` in :file:`patchlevel.h`.
 
 
 .. c:function:: const char* Py_GetPlatform()

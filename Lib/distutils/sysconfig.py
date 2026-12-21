@@ -59,11 +59,11 @@ python_build = _python_build()
 
 
 def get_python_version():
-    """Return a string containing the major and minor Python version,
-    leaving off the patchlevel.  Sample return values could be '1.5'
-    or '2.2'.
+    """Return a string containing the major and minor version of Tauthon,
+    which names its installation, leaving off the patchlevel.  Sample
+    return values could be '1.5' or '2.2'.
     """
-    return sys.version[:3]
+    return '%d.%d' % sys.implementation.version[:2]
 
 
 def get_python_inc(plat_specific=0, prefix=None):

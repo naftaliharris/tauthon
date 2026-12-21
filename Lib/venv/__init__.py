@@ -136,7 +136,8 @@ class EnvBuilder(object):
             binname = 'bin'
             incpath = 'include'
             libpath = os.path.join(env_dir, 'lib',
-                                   'tauthon%d.%d' % sys.version_info[:2],
+                                   'tauthon%d.%d' %
+                                   sys.implementation.version[:2],
                                    'site-packages')
         context.inc_path = path = os.path.join(env_dir, incpath)
         create_if_needed(path)
@@ -216,8 +217,9 @@ class EnvBuilder(object):
             if not os.path.islink(path):
                 os.chmod(path, 0o755)
             # programs and tools such as tox expect python in an environment
-            for suffix in ('tauthon', 'tauthon%d' % sys.version_info[0],
-                           'tauthon%d.%d' % sys.version_info[:2],
+            for suffix in ('tauthon',
+                           'tauthon%d' % sys.implementation.version[0],
+                           'tauthon%d.%d' % sys.implementation.version[:2],
                            'python', 'python%d' % sys.version_info[0],
                            'python%d.%d' % sys.version_info[:2]):
                 path = os.path.join(binpath, suffix)

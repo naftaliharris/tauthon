@@ -253,7 +253,7 @@ dl_funcptr _PyImport_GetDynLoadFunc(const char *fqname, const char *shortname,
 #else
             PyOS_snprintf(buffer, sizeof(buffer), "python%d%d.dll",
 #endif
-                          PY_MAJOR_VERSION,PY_MINOR_VERSION);
+                          TAUTHON_MAJOR_VERSION,TAUTHON_MINOR_VERSION);
             import_python = GetPythonImport(hDLL);
 
             if (import_python &&

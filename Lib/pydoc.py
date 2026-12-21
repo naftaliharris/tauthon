@@ -375,7 +375,8 @@ class Doc:
 
     def getdocloc(self, object,
                   basedir=os.path.join(sys.base_exec_prefix, "lib",
-                                       "tauthon"+sys.version[0:3])):
+                                       "tauthon%d.%d" %
+                                       sys.implementation.version[:2])):
         """Return the location of module docs or None"""
 
         try:
@@ -1872,7 +1873,7 @@ To get a list of available modules, keywords, or topics, type "modules",
 "keywords", or "topics".  Each module also comes with a one-line summary
 of what it does; to list the modules whose summaries contain a given word
 such as "spam", type "modules spam".
-''' % tuple([sys.version[:3]]*1))
+''' % ('%d.%d' % sys.implementation.version[:2]))
 
     def list(self, items, columns=4, width=80):
         items = items[:]

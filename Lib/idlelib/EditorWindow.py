@@ -25,8 +25,8 @@ TK_TABWIDTH_DEFAULT = 8
 _py_version = ' (%s)' % platform.python_version()
 
 def _sphinx_version():
-    "Format sys.version_info to produce the Sphinx version string used to install the chm docs"
-    major, minor, micro, level, serial = sys.version_info
+    "Format Tauthon's version to produce the Sphinx version string used to install the chm docs"
+    major, minor, micro, level, serial = sys.implementation.version
     release = '%s%s' % (major, minor)
     if micro:
         release += '%s' % (micro,)

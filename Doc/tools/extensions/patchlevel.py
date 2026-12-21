@@ -32,19 +32,20 @@ def get_header_version_info(srcdir):
     finally:
         f.close()
 
-    release = version = '%s.%s' % (d['PY_MAJOR_VERSION'], d['PY_MINOR_VERSION'])
-    micro = int(d['PY_MICRO_VERSION'])
+    release = version = '%s.%s' % (d['TAUTHON_MAJOR_VERSION'],
+                                   d['TAUTHON_MINOR_VERSION'])
+    micro = int(d['TAUTHON_MICRO_VERSION'])
     if micro != 0:
         release += '.' + str(micro)
 
-    level = d['PY_RELEASE_LEVEL']
+    level = d['TAUTHON_RELEASE_LEVEL']
     suffixes = {
         'PY_RELEASE_LEVEL_ALPHA': 'a',
         'PY_RELEASE_LEVEL_BETA':  'b',
         'PY_RELEASE_LEVEL_GAMMA': 'rc',
         }
     if level != 'PY_RELEASE_LEVEL_FINAL':
-        release += suffixes[level] + str(int(d['PY_RELEASE_SERIAL']))
+        release += suffixes[level] + str(int(d['TAUTHON_RELEASE_SERIAL']))
     return version, release
 
 
