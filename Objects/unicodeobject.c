@@ -2640,6 +2640,34 @@ _PyUnicode_AsKind(PyObject *s, unsigned int kind)
     return result;
 }
 
+/* Tauthon: get the characters of a substring in the kind of the string to
+   search.  A short one, as most are, is widened into stack, the caller's
+   buffer of UNICODE_SUB_STACK characters.  That saves the malloc() and free()
+   of unicode_askind().  Release the characters with unicode_sub_release(). */
+#define UNICODE_SUB_STACK 32
+
+static void *
+unicode_sub_askind(unsigned int skind, const void *data, Py_ssize_t len,
+                   unsigned int kind, Py_UCS4 *stack)
+{
+    assert(skind < kind);
+    if (len > UNICODE_SUB_STACK)
+        return unicode_askind(skind, data, len, kind);
+    if (kind == PyUnicode_2BYTE_KIND)
+        _PyUnicode_CONVERT_BYTES(Py_UCS1, Py_UCS2, data,
+                                 (const Py_UCS1 *)data + len, stack);
+    else if (skind == PyUnicode_1BYTE_KIND)
+        _PyUnicode_CONVERT_BYTES(Py_UCS1, Py_UCS4, data,
+                                 (const Py_UCS1 *)data + len, stack);
+    else
+        _PyUnicode_CONVERT_BYTES(Py_UCS2, Py_UCS4, data,
+                                 (const Py_UCS2 *)data + len, stack);
+    return stack;
+}
+
+#define unicode_sub_release(buf, stack) \
+    do { if ((void *)(buf) != (void *)(stack)) PyMem_Free(buf); } while (0)
+
 static Py_UCS4*
 as_ucs4(PyObject *string, Py_UCS4 *target, Py_ssize_t targetsize,
         int copy_null)
@@ -9284,6 +9312,7 @@ any_find_slice(int direction, PyObject* s1, PyObject* s2,
 {
     int kind1, kind2;
     void *buf1, *buf2;
+    Py_UCS4 stack[UNICODE_SUB_STACK];
     Py_ssize_t len1, len2, result;
 
     kind1 = PyUnicode_KIND(s1);
@@ -9323,7 +9352,7 @@ any_find_slice(int direction, PyObject* s1, PyObject* s2,
     }
 
     if (kind2 != kind1) {
-        buf2 = unicode_askind(kind2, buf2, len2, kind1);
+        buf2 = unicode_sub_askind(kind2, buf2, len2, kind1, stack);
         if (!buf2)
             return -2;
     }
@@ -9366,7 +9395,7 @@ any_find_slice(int direction, PyObject* s1, PyObject* s2,
     }
 
     if (kind2 != kind1)
-        PyMem_Free(buf2);
+        unicode_sub_release(buf2, stack);
 
     return result;
 }
@@ -9470,6 +9499,7 @@ PyUnicode_Count(PyObject *str,
     PyObject* sub_obj;
     int kind1, kind2;
     void *buf1 = NULL, *buf2 = NULL;
+    Py_UCS4 stack[UNICODE_SUB_STACK];
     Py_ssize_t len1, len2;
 
     str_obj = PyUnicode_FromObject(str);
@@ -9517,7 +9547,7 @@ PyUnicode_Count(PyObject *str,
     buf1 = PyUnicode_DATA(str_obj);
     buf2 = PyUnicode_DATA(sub_obj);
     if (kind2 != kind1) {
-        buf2 = unicode_askind(kind2, buf2, len2, kind1);
+        buf2 = unicode_sub_askind(kind2, buf2, len2, kind1, stack);
         if (!buf2)
             goto onError;
     }
@@ -9555,14 +9585,14 @@ PyUnicode_Count(PyObject *str,
     Py_DECREF(str_obj);
 
     if (kind2 != kind1)
-        PyMem_Free(buf2);
+        unicode_sub_release(buf2, stack);
 
     return result;
   onError:
     Py_DECREF(sub_obj);
     Py_DECREF(str_obj);
     if (kind2 != kind1 && buf2)
-        PyMem_Free(buf2);
+        unicode_sub_release(buf2, stack);
     return -1;
 }
 
@@ -10306,6 +10336,7 @@ split(PyObject *self,
 {
     int kind1, kind2;
     void *buf1, *buf2;
+    Py_UCS4 stack[UNICODE_SUB_STACK];
     Py_ssize_t len1, len2;
     PyObject* out;
 
@@ -10382,7 +10413,7 @@ split(PyObject *self,
     buf1 = PyUnicode_DATA(self);
     buf2 = PyUnicode_DATA(substring);
     if (kind2 != kind1) {
-        buf2 = unicode_askind(kind2, buf2, len2, kind1);
+        buf2 = unicode_sub_askind(kind2, buf2, len2, kind1, stack);
         if (!buf2)
             return NULL;
     }
@@ -10408,7 +10439,7 @@ split(PyObject *self,
         out = NULL;
     }
     if (kind2 != kind1)
-        PyMem_Free(buf2);
+        unicode_sub_release(buf2, stack);
     return out;
 }
 
@@ -10419,6 +10450,7 @@ rsplit(PyObject *self,
 {
     int kind1, kind2;
     void *buf1, *buf2;
+    Py_UCS4 stack[UNICODE_SUB_STACK];
     Py_ssize_t len1, len2;
     PyObject* out;
 
@@ -10495,7 +10527,7 @@ rsplit(PyObject *self,
     buf1 = PyUnicode_DATA(self);
     buf2 = PyUnicode_DATA(substring);
     if (kind2 != kind1) {
-        buf2 = unicode_askind(kind2, buf2, len2, kind1);
+        buf2 = unicode_sub_askind(kind2, buf2, len2, kind1, stack);
         if (!buf2)
             return NULL;
     }
@@ -10521,7 +10553,7 @@ rsplit(PyObject *self,
         out = NULL;
     }
     if (kind2 != kind1)
-        PyMem_Free(buf2);
+        unicode_sub_release(buf2, stack);
     return out;
 }
 
@@ -11360,6 +11392,7 @@ PyUnicode_Contains(PyObject *container, PyObject *element)
     PyObject *str, *sub;
     int kind1, kind2;
     void *buf1, *buf2;
+    Py_UCS4 stack[UNICODE_SUB_STACK];
     Py_ssize_t len1, len2;
     int result;
     const Py_UCS1 *ascii;
@@ -11424,7 +11457,7 @@ PyUnicode_Contains(PyObject *container, PyObject *element)
         return result;
     }
     if (kind2 != kind1) {
-        buf2 = unicode_askind(kind2, buf2, len2, kind1);
+        buf2 = unicode_sub_askind(kind2, buf2, len2, kind1, stack);
         if (!buf2) {
             Py_DECREF(sub);
             Py_DECREF(str);
@@ -11451,7 +11484,7 @@ PyUnicode_Contains(PyObject *container, PyObject *element)
     Py_DECREF(sub);
 
     if (kind2 != kind1)
-        PyMem_Free(buf2);
+        unicode_sub_release(buf2, stack);
 
     return result;
 }
@@ -11653,6 +11686,7 @@ unicode_count(PyObject *self, PyObject *args)
     PyObject *result;
     int kind1, kind2;
     void *buf1, *buf2;
+    Py_UCS4 stack[UNICODE_SUB_STACK];
     Py_ssize_t len1, len2, iresult;
 
     if (PyUnicode_READY(self) == -1)
@@ -11686,7 +11720,7 @@ unicode_count(PyObject *self, PyObject *args)
     buf1 = PyUnicode_DATA(self);
     buf2 = PyUnicode_DATA(substring);
     if (kind2 != kind1) {
-        buf2 = unicode_askind(kind2, buf2, len2, kind1);
+        buf2 = unicode_sub_askind(kind2, buf2, len2, kind1, stack);
         if (!buf2) {
             Py_DECREF(substring);
             return NULL;
@@ -11718,7 +11752,7 @@ unicode_count(PyObject *self, PyObject *args)
     result = PyInt_FromSsize_t(iresult);
 
     if (kind2 != kind1)
-        PyMem_Free(buf2);
+        unicode_sub_release(buf2, stack);
 
     Py_DECREF(substring);
 
@@ -13124,6 +13158,7 @@ PyUnicode_Partition(PyObject *str_in, PyObject *sep_in)
     PyObject* out;
     int kind1, kind2;
     void *buf1, *buf2;
+    Py_UCS4 stack[UNICODE_SUB_STACK];
     Py_ssize_t len1, len2;
 
     str_obj = PyUnicode_FromObject(str_in);
@@ -13170,7 +13205,7 @@ PyUnicode_Partition(PyObject *str_in, PyObject *sep_in)
     buf1 = PyUnicode_DATA(str_obj);
     buf2 = PyUnicode_DATA(sep_obj);
     if (kind2 != kind1) {
-        buf2 = unicode_askind(kind2, buf2, len2, kind1);
+        buf2 = unicode_sub_askind(kind2, buf2, len2, kind1, stack);
         if (!buf2)
             goto onError;
     }
@@ -13196,14 +13231,14 @@ PyUnicode_Partition(PyObject *str_in, PyObject *sep_in)
     Py_DECREF(sep_obj);
     Py_DECREF(str_obj);
     if (kind2 != kind1)
-        PyMem_Free(buf2);
+        unicode_sub_release(buf2, stack);
 
     return out;
   onError:
     Py_DECREF(sep_obj);
     Py_DECREF(str_obj);
     if (kind2 != kind1 && buf2)
-        PyMem_Free(buf2);
+        unicode_sub_release(buf2, stack);
     return NULL;
 }
 
@@ -13216,6 +13251,7 @@ PyUnicode_RPartition(PyObject *str_in, PyObject *sep_in)
     PyObject* out;
     int kind1, kind2;
     void *buf1, *buf2;
+    Py_UCS4 stack[UNICODE_SUB_STACK];
     Py_ssize_t len1, len2;
 
     str_obj = PyUnicode_FromObject(str_in);
@@ -13257,7 +13293,7 @@ PyUnicode_RPartition(PyObject *str_in, PyObject *sep_in)
     buf1 = PyUnicode_DATA(str_obj);
     buf2 = PyUnicode_DATA(sep_obj);
     if (kind2 != kind1) {
-        buf2 = unicode_askind(kind2, buf2, len2, kind1);
+        buf2 = unicode_sub_askind(kind2, buf2, len2, kind1, stack);
         if (!buf2)
             goto onError;
     }
@@ -13283,14 +13319,14 @@ PyUnicode_RPartition(PyObject *str_in, PyObject *sep_in)
     Py_DECREF(sep_obj);
     Py_DECREF(str_obj);
     if (kind2 != kind1)
-        PyMem_Free(buf2);
+        unicode_sub_release(buf2, stack);
 
     return out;
   onError:
     Py_DECREF(sep_obj);
     Py_DECREF(str_obj);
     if (kind2 != kind1 && buf2)
-        PyMem_Free(buf2);
+        unicode_sub_release(buf2, stack);
     return NULL;
 }
 

@@ -229,6 +229,23 @@ class UnicodeTest(
             self.assertEqual(text.count(u'e', len(text) - 1), 1)
             self.assertEqual(text.rfind(u'e', 0, -1), -1)
 
+    def test_search_long_kinds(self):
+        # Tauthon: a substring too long for the buffer on the stack that is
+        # used to widen it to the width of the string searched
+        for n in (31, 32, 33, 100):
+            for c in (u'\u20ac', u'\U0001f600'):
+                text = c + u'a' * n + u'\xe9' + c
+                sub = u'a' * n + u'\xe9'
+                self.assertEqual(text.find(sub), 1)
+                self.assertEqual(text.rfind(sub), 1)
+                self.assertEqual(text.count(sub), 1)
+                self.assertIn(sub, text)
+                self.assertEqual(text.split(sub), [c, c])
+                self.assertEqual(text.rsplit(sub), [c, c])
+                self.assertEqual(text.partition(sub), (c, sub, c))
+                self.assertEqual(text.rpartition(sub), (c, sub, c))
+                self.assertEqual(text.find(sub + u'a'), -1)
+
     def test_split(self):
         string_tests.CommonTest.test_split(self)
 
