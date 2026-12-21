@@ -78,7 +78,7 @@ static PyMemberDef encoder_members[] = {
     {NULL}
 };
 
-static Py_ssize_t
+Py_LOCAL_INLINE(Py_ssize_t)
 ascii_escape_char(Py_UCS4 c, char *output, Py_ssize_t chars);
 static PyObject *
 ascii_escape_unicode(PyObject *pystr);
@@ -148,7 +148,7 @@ _convertPyInt_FromSsize_t(Py_ssize_t *size_ptr)
     return PyInt_FromSsize_t(*size_ptr);
 }
 
-static Py_ssize_t
+Py_LOCAL_INLINE(Py_ssize_t)
 ascii_escape_char(Py_UCS4 c, char *output, Py_ssize_t chars)
 {
     /* Escape unicode code point c to ASCII escape sequences
@@ -184,6 +184,17 @@ ascii_escape_char(Py_UCS4 c, char *output, Py_ssize_t chars)
     }
     return chars;
 }
+
+/* Tauthon: escape the characters of type TYPE in input_unicode, starting at i,
+   while output has room for the longest escape and the closing quote */
+#define ESCAPE_CHARS(TYPE)                                                  \
+    for (; i < input_chars && output_size - chars > MAX_EXPANSION; i++) { \
+        Py_UCS4 c = ((const TYPE *)input_unicode)[i];                       \
+        if (S_CHAR(c))                                                      \
+            output[chars++] = (char)c;                                      \
+        else                                                                \
+            chars = ascii_escape_char(c, output, chars);                    \
+    }
 
 static PyObject *
 ascii_escape_unicode(PyObject *pystr)
@@ -227,30 +238,36 @@ ascii_escape_unicode(PyObject *pystr)
     output = PyString_AS_STRING(rval);
     chars = 0;
     output[chars++] = '"';
-    for (i = 0; i < input_chars; i++) {
-        Py_UCS4 c = PyUnicode_READ(kind, input_unicode, i);
-        if (S_CHAR(c)) {
-            output[chars++] = (char)c;
+    i = 0;
+    for (;;) {
+        /* Tauthon: one loop per kind, which saves a PyUnicode_READ() for each
+           character */
+        switch (kind) {
+        case PyUnicode_1BYTE_KIND:
+            ESCAPE_CHARS(Py_UCS1);
+            break;
+        case PyUnicode_2BYTE_KIND:
+            ESCAPE_CHARS(Py_UCS2);
+            break;
+        default:
+            ESCAPE_CHARS(Py_UCS4);
         }
-        else {
-            chars = ascii_escape_char(c, output, chars);
+        if (i == input_chars)
+            break;
+        if (output_size == PY_SSIZE_T_MAX) {
+            Py_DECREF(rval);
+            PyErr_NoMemory();
+            return NULL;
         }
-        if (output_size - chars < (1 + MAX_EXPANSION)) {
-            if (output_size == PY_SSIZE_T_MAX) {
-                Py_DECREF(rval);
-                PyErr_NoMemory();
-                return NULL;
-            }
-            /* There's more than four, so let's resize by a lot */
-            if (PY_SSIZE_T_MAX / 2 >= output_size && output_size * 2 < max_output_size)
-                output_size *= 2;
-            else
-                output_size = max_output_size;
-            if (_PyString_Resize(&rval, output_size) == -1) {
-                return NULL;
-            }
-            output = PyString_AS_STRING(rval);
+        /* There's more than four, so let's resize by a lot */
+        if (PY_SSIZE_T_MAX / 2 >= output_size && output_size * 2 < max_output_size)
+            output_size *= 2;
+        else
+            output_size = max_output_size;
+        if (_PyString_Resize(&rval, output_size) == -1) {
+            return NULL;
         }
+        output = PyString_AS_STRING(rval);
     }
     output[chars++] = '"';
     if (_PyString_Resize(&rval, chars) == -1) {

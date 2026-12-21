@@ -30,6 +30,18 @@ class TestEncodeBasestringAscii(object):
                 '{0!r} != {1!r} for {2}({3!r})'.format(
                     result, expect, fname, input_string))
 
+    def test_long_strings(self):
+        # Tauthon: strings of every width, with escapes that make the output
+        # several times longer
+        escapes = {u'a': 'a', u'\n': '\\n', u'\x00': '\\u0000',
+                   u'\xe9': '\\u00e9', u'\u20ac': '\\u20ac',
+                   u'\U0001f600': '\\ud83d\\ude00'}
+        for char, escape in escapes.items():
+            for n in (1, 13, 200, 5000):
+                result = self.json.encoder.encode_basestring_ascii(
+                    (u'ab' + char) * n)
+                self.assertEqual(result, '"' + ('ab' + escape) * n + '"')
+
     def test_ordered_dict(self):
         # See issue 6105
         items = [('one', 1), ('two', 2), ('three', 3), ('four', 4), ('five', 5)]
