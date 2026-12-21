@@ -183,6 +183,28 @@ class UnicodeTest(
         self.assertRaises(TypeError, u'hello'.translate)
         self.assertRaises(TypeError, u'abababc'.translate, {ord('a'):''})
 
+    def test_contains_operands(self):
+        # Tauthon: "in" uses unicode operands as they are and decodes others
+        # first, like 2.7
+        class U(unicode):
+            pass
+        for text in (u'abc', u'a\xe9c', u'a\u20acc', u'a\U0001f600c'):
+            for container in (text, U(text)):
+                for element in (u'c', U(u'c'), 'c', 'a', buffer('c'), u'',
+                                '', text, U(text)):
+                    self.assertIs(element in container, True)
+                for element in (u'x', U(u'x'), 'x', buffer('ac'),
+                                text + u'x'):
+                    self.assertIs(element in container, False)
+                self.assertRaises(UnicodeDecodeError, container.__contains__,
+                                  '\xe9')
+                for element in (1, None, [u'a'], bytearray('c')):
+                    self.assertRaises(TypeError, container.__contains__,
+                                      element)
+        self.assertIs(u'b' in 'abc', True)
+        self.assertIs(U(u'b') in 'abc', True)
+        self.assertRaises(UnicodeDecodeError, '\xe9'.__contains__, u'a')
+
     def test_search_kinds(self):
         # Tauthon: searches across the widths of PEP 393, for one character,
         # a wider substring and one longer than the string (issue #23573)

@@ -11427,83 +11427,86 @@ PyUnicode_RichCompare(PyObject *left, PyObject *right, int op)
     return v;
 }
 
-int
-PyUnicode_Contains(PyObject *container, PyObject *element)
+/* Python 2: "in" with an operand that is not unicode, such as a str.  Like
+   2.7, decode it first and keep the conversion error (a UnicodeDecodeError for
+   a non-ASCII str). */
+static int
+unicode_contains_coerced(PyObject *container, PyObject *element)
 {
     PyObject *str, *sub;
-    int kind1, kind2;
-    void *buf1, *buf2;
-    Py_UCS4 stack[UNICODE_SUB_STACK];
-    Py_ssize_t len1, len2;
-    int result;
     const Py_UCS1 *ascii;
+    Py_ssize_t len;
+    int result;
 
-    /* Python 2: searching a 1-byte string for an ASCII str needs no
-       decoding */
+    /* searching a 1-byte string for an ASCII str needs no decoding */
     if (PyUnicode_Check(container) &&
-        (ascii = unicode_str_ascii_data(element, &len2)) != NULL) {
+        (ascii = unicode_str_ascii_data(element, &len)) != NULL) {
         if (PyUnicode_READY(container) == -1)
             return -1;
         if (PyUnicode_KIND(container) == PyUnicode_1BYTE_KIND)
             return ucs1lib_find(PyUnicode_1BYTE_DATA(container),
                                 PyUnicode_GET_LENGTH(container),
-                                ascii, len2, 0) != -1;
+                                ascii, len, 0) != -1;
     }
 
-    /* Coerce the two arguments.  Python 2 keeps the conversion error (a
-       UnicodeDecodeError for a non-ASCII str). */
     sub = PyUnicode_FromObject(element);
-    if (!sub) {
+    if (!sub)
         return -1;
-    }
-
     str = PyUnicode_FromObject(container);
     if (!str) {
         Py_DECREF(sub);
         return -1;
     }
+    result = PyUnicode_Contains(str, sub);
+    Py_DECREF(str);
+    Py_DECREF(sub);
+    return result;
+}
 
-    kind1 = PyUnicode_KIND(str);
-    kind2 = PyUnicode_KIND(sub);
-    if (kind2 > kind1 && unicode_mixed_widths) {
-        /* Python 2: the substring may be stored wider than needed */
-        PyObject *narrow = unicode_smallest_width(sub);
-        Py_DECREF(sub);
-        if (narrow == NULL) {
-            Py_DECREF(str);
-            return -1;
-        }
-        sub = narrow;
-        kind2 = PyUnicode_KIND(sub);
-    }
+int
+PyUnicode_Contains(PyObject *container, PyObject *element)
+{
+    int kind1, kind2;
+    void *buf1, *buf2;
+    Py_UCS4 stack[UNICODE_SUB_STACK];
+    Py_ssize_t len1, len2;
+    int result;
+
+    if (!PyUnicode_Check(container) || !PyUnicode_Check(element))
+        return unicode_contains_coerced(container, element);
+    if (PyUnicode_READY(container) == -1 || PyUnicode_READY(element) == -1)
+        return -1;
+
+    kind1 = PyUnicode_KIND(container);
+    kind2 = PyUnicode_KIND(element);
     if (kind1 < kind2) {
-        Py_DECREF(sub);
-        Py_DECREF(str);
-        return 0;
+        /* Python 2: in Python 2.7 ABI mode the substring may be stored
+           wider than its characters need */
+        PyObject *narrow;
+        if (!unicode_mixed_widths)
+            return 0;
+        narrow = unicode_smallest_width(element);
+        if (narrow == NULL)
+            return -1;
+        kind2 = PyUnicode_KIND(narrow);
+        result = kind2 > kind1 ? 0 : PyUnicode_Contains(container, narrow);
+        Py_DECREF(narrow);
+        return result;
     }
-    len1 = PyUnicode_GET_LENGTH(str);
-    len2 = PyUnicode_GET_LENGTH(sub);
-    if (len1 < len2) {
-        Py_DECREF(sub);
-        Py_DECREF(str);
+    len1 = PyUnicode_GET_LENGTH(container);
+    len2 = PyUnicode_GET_LENGTH(element);
+    if (len1 < len2)
         return 0;
-    }
-    buf1 = PyUnicode_DATA(str);
-    buf2 = PyUnicode_DATA(sub);
+    buf1 = PyUnicode_DATA(container);
+    buf2 = PyUnicode_DATA(element);
     if (len2 == 1) {
         Py_UCS4 ch = PyUnicode_READ(kind2, buf2, 0);
-        result = findchar((const char *)buf1, kind1, len1, ch, 1) != -1;
-        Py_DECREF(sub);
-        Py_DECREF(str);
-        return result;
+        return findchar((const char *)buf1, kind1, len1, ch, 1) != -1;
     }
     if (kind2 != kind1) {
         buf2 = unicode_sub_askind(kind2, buf2, len2, kind1, stack);
-        if (!buf2) {
-            Py_DECREF(sub);
-            Py_DECREF(str);
+        if (!buf2)
             return -1;
-        }
     }
 
     switch (kind1) {
@@ -11520,9 +11523,6 @@ PyUnicode_Contains(PyObject *container, PyObject *element)
         result = -1;
         assert(0);
     }
-
-    Py_DECREF(str);
-    Py_DECREF(sub);
 
     if (kind2 != kind1)
         unicode_sub_release(buf2, stack);
