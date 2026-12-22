@@ -136,7 +136,7 @@ class TimeTestCase(unittest.TestCase):
                    ('%_d|%_m|%_H', ' 5| 3| 7'),
                    ('%-d.%m. %%-d %-d%%', '5.03. %-d 5%'),
                    ('%-d %d', '5 05')]
-        if sys.platform != 'win32':     # Windows has no %e
+        if STRFTIME_C99:    # %e is one of them
             formats.append(('%0e|%-e|%_e', '05|5| 5'))
         for format, expected in formats:
             self.assertEqual(time.strftime(format, tt), expected, format)

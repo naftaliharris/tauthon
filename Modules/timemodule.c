@@ -737,6 +737,15 @@ checktm(struct tm* buf)
    time.strftime() resolves it itself and gives the same string everywhere. */
 static char gnu_missing[6];
 
+#ifdef MS_WINDOWS
+/* The directives the C runtime knows.  MSVC 2015 added those of C99. */
+#if defined(_MSC_VER) && _MSC_VER >= 1900
+#define WINDOWS_DIRECTIVES "aAbBcCdDeFgGhHIjmMnprRStTuUVwWxXyYzZ"
+#else
+#define WINDOWS_DIRECTIVES "aAbBcdHIjmMpSUwWxXyYzZ"
+#endif
+#endif
+
 static size_t
 strftime_of(char *out, size_t size, const char *format, struct tm *tm)
 {
@@ -789,8 +798,8 @@ strftime_gnu(const char *fmt, struct tm *tm)
     for (p = strchr(fmt, '%'); p != NULL && p[1] != '\0'; p = strchr(p, '%')) {
         int flag = p[2] != '\0' && strchr("-_0", p[1]) != NULL;
 #ifdef MS_WINDOWS
-        /* only directives the check in time_strftime() lets through */
-        if (flag && strchr("aAbBcdHIjmMpSUwWxXyYzZ", p[2]) == NULL)
+        /* the C runtime rejects the format if it has other directives */
+        if (flag && strchr(WINDOWS_DIRECTIVES, p[2]) == NULL)
             flag = 0;
 #endif
         if (!(flag || p[1] == 'P') || strchr(gnu_missing, p[1]) == NULL) {
