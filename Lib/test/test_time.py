@@ -1,6 +1,7 @@
 from test import test_support
 import time
 import unittest
+import re
 import sys
 import sysconfig
 import platform
@@ -10,6 +11,12 @@ import threading
 # Max year is only limited by the size of C int.
 SIZEOF_INT = sysconfig.get_config_var('SIZEOF_INT') or 4
 TIME_MAXYEAR = (1 << 8 * SIZEOF_INT - 1) - 1
+
+# Windows has the C99 directives of strftime() since MSVC 2015.
+_msc = re.search(r'MSC v\.(\d+)', sys.version)
+STRFTIME_C99 = (sys.platform != 'win32' or
+                _msc is not None and int(_msc.group(1)) >= 1900)
+
 
 class TimeTestCase(unittest.TestCase):
 
@@ -134,6 +141,18 @@ class TimeTestCase(unittest.TestCase):
         for format, expected in formats:
             self.assertEqual(time.strftime(format, tt), expected, format)
         self.assertEqual(time.strftime('%P', tt), time.strftime('%p', tt).lower())
+
+    @unittest.skipUnless(STRFTIME_C99, "needs MSVC 2015 or newer")
+    def test_strftime_c99(self):
+        tt = (2026, 3, 4, 5, 6, 7, 2, 63, 0)
+        self.assertEqual(time.strftime('%F %T|%D %R', tt),
+                         '2026-03-04 05:06:07|03/04/26 05:06')
+        self.assertEqual(time.strftime('%G-%V-%u|%e|%C|%h|%n%t', tt),
+                         '2026-10-3| 4|20|Mar|\n\t')
+        self.assertEqual(time.strftime('%Ey %Od', tt), '26 04')
+        if sys.platform == 'win32':
+            # Unknown directives still raise ValueError.
+            self.assertRaises(ValueError, time.strftime, '%Q', tt)
 
     def test_strftime(self):
         tt = time.gmtime(self.t)
