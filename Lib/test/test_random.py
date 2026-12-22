@@ -357,6 +357,22 @@ class MersenneTwister_TestBasicOps(TestBasicOps):
             ['0x1.b0580f98a7dbep-1', '0x1.84129978f9c1ap-1',
              '0x1.aeaa51052e978p-2', '0x1.092178fb945a6p-2'])
 
+    def test_seed_version_1_everywhere(self):
+        # The values are those of Python 3.  They must be the same on 32-bit
+        # systems, on Windows and with -R.
+        for seed in ('the quick brown fox', u'the quick brown fox'):
+            self.gen.seed(seed, version=1)
+            self.assertEqual([self.gen.random().hex() for i in range(2)],
+                ['0x1.7fafd5169cc8fp-1', '0x1.df66035cce42ap-2'])
+        self.gen.seed(u'\xe9t\xe9', version=1)
+        self.assertEqual([self.gen.random().hex() for i in range(2)],
+            ['0x1.f13e55866c9aap-2', '0x1.814e5f924e1c8p-1'])
+        from test.script_helper import assert_python_ok
+        rc, out, err = assert_python_ok('-R', '-c', 'import random; '
+            'random.seed("the quick brown fox", version=1); '
+            'print random.random().hex()')
+        self.assertEqual(out.strip(), '0x1.7fafd5169cc8fp-1')
+
     def test_setstate_first_arg(self):
         self.assertRaises(ValueError, self.gen.setstate, (1, None, None))
 
