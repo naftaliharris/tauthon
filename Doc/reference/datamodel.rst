@@ -1462,6 +1462,16 @@ Basic customization
    instances are considered true.
 
 
+.. method:: object.__bool__(self)
+
+   The name Python 3 gives :meth:`__nonzero__`; a class may define either.
+   If a class defines both, :meth:`__nonzero__` is used; if a class and its
+   bases define different ones, the one defined first in the method
+   resolution order is used.  Built-in types have no :meth:`__bool__` method.
+
+   .. versionadded:: 2.8
+
+
 .. method:: object.__unicode__(self)
 
    .. index:: builtin: unicode

@@ -1,0 +1,2 @@
+Let classes define ``__bool__``, the truth method of Python 3, as well as
+``__nonzero__``; if a class defines both, ``__nonzero__`` is used.

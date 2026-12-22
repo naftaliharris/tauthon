@@ -651,6 +651,16 @@ methods, which together form the :dfn:`iterator protocol`:
    :c:member:`~PyTypeObject.tp_iternext` slot of the type structure for Python objects in the
    Python/C API.
 
+
+.. method:: iterator.__next__()
+
+   The same as :meth:`~iterator.next`, under the name of the iterator protocol
+   of Python 3.  A class can define either; if it defines both, :meth:`next`
+   is used, and if a class and its base classes define different ones, the
+   one defined first in the method resolution order.
+
+   .. versionadded:: 2.8
+
 Python defines several iterator objects to support iteration over general and
 specific sequence types, dictionaries, and other more specialized forms.  The
 specific types are not important beyond their implementation of the iterator

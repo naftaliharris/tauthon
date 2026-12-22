@@ -5480,15 +5480,17 @@ SLOT0(slot_nb_negative, "__neg__")
 SLOT0(slot_nb_positive, "__pos__")
 SLOT0(slot_nb_absolute, "__abs__")
 
+/* The truth protocol of Python 2 (__nonzero__) and of Python 3 (__bool__,
+   which update_one_slot() picks); without the method, __len__(). */
 static int
-slot_nb_nonzero(PyObject *self)
+slot_truth(PyObject *self, char *name, PyObject **name_str)
 {
     PyObject *func, *args;
-    static PyObject *nonzero_str, *len_str;
+    static PyObject *len_str;
     int result = -1;
     int using_len = 0;
 
-    func = lookup_maybe(self, "__nonzero__", &nonzero_str);
+    func = lookup_maybe(self, name, name_str);
     if (func == NULL) {
         if (PyErr_Occurred())
             return -1;
@@ -5508,8 +5510,7 @@ slot_nb_nonzero(PyObject *self)
                 PyErr_Format(PyExc_TypeError,
                              "%s should return "
                              "bool or int, returned %s",
-                             (using_len ? "__len__"
-                                        : "__nonzero__"),
+                             (using_len ? "__len__" : name),
                              temp->ob_type->tp_name);
                 result = -1;
             }
@@ -5520,6 +5521,19 @@ slot_nb_nonzero(PyObject *self)
     return result;
 }
 
+static int
+slot_nb_nonzero(PyObject *self)
+{
+    static PyObject *nonzero_str;
+    return slot_truth(self, "__nonzero__", &nonzero_str);
+}
+
+static int
+slot_nb_bool(PyObject *self)
+{
+    static PyObject *bool_str;
+    return slot_truth(self, "__bool__", &bool_str);
+}
 
 static PyObject *
 slot_nb_index(PyObject *self)
@@ -5983,6 +5997,14 @@ slot_tp_iternext(PyObject *self)
     return call_method(self, "next", &next_str, "()");
 }
 
+/* The iterator protocol of Python 3; update_one_slot() picks it */
+static PyObject *
+slot_tp_iternext_py3(PyObject *self)
+{
+    static PyObject *dunder_next_str;
+    return call_method(self, "__next__", &dunder_next_str, "()");
+}
+
 static PyObject *
 slot_tp_descr_get(PyObject *self, PyObject *obj, PyObject *type)
 {
@@ -6301,6 +6323,8 @@ static slotdef slotdefs[] = {
            "x.__iter__() <==> iter(x)"),
     TPSLOT("next", tp_iternext, slot_tp_iternext, wrap_next,
            "x.next() -> the next value, or raise StopIteration"),
+    TPSLOT("__next__", tp_iternext, slot_tp_iternext_py3, wrap_next,
+           "x.__next__() <==> next(x)"),
     TPSLOT("__get__", tp_descr_get, slot_tp_descr_get, wrap_descr_get,
            "descr.__get__(obj[, type]) -> value"),
     TPSLOT("__set__", tp_descr_set, slot_tp_descr_set, wrap_descr_set,
@@ -6355,6 +6379,9 @@ static slotdef slotdefs[] = {
            "abs(x)"),
     UNSLOT("__nonzero__", nb_nonzero, slot_nb_nonzero, wrap_inquirypred,
            "x != 0"),
+    /* No wrapper: built-in types get no __bool__ method, which would cost
+       startup time, but classes that define one fill nb_nonzero. */
+    UNSLOT("__bool__", nb_nonzero, slot_nb_bool, NULL, ""),
     UNSLOT("__invert__", nb_invert, slot_nb_invert, wrap_unaryfunc, "~x"),
     BINSLOT("__lshift__", nb_lshift, slot_nb_lshift, "<<"),
     RBINSLOT("__rlshift__", nb_lshift, slot_nb_lshift, "<<"),
@@ -6564,6 +6591,32 @@ resolve_slotdups(PyTypeObject *type, PyObject *name)
    interests, and then stores a generic wrapper or a specific function into
    the slot.)  Return a pointer to the next slotdef with a different offset,
    because that's convenient  for fixup_slot_dispatchers(). */
+/* A slot with a method name of Python 2 and one of Python 3, such as next
+   and __next__, takes the method of Python 3 if it comes first in the MRO,
+   so that a subclass can override either.  A class that defines both takes
+   the one of Python 2, so that Python 2 code behaves as before. */
+static int
+py3_name_first(PyTypeObject *type, PyObject *py2_name, PyObject *py3_name)
+{
+    PyObject *mro = type->tp_mro;
+    Py_ssize_t i, n = mro == NULL ? 0 : PyTuple_GET_SIZE(mro);
+
+    for (i = 0; i < n; i++) {
+        PyObject *base = PyTuple_GET_ITEM(mro, i), *dict;
+        if (PyClass_Check(base))
+            dict = ((PyClassObject *)base)->cl_dict;
+        else
+            dict = ((PyTypeObject *)base)->tp_dict;
+        if (dict == NULL)
+            continue;
+        if (PyDict_GetItem(dict, py2_name) != NULL)
+            return 0;
+        if (PyDict_GetItem(dict, py3_name) != NULL)
+            return 1;
+    }
+    return 0;
+}
+
 static slotdef *
 update_one_slot(PyTypeObject *type, slotdef *p)
 {
@@ -6573,6 +6626,7 @@ update_one_slot(PyTypeObject *type, slotdef *p)
     int use_generic = 0;
     int offset = p->offset;
     void **ptr = slotptr(type, offset);
+    PyObject *py2_name = p->name_strobj;
 
     if (ptr == NULL) {
         do {
@@ -6640,6 +6694,14 @@ update_one_slot(PyTypeObject *type, slotdef *p)
     } while ((++p)->offset == offset);
     if (specific && !use_generic)
         *ptr = specific;
+    /* the slotdefs of such a slot name the method of Python 2 first and
+       the one of Python 3 last */
+    else if (generic == slot_tp_iternext || generic == slot_tp_iternext_py3)
+        *ptr = py3_name_first(type, py2_name, (p - 1)->name_strobj) ?
+            (void *)slot_tp_iternext_py3 : (void *)slot_tp_iternext;
+    else if (generic == slot_nb_nonzero || generic == slot_nb_bool)
+        *ptr = py3_name_first(type, py2_name, (p - 1)->name_strobj) ?
+            (void *)slot_nb_bool : (void *)slot_nb_nonzero;
     else
         *ptr = generic;
     return p;

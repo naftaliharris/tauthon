@@ -1784,17 +1784,32 @@ instance_nonzero(PyInstanceObject *self)
 {
     PyObject *func, *res;
     long outcome;
-    static PyObject *nonzerostr;
+    static PyObject *nonzerostr, *boolstr;
+    const char *name = "__nonzero__";
 
     if (nonzerostr == NULL) {
         nonzerostr = PyString_InternFromString("__nonzero__");
         if (nonzerostr == NULL)
             return -1;
     }
+    if (boolstr == NULL) {
+        boolstr = PyString_InternFromString("__bool__");
+        if (boolstr == NULL)
+            return -1;
+    }
+    /* __nonzero__ of Python 2, else __bool__ of Python 3, else __len__ */
     if ((func = instance_getattr(self, nonzerostr)) == NULL) {
         if (!PyErr_ExceptionMatches(PyExc_AttributeError))
             return -1;
         PyErr_Clear();
+        name = "__bool__";
+        func = instance_getattr(self, boolstr);
+    }
+    if (func == NULL) {
+        if (!PyErr_ExceptionMatches(PyExc_AttributeError))
+            return -1;
+        PyErr_Clear();
+        name = "__nonzero__";
         if (lenstr == NULL) {
             lenstr = PyString_InternFromString("__len__");
             if (lenstr == NULL)
@@ -1815,15 +1830,15 @@ instance_nonzero(PyInstanceObject *self)
         return -1;
     if (!PyInt_Check(res)) {
         Py_DECREF(res);
-        PyErr_SetString(PyExc_TypeError,
-                        "__nonzero__ should return an int");
+        PyErr_Format(PyExc_TypeError,
+                     "%s should return an int", name);
         return -1;
     }
     outcome = PyInt_AsLong(res);
     Py_DECREF(res);
     if (outcome < 0) {
-        PyErr_SetString(PyExc_ValueError,
-                        "__nonzero__ should return >= 0");
+        PyErr_Format(PyExc_ValueError,
+                     "%s should return >= 0", name);
         return -1;
     }
     return outcome > 0;
@@ -2109,7 +2124,19 @@ instance_iternext(PyInstanceObject *self)
             return NULL;
     }
 
-    if ((func = instance_getattr(self, nextstr)) != NULL) {
+    func = instance_getattr(self, nextstr);
+    if (func == NULL && PyErr_ExceptionMatches(PyExc_AttributeError)) {
+        /* the iterator protocol of Python 3 */
+        static PyObject *dunder_nextstr;
+        PyErr_Clear();
+        if (dunder_nextstr == NULL) {
+            dunder_nextstr = PyString_InternFromString("__next__");
+            if (dunder_nextstr == NULL)
+                return NULL;
+        }
+        func = instance_getattr(self, dunder_nextstr);
+    }
+    if (func != NULL) {
         PyObject *res = PyEval_CallObject(func, (PyObject *)NULL);
         Py_DECREF(func);
         if (res != NULL) {

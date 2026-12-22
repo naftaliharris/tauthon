@@ -1,0 +1,5 @@
+Iterators can define :meth:`__next__`, the name of the iterator protocol of
+Python 3, instead of :meth:`next`, in new-style and classic classes, and
+the iterators of built-in types have :meth:`__next__` too.  If a class
+defines both, :meth:`next` is used.  :class:`collections.Iterator` takes
+classes with :meth:`__next__`.
