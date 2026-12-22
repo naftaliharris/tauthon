@@ -1424,7 +1424,8 @@ save_unicode(Picklerobject *self, PyObject *args, int doput)
         int i;
         char c_str[5];
 
-        if (!( repr = PyUnicode_AsUTF8String(args)))
+        /* a surrogate pair stays two code points, as in Python 3 */
+        if (!( repr = _PyUnicode_AsUTF8String(args, "surrogatepass")))
             return -1;
 
         if ((size = PyString_Size(repr)) < 0)

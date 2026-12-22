@@ -359,7 +359,8 @@ w_object(PyObject *v, WFILE *p)
 #ifdef Py_USING_UNICODE
     else if (PyUnicode_CheckExact(v)) {
         PyObject *utf8;
-        utf8 = PyUnicode_AsUTF8String(v);
+        /* a surrogate pair stays two code points, as in Python 3 */
+        utf8 = _PyUnicode_AsUTF8String(v, "surrogatepass");
         if (utf8 == NULL) {
             p->depth--;
             p->error = WFERR_UNMARSHALLABLE;

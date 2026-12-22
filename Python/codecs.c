@@ -904,7 +904,9 @@ static PyObject *backslashreplace_errors(PyObject *self, PyObject *exc)
 }
 
 /* "surrogatepass" from CPython 3.4.10.  The UTF codecs of Python 2 let single
-   surrogates through by themselves and don't need it. */
+   surrogates through by themselves and don't need it.  The UTF-8 encoder only
+   checks for the name, to encode a surrogate pair as two code points (for
+   marshal and pickle). */
 #define ENC_UNKNOWN     -1
 #define ENC_UTF8        0
 #define ENC_UTF16BE     1

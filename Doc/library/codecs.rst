@@ -369,14 +369,19 @@ and implemented by all standard Python codecs:
 |                         | (only for encoding).                          |
 +-------------------------+-----------------------------------------------+
 | ``'surrogatepass'``     | Allow encoding and decoding of surrogate code |
-|                         | points (only for the UTF codecs).             |
+|                         | points (only for the UTF codecs).  As in      |
+|                         | Python 3, ``utf-8`` then encodes a surrogate  |
+|                         | pair as two code points, not as the character |
+|                         | it stands for.                                |
 +-------------------------+-----------------------------------------------+
 
 The set of allowed values can be extended via :meth:`register_error`.
 
 .. versionadded:: 2.8
    ``'surrogatepass'`` from Python 3.  The UTF codecs of Python 2 already let
-   single surrogates through.
+   single surrogates through, so it only changes how ``utf-8`` encodes a
+   surrogate pair.  :mod:`marshal` and :mod:`pickle` use it, so a surrogate
+   pair in the source stays one in ``.pyc`` files and pickles.
 
 
 .. _codec-objects:
