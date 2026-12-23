@@ -364,7 +364,7 @@ bytearray_iconcat(PyByteArrayObject *self, PyObject *other)
         PyBuffer_Release(&vo);
         return NULL;
     }
-    memcpy(self->ob_bytes + mysize, vo.buf, vo.len);
+    memcpy(PyByteArray_AS_STRING(self) + mysize, vo.buf, vo.len);
     PyBuffer_Release(&vo);
     Py_INCREF(self);
     return (PyObject *)self;
@@ -401,6 +401,7 @@ bytearray_irepeat(PyByteArrayObject *self, Py_ssize_t count)
 {
     Py_ssize_t mysize;
     Py_ssize_t size;
+    char *buf;
 
     if (count < 0)
         count = 0;
@@ -415,12 +416,13 @@ bytearray_irepeat(PyByteArrayObject *self, Py_ssize_t count)
     else if (PyByteArray_Resize((PyObject *)self, size) < 0)
         return NULL;
 
+    buf = PyByteArray_AS_STRING(self);
     if (mysize == 1)
-        memset(self->ob_bytes, self->ob_bytes[0], size);
+        memset(buf, buf[0], size);
     else {
         Py_ssize_t i;
         for (i = 1; i < count; i++)
-            memcpy(self->ob_bytes + i*mysize, self->ob_bytes, mysize);
+            memcpy(buf + i*mysize, buf, mysize);
     }
 
     Py_INCREF(self);
@@ -881,7 +883,8 @@ bytearray_init(PyByteArrayObject *self, PyObject *args, PyObject *kwds)
             return -1;
         size = view.len;
         if (PyByteArray_Resize((PyObject *)self, size) < 0) goto fail;
-        if (PyBuffer_ToContiguous(self->ob_bytes, &view, size, 'C') < 0)
+        if (PyBuffer_ToContiguous(PyByteArray_AS_STRING(self),
+            &view, size, 'C') < 0)
                 goto fail;
         PyBuffer_Release(&view);
         return 0;
@@ -2210,7 +2213,7 @@ bytearray_reverse(PyByteArrayObject *self, PyObject *unused)
     Py_ssize_t i, j, n = Py_SIZE(self);
 
     j = n / 2;
-    head = self->ob_bytes;
+    head = PyByteArray_AS_STRING(self);
     tail = head + n - 1;
     for (i = 0; i < j; i++) {
         swap = *head;
@@ -2617,6 +2620,7 @@ bytearray_join(PyByteArrayObject *self, PyObject *it)
     Py_ssize_t totalsize = 0;
     PyObject *result;
     char *dest;
+    const char *sep;
 
     /* this protects `self` from being cleared/resized if `it` is a
        custom iterator */
@@ -2654,6 +2658,7 @@ bytearray_join(PyByteArrayObject *self, PyObject *it)
     if (result == NULL)
         goto error;
     dest = PyByteArray_AS_STRING(result);
+    sep = PyByteArray_AS_STRING(self);
     for (i = 0; i < n; i++) {
         PyObject *obj = items[i];
         Py_ssize_t size = Py_SIZE(obj);
@@ -2663,7 +2668,7 @@ bytearray_join(PyByteArrayObject *self, PyObject *it)
         else
            buf = PyBytes_AS_STRING(obj);
         if (i) {
-            memcpy(dest, self->ob_bytes, mysize);
+            memcpy(dest, sep, mysize);
             dest += mysize;
         }
         memcpy(dest, buf, size);
