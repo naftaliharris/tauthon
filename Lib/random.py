@@ -47,6 +47,7 @@ from math import sqrt as _sqrt, acos as _acos, cos as _cos, sin as _sin
 from os import urandom as _urandom
 from binascii import hexlify as _hexlify
 import hashlib as _hashlib
+from hashlib import sha512 as _sha512
 
 __all__ = ["Random","seed","random","uniform","randint","choice","sample",
            "randrange","shuffle","normalvariate","lognormvariate",
@@ -97,15 +98,22 @@ class Random(_random.Random):
         self.seed(x)
         self.gauss_next = None
 
-    def seed(self, a=None):
+    def seed(self, a=None, version=None):
         """Initialize internal state of the random number generator.
 
         None or no argument seeds from current time or from an operating
         system specific randomness source if available.
 
-        If a is not None or is an int or long, hash(a) is used instead.
-        Hash values for some types are nondeterministic when the
+        If a is an int or long, all bits are used.
+
+        Without a version, as in Python 2, hash(a) is used for other
+        objects.  Hash values for some types are nondeterministic when the
         PYTHONHASHSEED environment variable is enabled.
+
+        For version 2 (as in Python 3), all of the bits are used if a is a
+        str, unicode or bytearray.  For version 1, the hash() of a is used
+        instead.  For a str or unicode this is the hash of Python 2 on
+        64-bit Unix, whatever the system and even with -R.
         """
 
         if a is None:
@@ -116,6 +124,20 @@ class Random(_random.Random):
             except NotImplementedError:
                 import time
                 a = long(time.time() * 256) # use fractional seconds
+
+        if version == 1 and isinstance(a, (str, unicode)):
+            x = ord(a[0]) << 7 if a else 0
+            for c in a:
+                x = ((1000003 * x) ^ ord(c)) & 0xFFFFFFFFFFFFFFFF
+            x ^= len(a)
+            a = -2 if x == -1 else x
+
+        if version == 2:
+            if isinstance(a, (str, unicode, bytearray)):
+                if isinstance(a, unicode):
+                    a = a.encode("utf8")
+                a = a + _sha512(a).digest()
+                a = long(_hexlify(a), 16)
 
         super(Random, self).seed(a)
         self.gauss_next = None

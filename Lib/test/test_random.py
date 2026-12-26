@@ -38,7 +38,7 @@ class TestBasicOps(unittest.TestCase):
             self.gen.seed(arg)
         for arg in [range(3), dict(one=1)]:
             self.assertRaises(TypeError, self.gen.seed, arg)
-        self.assertRaises(TypeError, self.gen.seed, 1, 2)
+        self.assertRaises(TypeError, self.gen.seed, 1, 2, 3, 4)
         self.assertRaises(TypeError, type(self.gen), [])
 
     def test_jumpahead(self):
@@ -307,6 +307,22 @@ class SystemRandom_TestBasicOps(TestBasicOps):
 class MersenneTwister_TestBasicOps(TestBasicOps):
     gen = random.Random()
 
+    def test_guaranteed_stable(self):
+        # These sequences are guaranteed to stay the same across versions of python
+        self.gen.seed(3456147, version=1)
+        self.assertEqual([self.gen.random().hex() for i in range(4)],
+            ['0x1.ac362300d90d2p-1', '0x1.9d16f74365005p-1',
+             '0x1.1ebb4352e4c4dp-1', '0x1.1a7422abf9c11p-1'])
+        self.gen.seed("the quick brown fox", version=2)
+        self.assertEqual([self.gen.random().hex() for i in range(4)],
+            ['0x1.1239ddfb11b7cp-3', '0x1.b3cbb5c51b120p-4',
+             '0x1.8c4f55116b60fp-1', '0x1.63eb525174a27p-1'])
+        # the seed itself must not change
+        seed = bytearray("the quick brown fox")
+        self.gen.seed(seed, version=2)
+        self.assertEqual(self.gen.random().hex(), '0x1.1239ddfb11b7cp-3')
+        self.assertEqual(seed, "the quick brown fox")
+
     @test_support.cpython_only
     def test_bug_31478(self):
         # _random.Random.seed() should ignore the __abs__() method of a
@@ -322,6 +338,40 @@ class MersenneTwister_TestBasicOps(TestBasicOps):
         for seed_arg in [42L, BadInt(42), BadLong(42)]:
             self.gen.seed(seed_arg)
             self.assertEqual(self.gen.random(), expected_value)
+
+    def test_bug_27706(self):
+        # Verify that version 1 seeds are unaffected by hash randomization
+
+        self.gen.seed('nofar', version=1)   # hash('nofar') == 5990528763808513177
+        self.assertEqual([self.gen.random().hex() for i in range(4)],
+            ['0x1.8645314505ad7p-1', '0x1.afb1f82e40a40p-5',
+             '0x1.2a59d2285e971p-1', '0x1.56977142a7880p-6'])
+
+        self.gen.seed('rachel', version=1)  # hash('rachel') == -9091735575445484789
+        self.assertEqual([self.gen.random().hex() for i in range(4)],
+            ['0x1.0b294cc856fcdp-1', '0x1.2ad22d79e77b8p-3',
+             '0x1.3052b9c072678p-2', '0x1.578f332106574p-3'])
+
+        self.gen.seed('', version=1)        # hash('') == 0
+        self.assertEqual([self.gen.random().hex() for i in range(4)],
+            ['0x1.b0580f98a7dbep-1', '0x1.84129978f9c1ap-1',
+             '0x1.aeaa51052e978p-2', '0x1.092178fb945a6p-2'])
+
+    def test_seed_version_1_everywhere(self):
+        # The values are those of Python 3.  They must be the same on 32-bit
+        # systems, on Windows and with -R.
+        for seed in ('the quick brown fox', u'the quick brown fox'):
+            self.gen.seed(seed, version=1)
+            self.assertEqual([self.gen.random().hex() for i in range(2)],
+                ['0x1.7fafd5169cc8fp-1', '0x1.df66035cce42ap-2'])
+        self.gen.seed(u'\xe9t\xe9', version=1)
+        self.assertEqual([self.gen.random().hex() for i in range(2)],
+            ['0x1.f13e55866c9aap-2', '0x1.814e5f924e1c8p-1'])
+        from test.script_helper import assert_python_ok
+        rc, out, err = assert_python_ok('-R', '-c', 'import random; '
+            'random.seed("the quick brown fox", version=1); '
+            'print random.random().hex()')
+        self.assertEqual(out.strip(), '0x1.7fafd5169cc8fp-1')
 
     def test_setstate_first_arg(self):
         self.assertRaises(ValueError, self.gen.setstate, (1, None, None))

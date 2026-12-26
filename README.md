@@ -798,6 +798,25 @@ What's new in Tauthon
 
     *More info: [API Docs](https://docs.python.org/3/library/readline.html#readline.backend)*
 
+* ### "version" in "random.seed()"
+
+    ```python
+    >>> import random
+    >>> random.seed('the quick brown fox', version=2)
+    >>> random.random()
+    0.13389943525745795
+    >>> random.seed('the quick brown fox', version=1)
+    >>> random.random()
+    0.7493883695700719
+    ```
+
+    With `version=2` all bits of a `str`, `unicode` or `bytearray` seed
+    are used, as in Python 3. `version=1` gives the same numbers as Python 2
+    on 64-bit Unix, whatever the system and even with `-R`. Without
+    `version`, seeding works as in Python 2.
+
+    *More info: [API Docs](https://docs.python.org/3/library/random.html#random.seed)*
+
 * ### Compiled Python 2.7 code
 
     Tauthon runs the `.pyc` files of Python 2.7 as they are, with or without
