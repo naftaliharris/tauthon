@@ -288,8 +288,9 @@ in Python 2.7.
 
 Code built with Tauthon's headers keeps working in this mode, with one
 exception.  :c:func:`PyUnicode_New` raises :exc:`RuntimeError`, and so does
-``PyUnicode_Resize()`` when it would enlarge a ready string, because the caller
-would write the characters without telling Tauthon when the string is complete.
+``PyUnicode_Resize()`` when it would enlarge a string made by
+:c:func:`PyUnicode_New`, because the caller would write the characters without
+telling Tauthon when the string is complete.
 :c:func:`PyUnicode_FromKindAndData` and the other constructors work as always.
 
 .. versionadded:: 2.8
