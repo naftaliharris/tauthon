@@ -71,7 +71,7 @@ from sources provided by the operating system.
 Bookkeeping functions:
 
 
-.. function:: seed(a=None)
+.. function:: seed(a=None, version=None)
 
    Initialize internal state of the random number generator.
 
@@ -79,12 +79,24 @@ Bookkeeping functions:
    system specific randomness source if available (see the :func:`os.urandom`
    function for details on availability).
 
-   If *a* is not ``None`` or an :class:`int` or a :class:`long`, then
-   ``hash(a)`` is used instead.  Note that the hash values for some types
-   are nondeterministic when :envvar:`PYTHONHASHSEED` is enabled.
+   If *a* is an :class:`int` or a :class:`long`, it is used directly.
+
+   Without *version*, ``hash(a)`` is used for any other object.  Note that
+   the hash values for some types are nondeterministic when
+   :envvar:`PYTHONHASHSEED` is enabled.
+
+   With version 2, a :class:`str`, :class:`unicode`, or :class:`bytearray`
+   object gets converted to a :class:`long` and all of its bits are used.
+   With version 1, the :func:`hash` of *a* is used instead.  For a
+   :class:`str` or :class:`unicode` this is the hash of Python 2 on 64-bit
+   Unix, whatever the system and even with :option:`-R`.
 
    .. versionchanged:: 2.4
       formerly, operating system resources were not used.
+
+   .. versionchanged:: 2.8
+      Added the *version* argument of Python 3.  Without it, seeding
+      works as in Python 2.
 
 .. function:: getstate()
 
