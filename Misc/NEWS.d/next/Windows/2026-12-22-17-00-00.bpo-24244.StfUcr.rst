@@ -1,0 +1,4 @@
+:func:`time.strftime` accepts every directive that the C runtime of
+MSVC 2015 and newer knows, such as ``%F``, ``%T``, ``%G``, ``%V`` and
+``%e``, and leaves the check of the format to it, as Python 3.5 does.
+Before, it allowed only the directives of MSVC 6.

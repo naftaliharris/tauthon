@@ -1,0 +1,2 @@
+The GNU flags ``-``, ``_`` and ``0`` of :func:`time.strftime` also work
+with the C99 directives on Windows, for example ``%-e``.

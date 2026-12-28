@@ -737,6 +737,15 @@ checktm(struct tm* buf)
    time.strftime() resolves it itself and gives the same string everywhere. */
 static char gnu_missing[6];
 
+#ifdef MS_WINDOWS
+/* The directives the C runtime knows.  MSVC 2015 added those of C99. */
+#if defined(_MSC_VER) && _MSC_VER >= 1900
+#define WINDOWS_DIRECTIVES "aAbBcCdDeFgGhHIjmMnprRStTuUVwWxXyYzZ"
+#else
+#define WINDOWS_DIRECTIVES "aAbBcdHIjmMpSUwWxXyYzZ"
+#endif
+#endif
+
 static size_t
 strftime_of(char *out, size_t size, const char *format, struct tm *tm)
 {
@@ -789,8 +798,8 @@ strftime_gnu(const char *fmt, struct tm *tm)
     for (p = strchr(fmt, '%'); p != NULL && p[1] != '\0'; p = strchr(p, '%')) {
         int flag = p[2] != '\0' && strchr("-_0", p[1]) != NULL;
 #ifdef MS_WINDOWS
-        /* only directives the check in time_strftime() lets through */
-        if (flag && strchr("aAbBcdHIjmMpSUwWxXyYzZ", p[2]) == NULL)
+        /* the C runtime rejects the format if it has other directives */
+        if (flag && strchr(WINDOWS_DIRECTIVES, p[2]) == NULL)
             flag = 0;
 #endif
         if (!(flag || p[1] == 'P') || strchr(gnu_missing, p[1]) == NULL) {
@@ -935,8 +944,10 @@ time_strftime(PyObject *self, PyObject *args)
     else if (PyErr_Occurred())
         return NULL;
 
-#ifdef MS_WINDOWS
-    /* check that the format string contains only valid directives */
+#if defined(MS_WINDOWS) && !(defined(_MSC_VER) && _MSC_VER >= 1900)
+    /* check that the format string contains only valid directives: before
+       MSVC 2015 the C runtime ends the process on an invalid one, newer
+       ones report it (see below) */
     for(outbuf = strchr(fmt, '%');
         outbuf != NULL;
         outbuf = strchr(outbuf+2, '%'))
@@ -969,6 +980,13 @@ time_strftime(PyObject *self, PyObject *args)
         _set_errno(0);
         buflen = strftime(outbuf, i, fmt, &buf);
         _Py_END_SUPPRESS_IPH
+        /* VisualStudio .NET 2005 does this properly */
+        if (buflen == 0 && errno == EINVAL) {
+            PyErr_SetString(PyExc_ValueError, "Invalid format string");
+            free(outbuf);
+            Py_XDECREF(gnufmt);
+            return 0;
+        }
 #else
         buflen = strftime(outbuf, i, fmt, &buf);
 #endif
@@ -985,14 +1003,6 @@ time_strftime(PyObject *self, PyObject *args)
             return ret;
         }
         free(outbuf);
-#if defined _MSC_VER && _MSC_VER >= 1400 && defined(__STDC_SECURE_LIB__)
-        /* VisualStudio .NET 2005 does this properly */
-        if (buflen == 0 && errno == EINVAL) {
-            PyErr_SetString(PyExc_ValueError, "Invalid format string");
-            Py_XDECREF(gnufmt);
-            return 0;
-        }
-#endif
 
     }
 }
