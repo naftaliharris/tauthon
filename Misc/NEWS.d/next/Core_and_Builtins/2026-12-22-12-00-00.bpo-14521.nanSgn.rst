@@ -1,0 +1,5 @@
+``float('nan')``, ``float('-nan')`` and their ``float.fromhex()`` forms now
+give the same bits on every platform (a positive and a negative quiet NaN),
+so ``struct``, ``pickle`` and ``marshal`` write the same bytes for them
+everywhere.  Before, the sign depended on the CPU and the compiler (negative
+on x86 with GCC).
