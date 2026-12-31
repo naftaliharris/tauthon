@@ -1,0 +1,2 @@
+:mod:`test.test_gdb` passes in builds with LTO, where gdb didn't stop at
+``PyObject_Print``.

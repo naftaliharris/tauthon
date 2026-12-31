@@ -726,7 +726,8 @@ $''')
     @unittest.skipUnless(HAS_PYUP_PYDOWN, "test requires py-up/py-down commands")
     def test_down_at_bottom(self):
         'Verify handling of "py-down" at the bottom of the stack'
-        bt = self.get_stack_trace(script=self.get_sample_script(),
+        # Tauthon: stop at builtin_id, as LTO inlines PyObject_Print
+        bt = self.get_stack_trace('id(42)', breakpoint='builtin_id',
                                   cmds_after_breakpoint=['py-down'])
         self.assertEndsWith(bt,
                             'Unable to find a newer python frame\n')
