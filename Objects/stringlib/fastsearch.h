@@ -32,6 +32,11 @@
 #define STRINGLIB_BLOOM(mask, ch)     \
     ((mask &  (1UL << ((ch) & (STRINGLIB_BLOOM_WIDTH -1)))))
 
+#if STRINGLIB_SIZEOF_CHAR == 1
+#  define MEMCHR_CUT_OFF 15
+#else
+#  define MEMCHR_CUT_OFF 40
+#endif
 
 Py_LOCAL_INLINE(Py_ssize_t)
 STRINGLIB(fastsearch_memchr_1char)(const STRINGLIB_CHAR* s, Py_ssize_t n,
@@ -41,14 +46,32 @@ STRINGLIB(fastsearch_memchr_1char)(const STRINGLIB_CHAR* s, Py_ssize_t n,
     if (mode == FAST_SEARCH) {
         const STRINGLIB_CHAR *ptr = s;
         const STRINGLIB_CHAR *e = s + n;
-        while (ptr < e) {
+        const STRINGLIB_CHAR *s1, *e1;
+        do {
             void *candidate = memchr((const void *) ptr, needle, (e - ptr) * sizeof(STRINGLIB_CHAR));
             if (candidate == NULL)
                 return -1;
+            s1 = ptr;
             ptr = (const STRINGLIB_CHAR *) _Py_ALIGN_DOWN(candidate, sizeof(STRINGLIB_CHAR));
             if (sizeof(STRINGLIB_CHAR) == 1 || *ptr == ch)
                 return (ptr - s);
             /* False positive */
+            ptr++;
+            if (ptr - s1 > MEMCHR_CUT_OFF)
+                continue;
+            if (e - ptr <= MEMCHR_CUT_OFF)
+                break;
+            e1 = ptr + MEMCHR_CUT_OFF;
+            while (ptr != e1) {
+                if (*ptr == ch)
+                    return (ptr - s);
+                ptr++;
+            }
+        }
+        while (e - ptr > MEMCHR_CUT_OFF);
+        while (ptr < e) {
+            if (*ptr == ch)
+                return (ptr - s);
             ptr++;
         }
         return -1;
@@ -58,16 +81,35 @@ STRINGLIB(fastsearch_memchr_1char)(const STRINGLIB_CHAR* s, Py_ssize_t n,
        it doesn't seem as optimized as memchr(), but is still quite
        faster than our hand-written loop in FASTSEARCH below */
     else if (mode == FAST_RSEARCH) {
-        while (n > 0) {
-            const STRINGLIB_CHAR *found;
+        const STRINGLIB_CHAR *found, *s1;
+        Py_ssize_t n1;
+        do {
             void *candidate = memrchr((const void *) s, needle, n * sizeof(STRINGLIB_CHAR));
             if (candidate == NULL)
                 return -1;
+            n1 = n;
             found = (const STRINGLIB_CHAR *) _Py_ALIGN_DOWN(candidate, sizeof(STRINGLIB_CHAR));
             n = found - s;
             if (sizeof(STRINGLIB_CHAR) == 1 || *found == ch)
                 return n;
             /* False positive */
+            if (n1 - n > MEMCHR_CUT_OFF)
+                continue;
+            if (n <= MEMCHR_CUT_OFF)
+                break;
+            s1 = found - MEMCHR_CUT_OFF;
+            while (found > s1) {
+                found--;
+                if (*found == ch)
+                    return (found - s);
+            }
+            n = found - s;
+        }
+        while (n > MEMCHR_CUT_OFF);
+        while (n > 0) {
+            n--;
+            if (s[n] == ch)
+                return n;
         }
         return -1;
     }
@@ -99,7 +141,7 @@ FASTSEARCH(const STRINGLIB_CHAR* s, Py_ssize_t n,
         if (m <= 0)
             return -1;
         /* use special case for 1-character strings */
-        if (n > 10 && (mode == FAST_SEARCH
+        if (n > MEMCHR_CUT_OFF && (mode == FAST_SEARCH
 #ifdef HAVE_MEMRCHR
                     || mode == FAST_RSEARCH
 #endif
@@ -224,3 +266,4 @@ FASTSEARCH(const STRINGLIB_CHAR* s, Py_ssize_t n,
     return count;
 }
 
+#undef MEMCHR_CUT_OFF

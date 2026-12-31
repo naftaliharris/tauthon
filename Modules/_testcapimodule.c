@@ -1844,6 +1844,27 @@ unicode_pool_limit(PyObject *self)
 }
 
 static PyObject *
+unicode_findchar(PyObject *self, PyObject *args)
+{
+    PyObject *str;
+    int direction;
+    unsigned int ch;
+    Py_ssize_t result;
+    Py_ssize_t start, end;
+
+    if (!PyArg_ParseTuple(args, "UInni:unicode_findchar", &str, &ch,
+                          &start, &end, &direction)) {
+        return NULL;
+    }
+
+    result = PyUnicode_FindChar(str, (Py_UCS4)ch, start, end, direction);
+    if (result == -2)
+        return NULL;
+    else
+        return PyInt_FromSsize_t(result);
+}
+
+static PyObject *
 unicode_encodedecimal(PyObject *self, PyObject *args)
 {
     Py_UNICODE *unicode;
@@ -2899,6 +2920,7 @@ static PyMethodDef TestMethods[] = {
     {"unicode_pool_limit",      (PyCFunction)unicode_pool_limit, METH_NOARGS},
     {"unicode_enter_abi27",     (PyCFunction)unicode_enter_abi27, METH_NOARGS},
     {"unicode_check_abi27",     (PyCFunction)unicode_check_abi27, METH_NOARGS},
+    {"unicode_findchar",        unicode_findchar,                METH_VARARGS},
     {"unicode_encodedecimal",   unicode_encodedecimal,           METH_VARARGS},
     {"unicode_as_unicode_py2",  unicode_as_unicode_py2,          METH_O},
 #endif
