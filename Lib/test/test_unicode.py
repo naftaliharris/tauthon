@@ -191,6 +191,13 @@ class UnicodeTest(
         self.checkequalnofix([u'a', u'b', u'c', u'd'], 'a//b//c//d', 'split', u'//')
         self.checkequalnofix([u'endcase ', u''], u'endcase test', 'split', 'test')
 
+    def test_keyword_arguments(self):
+        # Tauthon: keyword arguments, as in Python 3
+        self.assertEqual(u'a b c'.split(maxsplit=1), [u'a', u'b c'])
+        self.assertEqual(u'a-b-c'.rsplit(sep=u'-', maxsplit=1), [u'a-b', u'c'])
+        self.assertEqual(u'a\nb'.splitlines(keepends=True), [u'a\n', u'b'])
+        self.assertEqual(u'a\tb'.expandtabs(tabsize=2), u'a b')
+
     def test_join(self):
         string_tests.MixinStrUnicodeUserStringTest.test_join(self)
 
@@ -1650,12 +1657,34 @@ class UnicodeTest(
         # when a string allocation fails with a MemoryError.
         # This used to crash the interpreter,
         # or leak references when the number was smaller.
-        charwidth = 4 if sys.maxunicode >= 0x10000 else 2
-        # Note: sys.maxsize is half of the actual max allocation because of
-        # the signedness of Py_ssize_t.
-        alloc = lambda: u"a" * (sys.maxsize // charwidth * 2)
-        self.assertRaises(MemoryError, alloc)
-        self.assertRaises(MemoryError, alloc)
+        # Tauthon: test each width of PEP 393, as in CPython 3.3.
+        if struct.calcsize('P') == 8:
+            # 64 bits pointers
+            ascii_struct_size = 48
+            compact_struct_size = 72
+        else:
+            # 32 bits pointers
+            ascii_struct_size = 24
+            compact_struct_size = 36
+
+        for char in (u'a', u'\xe9', u'\u20ac', u'\U0010ffff'):
+            code = ord(char)
+            if code < 0x100:
+                char_size = 1  # sizeof(Py_UCS1)
+                struct_size = ascii_struct_size
+            elif code < 0x10000:
+                char_size = 2  # sizeof(Py_UCS2)
+                struct_size = compact_struct_size
+            else:
+                char_size = 4  # sizeof(Py_UCS4)
+                struct_size = compact_struct_size
+            # Note: sys.maxsize is half of the actual max allocation because of
+            # the signedness of Py_ssize_t. Strings of maxlen-1 should in principle
+            # be allocatable, given enough memory.
+            maxlen = ((sys.maxsize - struct_size) // char_size)
+            alloc = lambda: char * maxlen
+            self.assertRaises(MemoryError, alloc)
+            self.assertRaises(MemoryError, alloc)
 
     def test_format_subclass(self):
         class U(unicode):
@@ -1680,11 +1709,8 @@ class CAPITest(unittest.TestCase):
             pythonapi, py_object, sizeof,
             c_int, c_long, c_longlong, c_ssize_t,
             c_uint, c_ulong, c_ulonglong, c_size_t, c_void_p)
-        if sys.maxunicode == 0xffff:
-            name = "PyUnicodeUCS2_FromFormat"
-        else:
-            name = "PyUnicodeUCS4_FromFormat"
-        _PyUnicode_FromFormat = getattr(pythonapi, name)
+        # Tauthon: call the function by its own name, as in Python 3
+        _PyUnicode_FromFormat = pythonapi.PyUnicode_FromFormat
         _PyUnicode_FromFormat.argtypes = (c_char_p,)
         _PyUnicode_FromFormat.restype = py_object
 
@@ -1825,6 +1851,8 @@ class CAPITest(unittest.TestCase):
                      b'%+i', c_int(10))
         check_format(u'%s',
                      b'%.%s', b'abc')
+        check_format(u'%s',
+                     b'%.3%s', b'abc')
 
         # Issue #33817: empty strings
         check_format(u'',
@@ -1861,16 +1889,161 @@ class CAPITest(unittest.TestCase):
     @test_support.cpython_only
     def test_encode_decimal_with_surrogates(self):
         from _testcapi import unicode_encodedecimal
+        import array
         tests = [(u'\U0001f49d', '&#128157;'),
                  (u'\ud83d', '&#55357;'),
                  (u'\udc9d', '&#56477;'),
                 ]
-        if u'\ud83d\udc9d' != u'\U0001f49d':
+        # Python 2: with a 16-bit Py_UNICODE (--enable-unicode=ucs2), a
+        # surrogate pair and the character above U+FFFF have the same units
+        if (u'\ud83d\udc9d' != u'\U0001f49d' and
+            array.array('u').itemsize == 4):
             tests += [(u'\ud83d\udc9d', '&#55357;&#56477;')]
         for s, exp in tests:
             self.assertEqual(
                     unicode_encodedecimal(u"123" + s, "xmlcharrefreplace"),
                     '123' + exp)
+
+    # Python 2: strings from PyUnicode_FromUnicode(NULL, size) and instances of
+    # subclasses have the layout of PyUnicodeObject in Python 2.7, because
+    # extensions such as numpy fill it in themselves.
+    def _unicode_object(self, s):
+        from ctypes import (Structure, POINTER, c_char, c_ssize_t, c_long,
+                            c_void_p, sizeof)
+        class PyUnicodeObject(Structure):
+            _fields_ = [('head', c_char * object.__basicsize__),
+                        ('length', c_ssize_t),
+                        ('str', POINTER(self._py_unicode())),
+                        ('hash', c_long),
+                        ('defenc', c_void_p)]
+        self.assertEqual(unicode.__basicsize__, sizeof(PyUnicodeObject))
+        return PyUnicodeObject.from_address(id(s))
+
+    @staticmethod
+    def _py_unicode():
+        # the ctypes type of Py_UNICODE (--enable-unicode=ucs2|ucs4), which
+        # is also the item type of array('u')
+        import array
+        from ctypes import c_uint16, c_uint32
+        return c_uint16 if array.array('u').itemsize == 2 else c_uint32
+
+    @classmethod
+    def _units(cls, s):
+        # the Py_UNICODE code units of s
+        from ctypes import sizeof
+        if sizeof(cls._py_unicode()) == 2:
+            b = s.encode('utf-16-le')
+            return [ord(b[i]) | ord(b[i + 1]) << 8
+                    for i in range(0, len(b), 2)]
+        return [ord(c) for c in s]
+
+    def test_numbers_without_py_unicode(self):
+        # Tauthon: int(), long(), float() and complex() read the characters
+        # directly, without creating a Py_UNICODE representation
+        s = u'1' * 20
+        size = sys.getsizeof(s)
+        int(s), long(s), float(s), complex(s)
+        self.assertEqual(sys.getsizeof(s), size)
+
+    @test_support.cpython_only
+    def test_legacy_from_unicode(self):
+        test_support.import_module('ctypes')
+        from ctypes import pythonapi, py_object, c_void_p, c_ssize_t
+        FromUnicode = pythonapi.PyUnicode_FromUnicode
+        FromUnicode.restype = py_object
+        FromUnicode.argtypes = (c_void_p, c_ssize_t)
+        expected = u'a\xe9\u20ac\U0001f600'
+        units = self._units(expected)
+        s = FromUnicode(None, len(units))
+        o = self._unicode_object(s)
+        # the length is set right away, as in Python 2.7
+        self.assertEqual(o.length, len(units))
+        for i, c in enumerate(units):
+            o.str[i] = c
+        self.assertEqual(s, expected)
+        self.assertEqual(len(s), len(expected))
+        self.assertEqual(hash(s), hash(expected))
+        self.assertEqual(s.encode('utf-8'), expected.encode('utf-8'))
+
+    def _filled_in(self, expected):
+        # make an instance of a subtype like numpy 1.16 does for its unicode
+        # scalars
+        from ctypes import (pythonapi, py_object, c_void_p, c_size_t,
+                            c_ssize_t, cast, POINTER, sizeof)
+        class U(unicode):
+            __slots__ = ()
+        alloc = pythonapi.PyType_GenericAlloc
+        alloc.restype = py_object
+        alloc.argtypes = (py_object, c_ssize_t)
+        # PyObject_Malloc() is a macro in debug builds with pymalloc
+        try:
+            malloc = pythonapi._PyObject_DebugMalloc
+        except AttributeError:
+            malloc = pythonapi.PyObject_Malloc
+        malloc.restype = c_void_p
+        malloc.argtypes = (c_size_t,)
+        units = self._units(expected)
+        s = alloc(U, 0)
+        o = self._unicode_object(s)
+        unit = self._py_unicode()
+        buf = cast(malloc((len(units) + 1) * sizeof(unit)),
+                   POINTER(unit))
+        for i, c in enumerate(units):
+            buf[i] = c
+        buf[len(units)] = 0
+        o.str = buf
+        o.length = len(units)
+        o.hash = -1
+        o.defenc = None
+        return s
+
+    @test_support.cpython_only
+    def test_legacy_filled_in(self):
+        test_support.import_module('ctypes')
+        for expected in (u'', u'abc', u'caf\xe9', u'\u20ac 5',
+                         u'x\U0001f600'):
+            s = self._filled_in(expected)
+            self.assertEqual(s, expected)
+            self.assertEqual(expected, s)
+            self.assertIsNot(type(s), unicode)
+            self.assertEqual(len(s), len(expected))
+            self.assertEqual(hash(s), hash(expected))
+            self.assertEqual(s.upper(), expected.upper())
+            self.assertEqual(s + u'!', expected + u'!')
+            self.assertEqual(u'%s|' % s, expected + u'|')
+            self.assertIn(s, [expected])
+            # any method can be the first to read the characters
+            for name in dir(unicode):
+                if name.startswith('_'):
+                    continue
+                for args in ((), (u'a',), (u'a', 1), (5, u'*')):
+                    try:
+                        want = getattr(expected, name)(*args)
+                    except (TypeError, ValueError, LookupError):
+                        continue
+                    got = getattr(self._filled_in(expected),
+                                  name)(*args)
+                    self.assertEqual(got, want, (name, args))
+
+    @test_support.cpython_only
+    def test_legacy_as_unicode(self):
+        test_support.import_module('ctypes')
+        from ctypes import pythonapi, py_object, c_ssize_t, POINTER
+        AsUnicode = pythonapi.PyUnicode_AsUnicode
+        AsUnicode.restype = POINTER(self._py_unicode())
+        AsUnicode.argtypes = (py_object,)
+        GetSize = pythonapi.PyUnicode_GetSize
+        GetSize.restype = c_ssize_t
+        GetSize.argtypes = (py_object,)
+        class U(unicode):
+            pass
+        for expected in (u'abc', u'caf\xe9', u'\u20ac 5', u'x\U0001f600'):
+            for s in (U(expected), expected * 1):
+                units = self._units(expected)
+                p = AsUnicode(s)
+                self.assertEqual(GetSize(s), len(units))
+                self.assertEqual(p[:len(units) + 1], units + [0])
+                self.assertEqual(s, expected)
 
 def test_main():
     test_support.run_unittest(__name__)

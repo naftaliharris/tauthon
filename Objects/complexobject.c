@@ -1109,13 +1109,12 @@ complex_subtype_from_string(PyTypeObject *type, PyObject *v)
     }
 #ifdef Py_USING_UNICODE
     else if (PyUnicode_Check(v)) {
-        s_buffer = (char *)PyMem_MALLOC(PyUnicode_GET_SIZE(v)+1);
+        if (PyUnicode_READY(v) == -1)
+            return NULL;
+        s_buffer = (char *)PyMem_MALLOC(PyUnicode_GET_LENGTH(v) + 1);
         if (s_buffer == NULL)
             return PyErr_NoMemory();
-        if (PyUnicode_EncodeDecimal(PyUnicode_AS_UNICODE(v),
-                                    PyUnicode_GET_SIZE(v),
-                                    s_buffer,
-                                    NULL))
+        if (_PyUnicode_EncodeDecimalObject(v, s_buffer, NULL))
             goto exit;
         s = s_buffer;
         len = strlen(s);

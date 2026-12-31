@@ -1,0 +1,2 @@
+The gdb pretty printer of ``Tools/gdb/libpython.py`` reads unicode strings in
+the flexible string representation of :pep:`393`.

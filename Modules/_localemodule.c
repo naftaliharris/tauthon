@@ -277,7 +277,7 @@ PyLocale_strcoll(PyObject* self, PyObject* args)
 #else
     PyObject *os1, *os2, *result = NULL;
     wchar_t *ws1 = NULL, *ws2 = NULL;
-    int rel1 = 0, rel2 = 0, len1, len2;
+    int rel1 = 0, rel2 = 0;
 
     if (!PyArg_UnpackTuple(args, "strcoll", 2, 2, &os1, &os2))
         return NULL;
@@ -306,25 +306,13 @@ PyLocale_strcoll(PyObject* self, PyObject* args)
         }
         rel2 = 1;
     }
-    /* Convert the unicode strings to wchar[]. */
-    len1 = PyUnicode_GET_SIZE(os1) + 1;
-    ws1 = PyMem_NEW(wchar_t, len1);
-    if (!ws1) {
-        PyErr_NoMemory();
+    /* Convert the unicode strings to wchar[], as CPython 3.4 does. */
+    ws1 = PyUnicode_AsWideCharString(os1, NULL);
+    if (!ws1)
         goto done;
-    }
-    if (PyUnicode_AsWideChar((PyUnicodeObject*)os1, ws1, len1) == -1)
+    ws2 = PyUnicode_AsWideCharString(os2, NULL);
+    if (!ws2)
         goto done;
-    ws1[len1 - 1] = 0;
-    len2 = PyUnicode_GET_SIZE(os2) + 1;
-    ws2 = PyMem_NEW(wchar_t, len2);
-    if (!ws2) {
-        PyErr_NoMemory();
-        goto done;
-    }
-    if (PyUnicode_AsWideChar((PyUnicodeObject*)os2, ws2, len2) == -1)
-        goto done;
-    ws2[len2 - 1] = 0;
     /* Collate the strings. */
     result = PyInt_FromLong(wcscoll(ws1, ws2));
   done:

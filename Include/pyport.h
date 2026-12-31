@@ -187,6 +187,13 @@ typedef Py_intptr_t     Py_ssize_t;
 #   error "Python needs a typedef for Py_ssize_t in pyport.h."
 #endif
 
+/* Py_hash_t is the type of hash values, as in Python 3.  Here it is a C long,
+   because tp_hash returns one in Python 2.  On 64-bit Windows that is narrower
+   than Py_ssize_t. */
+typedef long Py_hash_t;
+/* Py_uhash_t is the unsigned equivalent needed to calculate numeric hash. */
+typedef unsigned long Py_uhash_t;
+
 /* Largest possible value of size_t.
    SIZE_MAX is part of C99, so it might be defined on some
    platforms. If it is not defined, (size_t)-1 is a portable
