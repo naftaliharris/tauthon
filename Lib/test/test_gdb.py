@@ -356,7 +356,8 @@ class PrettyPrintTests(DebuggerTests):
         # Tauthon: every build supports it (PEP 393):
         self.assertGdbRepr(u"\U0001D121")
 
-        # Tauthon: strings of each kind
+        # Tauthon: strings of each kind, both compact and with the Python 2.7
+        # layout (larger than the blocks of pymalloc)
         for s in (u'caf\xe9', u'x' * 600, u'x' * 300 + u'\u20ac',
                   u'x' * 150 + u'\U0001D121', u'a\U0001D121b'):
             self.assertGdbRepr(s)

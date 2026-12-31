@@ -2026,6 +2026,41 @@ class CAPITest(unittest.TestCase):
                     self.assertEqual(got, want, (name, args))
 
     @test_support.cpython_only
+    def test_all_objects(self):
+        # Tauthon: the switch to Python 2.7 ABI mode finds every unicode
+        # object, wherever it was allocated
+        test_support.import_module('ctypes')
+        from _testcapi import unicode_all_objects
+        from ctypes import pythonapi, py_object, c_void_p, c_ssize_t
+        class S(unicode):
+            pass
+        FromUnicode = pythonapi.PyUnicode_FromUnicode
+        FromUnicode.argtypes = (c_void_p, c_ssize_t)
+        FromUnicode.restype = py_object
+        made = [u'', u'a', unichr(0xe9), u'abc' * 3, unichr(0xe9) * 7,
+                unichr(0x20ac) * 9, unichr(0x1f600) * 3,
+                u'x' * 1000, unichr(0xe9) * 600, unichr(0x20ac) * 300,
+                unichr(0x1f600) * 200, u''.join([u'ab'] * 300),
+                u'%s\xe9' % (u'y' * 700,), S(u'sub'), S(u'z' * 2000),
+                FromUnicode(None, 5)]
+        s = u'grow'
+        for i in range(10):
+            s += u'w' * 50
+        made.append(s)
+        if len(self._units(unichr(0x1f600))) == 2:
+            # its length differs from that of its Py_UNICODE buffer
+            s = self._filled_in(unichr(0x1f600) * 2)
+            self.assertEqual(len(s), 2)
+            made.append(s)
+        objects = unicode_all_objects()
+        found = set(map(id, objects))
+        for i, s in enumerate(made):
+            # not repr(s), the FromUnicode() string is not filled in
+            self.assertIn(id(s), found, i)
+        self.assertTrue(all(isinstance(o, unicode) for o in objects))
+        self.assertEqual(len(found), len(objects))
+
+    @test_support.cpython_only
     def test_legacy_keeps_buffer(self):
         # A string filled by Python 2 code keeps its Py_UNICODE buffer as its
         # data even after it becomes ready, so pointers into it stay valid as

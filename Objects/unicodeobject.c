@@ -383,6 +383,156 @@ _PyUnicode_SideData(PyObject *op)
     return e->data;
 }
 
+/* Tauthon: the switch to Python 2.7 ABI mode gives every unicode object the
+   Py_UNICODE representation that extensions compiled for Python 2.7 read.  It
+   finds exact unicode objects in their own pools (see obmalloc.c) and
+   instances of subtypes defined in Python among the objects that the collector
+   tracks.  This list has the rest: instances of subtypes without GC, and all
+   strings if there are no unicode pools (without pymalloc or under Valgrind).
+   It is a set of addresses, and its members have state.listed set.
+
+   An instance that an extension allocates and fills in itself, as numpy does,
+   needs nothing at the switch, unless its length differs from that of its
+   Py_UNICODE buffer.  In that case _PyUnicode_Ready() lists it. */
+#define LIST_DUMMY ((PyObject *)1)
+static PyObject **unicode_list = NULL;
+static size_t unicode_list_mask = 0;   /* size of the list - 1 */
+static size_t unicode_list_used = 0;   /* members */
+static size_t unicode_list_fill = 0;   /* members and deleted slots */
+
+/* The largest unicode object that fits the pools, 0 without pools.  Set before
+   the first string is made. */
+static size_t unicode_pool_limit = (size_t)-1;
+
+Py_LOCAL_INLINE(size_t)
+unicode_pools(void)
+{
+    if (unicode_pool_limit == (size_t)-1)
+        unicode_pool_limit = _PyObject_UnicodePoolLimit();
+    return unicode_pool_limit;
+}
+
+/* Make room for one more member, so that unicode_list_add() cannot fail */
+static int
+unicode_list_reserve(void)
+{
+    PyObject **old = unicode_list, **list;
+    size_t i, oldsize, size = 64;
+
+    if (unicode_list != NULL &&
+        (unicode_list_fill + 1) * 3 < (unicode_list_mask + 1) * 2)
+        return 0;
+    while (size <= (unicode_list_used + 1) * 4)
+        size <<= 1;
+    list = PyMem_Malloc(size * sizeof(PyObject *));
+    if (list == NULL) {
+        PyErr_NoMemory();
+        return -1;
+    }
+    memset(list, 0, size * sizeof(PyObject *));
+    oldsize = old != NULL ? unicode_list_mask + 1 : 0;
+    unicode_list = list;
+    unicode_list_mask = size - 1;
+    unicode_list_fill = unicode_list_used;
+    for (i = 0; i < oldsize; i++) {
+        if (old[i] != NULL && old[i] != LIST_DUMMY) {
+            size_t j = extras_hash(old[i]) & unicode_list_mask;
+            while (list[j] != NULL)
+                j = (j + 1) & unicode_list_mask;
+            list[j] = old[i];
+        }
+    }
+    PyMem_Free(old);
+    return 0;
+}
+
+static void
+unicode_list_add(PyObject *op)
+{
+    size_t i = extras_hash(op) & unicode_list_mask;
+
+    assert(unicode_list != NULL && !_PyUnicode_STATE(op).listed);
+    while (unicode_list[i] != NULL && unicode_list[i] != LIST_DUMMY)
+        i = (i + 1) & unicode_list_mask;
+    if (unicode_list[i] == NULL)
+        unicode_list_fill++;
+    unicode_list[i] = op;
+    unicode_list_used++;
+    _PyUnicode_STATE(op).listed = 1;
+}
+
+static void
+unicode_list_remove(PyObject *op)
+{
+    size_t i = extras_hash(op) & unicode_list_mask;
+
+    assert(_PyUnicode_STATE(op).listed);
+    while (unicode_list[i] != op) {
+        assert(unicode_list[i] != NULL);
+        i = (i + 1) & unicode_list_mask;
+    }
+    unicode_list[i] = LIST_DUMMY;
+    unicode_list_used--;
+    _PyUnicode_STATE(op).listed = 0;
+}
+
+/* Allocate an exact unicode object of size bytes, from the unicode pools or
+   else on unicode_list */
+static PyObject *
+unicode_alloc(size_t size)
+{
+    PyObject *op;
+    int listed = unicode_pools() == 0;
+
+    if (listed && unicode_list_reserve() < 0)
+        return NULL;
+    op = (PyObject *)_PyObject_UnicodeMalloc(size);
+    if (op == NULL)
+        return PyErr_NoMemory();
+    (void)PyObject_INIT(op, &PyUnicode_Type);
+    _PyUnicode_STATE(op).listed = 0;
+    if (listed)
+        unicode_list_add(op);
+    return op;
+}
+
+typedef struct {
+    visitproc visit;
+    void *arg;
+} unicode_visitor;
+
+static int
+unicode_visit_tracked(PyObject *op, void *arg)
+{
+    unicode_visitor *v = (unicode_visitor *)arg;
+    if (PyUnicode_Check(op) && !_PyUnicode_STATE(op).listed)
+        return v->visit(op, v->arg);
+    return 0;
+}
+
+int
+_PyUnicode_VisitAll(visitproc visit, void *arg)
+{
+    unicode_visitor v;
+    size_t i;
+    int r;
+
+    r = _PyObject_VisitUnicodePools(visit, arg);
+    if (r != 0)
+        return r;
+    v.visit = visit;
+    v.arg = arg;
+    r = _PyGC_VisitTracked(unicode_visit_tracked, &v);
+    if (r != 0)
+        return r;
+    for (i = 0; unicode_list != NULL && i <= unicode_list_mask; i++) {
+        PyObject *op = unicode_list[i];
+        if (op != NULL && op != LIST_DUMMY && (r = visit(op, arg)) != 0)
+            return r;
+    }
+    return 0;
+}
+
 /* Python 2: set once a string is stored wider than its characters need, like
    one filled by Python 2 code, which keeps its Py_UNICODE buffer as its data.
    From then on, shortcuts that rely on different widths must compare the
@@ -862,6 +1012,9 @@ unicode_fill_invalid(PyObject *unicode, Py_ssize_t old_length)
 }
 #endif
 
+static int resize_inplace(PyObject *unicode, Py_ssize_t length);
+static PyObject *unicode_new_large(Py_ssize_t size, int kind, int is_ascii);
+
 static PyObject*
 resize_compact(PyObject *unicode, Py_ssize_t length)
 {
@@ -870,9 +1023,19 @@ resize_compact(PyObject *unicode, Py_ssize_t length)
     Py_ssize_t new_size;
     int share_wstr;
     PyObject *new_unicode;
+    int listed = _PyUnicode_STATE(unicode).listed;
 #ifdef Py_DEBUG
     Py_ssize_t old_length = _PyUnicode_LENGTH(unicode);
 #endif
+
+    /* Tauthon: a large string has the Python 2.7 layout (see
+       unicode_new_large()) */
+    if (!PyUnicode_IS_COMPACT(unicode))
+        return resize_inplace(unicode, length) < 0 ? NULL : unicode;
+
+    /* The object may move, and is then listed under its new address */
+    if (listed && unicode_list_reserve() < 0)
+        return NULL;
 
     /* The content changes and the object may move, so drop the extras. */
     if (_PyUnicode_STATE(unicode).extras)
@@ -895,6 +1058,20 @@ resize_compact(PyObject *unicode, Py_ssize_t length)
     }
     new_size = (struct_size + (length + 1) * char_size);
 
+    /* Tauthon: now too large for the unicode pools, so change to the Python
+       2.7 layout */
+    if ((size_t)new_size > unicode_pools() && unicode_pools() != 0) {
+        new_unicode = unicode_new_large(length, PyUnicode_KIND(unicode),
+                                        PyUnicode_IS_ASCII(unicode));
+        if (new_unicode == NULL)
+            return NULL;
+        _PyUnicode_FastCopyCharacters(new_unicode, 0, unicode, 0,
+                                      Py_MIN(length,
+                                             PyUnicode_GET_LENGTH(unicode)));
+        Py_DECREF(unicode);
+        return new_unicode;
+    }
+
     if (_PyUnicode_HAS_UTF8_MEMORY(unicode)) {
         PyObject_DEL(_PyUnicode_UTF8(unicode));
         _PyUnicode_UTF8(unicode) = NULL;
@@ -902,15 +1079,22 @@ resize_compact(PyObject *unicode, Py_ssize_t length)
     }
     _Py_DEC_REFTOTAL;
     _Py_ForgetReference(unicode);
+    if (listed)
+        unicode_list_remove(unicode);
 
-    new_unicode = (PyObject *)PyObject_REALLOC((char *)unicode, new_size);
+    new_unicode = (PyObject *)_PyObject_UnicodeRealloc((char *)unicode,
+                                                       new_size);
     if (new_unicode == NULL) {
         _Py_NewReference(unicode);
+        if (listed)
+            unicode_list_add(unicode);
         PyErr_NoMemory();
         return NULL;
     }
     unicode = new_unicode;
     _Py_NewReference(unicode);
+    if (listed)
+        unicode_list_add(unicode);
 
     _PyUnicode_LENGTH(unicode) = length;
     if (share_wstr) {
@@ -1043,7 +1227,7 @@ _PyUnicode_New(Py_ssize_t length)
         return NULL;
     }
 
-    unicode = PyObject_New(PyUnicodeObject, &PyUnicode_Type);
+    unicode = (PyUnicodeObject *)unicode_alloc(sizeof(PyUnicodeObject));
     if (unicode == NULL)
         return NULL;
     new_size = sizeof(Py_UNICODE) * ((size_t)length + 1);
@@ -1174,6 +1358,42 @@ _PyUnicode_Dump(PyObject *op)
 }
 #endif
 
+/* Tauthon: a string too large for the unicode pools has the Python 2.7 layout.
+   The object still comes from the pools, so that the switch to Python 2.7 ABI
+   mode finds it.  The characters are in a separate block at wstr, in their
+   smallest kind (see PyASCIIObject). */
+static PyObject *
+unicode_new_large(Py_ssize_t size, int kind, int is_ascii)
+{
+    PyObject *obj;
+    void *data;
+
+    data = PyObject_MALLOC((size + 1) * kind);
+    if (data == NULL)
+        return PyErr_NoMemory();
+    obj = unicode_alloc(sizeof(PyUnicodeObject));
+    if (obj == NULL) {
+        PyObject_FREE(data);
+        return NULL;
+    }
+    _PyUnicode_LENGTH(obj) = size;
+    _PyUnicode_HASH(obj) = -1;
+    _PyUnicode_STATE(obj).interned = 0;
+    _PyUnicode_STATE(obj).kind = kind;
+    _PyUnicode_STATE(obj).compact = 0;
+    _PyUnicode_STATE(obj).ready = 1;
+    _PyUnicode_STATE(obj).ascii = is_ascii;
+    _PyUnicode_STATE(obj).extras = 0;
+    _PyUnicode_STATE(obj).sidedata = 0;
+    _PyUnicode_WSTR(obj) = data;
+    PyUnicode_WRITE(kind, data, size, 0);
+#ifdef Py_DEBUG
+    unicode_fill_invalid(obj, 0);
+#endif
+    assert(_PyUnicode_CheckConsistency(obj, 0));
+    return obj;
+}
+
 PyObject *
 PyUnicode_New(Py_ssize_t size, Py_UCS4 maxchar)
 {
@@ -1231,14 +1451,16 @@ PyUnicode_New(Py_ssize_t size, Py_UCS4 maxchar)
     if (size > ((PY_SSIZE_T_MAX - struct_size) / char_size - 1))
         return PyErr_NoMemory();
 
+    /* Tauthon: too large for the unicode pools */
+    if ((size_t)(struct_size + (size + 1) * char_size) > unicode_pools() &&
+        unicode_pools() != 0)
+        return unicode_new_large(size, kind, is_ascii);
+
     /* Duplicated allocation code from _PyObject_New() instead of a call to
      * PyObject_New() so we are able to allocate space for the object and
      * it's data buffer.
      */
-    obj = (PyObject *) PyObject_MALLOC(struct_size + (size + 1) * char_size);
-    if (obj == NULL)
-        return PyErr_NoMemory();
-    obj = PyObject_INIT(obj, &PyUnicode_Type);
+    obj = unicode_alloc(struct_size + (size + 1) * char_size);
     if (obj == NULL)
         return NULL;
 
@@ -1656,12 +1878,19 @@ _PyUnicode_Ready(PyObject *unicode)
            Py_UNICODE buffer stays in wstr (state.sidedata). */
         unicode_extras_entry *e;
         Py_UCS4 *data;
+        /* made by an extension: see unicode_list */
+        int list = !PyUnicode_CheckExact(unicode) &&
+                   !_PyUnicode_STATE(unicode).listed &&
+                   !(PyObject_IS_GC(unicode) &&
+                     _PyObject_GC_IS_TRACKED(unicode));
 
         length_wo_surrogates = length - num_surrogates;
         if (length_wo_surrogates > PY_SSIZE_T_MAX / 4 - 1) {
             PyErr_NoMemory();
             return -1;
         }
+        if (list && unicode_list_reserve() < 0)
+            return -1;
         e = extras_get(unicode);
         if (e == NULL)
             return -1;
@@ -1670,6 +1899,8 @@ _PyUnicode_Ready(PyObject *unicode)
             PyErr_NoMemory();
             return -1;
         }
+        if (list)
+            unicode_list_add(unicode);
         e->data = data;
         e->wstr_length = length;
         _PyUnicode_STATE(unicode).sidedata = 1;
@@ -1719,7 +1950,12 @@ unicode_dealloc(PyObject *unicode)
     if (!PyUnicode_IS_COMPACT(unicode) && PyUnicode_IS_READY(unicode))
         PyObject_DEL(_PyUnicode_WSTR(unicode));
 
-    Py_TYPE(unicode)->tp_free(unicode);
+    if (_PyUnicode_STATE(unicode).listed)
+        unicode_list_remove(unicode);
+    if (PyUnicode_CheckExact(unicode))
+        _PyObject_UnicodeFree(unicode);
+    else
+        Py_TYPE(unicode)->tp_free(unicode);
 }
 
 #ifdef Py_DEBUG
@@ -3672,11 +3908,12 @@ PyUnicode_ReadChar(PyObject *unicode, Py_ssize_t index)
 int
 PyUnicode_WriteChar(PyObject *unicode, Py_ssize_t index, Py_UCS4 ch)
 {
-    if (!PyUnicode_Check(unicode) || !PyUnicode_IS_COMPACT(unicode)) {
+    /* Tauthon: a large string from PyUnicode_New() has the Python 2.7 layout,
+       which is ready but not compact */
+    if (!PyUnicode_Check(unicode) || !PyUnicode_IS_READY(unicode)) {
         PyErr_BadArgument();
         return -1;
     }
-    assert(PyUnicode_IS_READY(unicode));
     if (index < 0 || index >= PyUnicode_GET_LENGTH(unicode)) {
         PyErr_SetString(PyExc_IndexError, "string index out of range");
         return -1;
@@ -14302,7 +14539,15 @@ unicode_subtype_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
     _PyUnicode_STATE(self).ready = 1;
     _PyUnicode_STATE(self).extras = 0;
     _PyUnicode_STATE(self).sidedata = 0;
+    _PyUnicode_STATE(self).listed = 0;
     _PyUnicode_WSTR(self) = NULL;
+
+    /* Tauthon: listed unless the collector tracks it */
+    if (!(PyObject_IS_GC(self) && _PyObject_GC_IS_TRACKED(self))) {
+        if (unicode_list_reserve() < 0)
+            goto onError;
+        unicode_list_add(self);
+    }
 
     /* Python 2: the characters go into wstr.  utf8 and wchar_t share them or
        are made on demand (see PyASCIIObject). */
