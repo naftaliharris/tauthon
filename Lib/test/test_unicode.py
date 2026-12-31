@@ -2026,6 +2026,41 @@ class CAPITest(unittest.TestCase):
                     self.assertEqual(got, want, (name, args))
 
     @test_support.cpython_only
+    def test_legacy_keeps_buffer(self):
+        # A string filled by Python 2 code keeps its Py_UNICODE buffer as its
+        # data even after it becomes ready, so pointers into it stay valid as
+        # in Python 2.7.  Comparing it with a string of another width then
+        # compares the characters.
+        test_support.import_module('ctypes')
+        from ctypes import pythonapi, py_object, c_void_p, c_ssize_t, addressof
+        FromUnicode = pythonapi.PyUnicode_FromUnicode
+        FromUnicode.restype = py_object
+        FromUnicode.argtypes = (c_void_p, c_ssize_t)
+        for expected in (u'abc', u'caf\xe9', u'\u20ac 5', u'x\U0001f600y'):
+            units = self._units(expected)
+            s = FromUnicode(None, len(units))
+            o = self._unicode_object(s)
+            for i, c in enumerate(units):
+                o.str[i] = c
+            buf = addressof(o.str.contents)
+            self.assertEqual(hash(s), hash(expected))     # makes s ready
+            self.assertEqual(addressof(o.str.contents), buf)
+            self.assertEqual(o.str[:len(units)], units)
+            self.assertEqual(s, expected)
+            self.assertEqual(expected, s)
+            self.assertEqual(len(s), len(expected))
+            self.assertIn(s[1:], expected)
+            self.assertIn(expected[1:], s)
+            self.assertEqual(s.count(expected[-1]), 1)
+            self.assertEqual(expected.count(s[-1:]), 1)
+            self.assertEqual(s.replace(expected[0], u'-'), u'-' + expected[1:])
+            self.assertEqual(expected.replace(s[:1], u'-'), u'-' + expected[1:])
+            self.assertEqual({expected: 1}[s], 1)
+            self.assertEqual({s: 1}[expected], 1)
+            self.assertEqual(s + u'!', expected + u'!')
+            del o, s
+
+    @test_support.cpython_only
     def test_legacy_as_unicode(self):
         test_support.import_module('ctypes')
         from ctypes import pythonapi, py_object, c_ssize_t, POINTER

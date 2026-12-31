@@ -127,10 +127,13 @@ extern "C" {
 
 /* true if the Unicode object has an allocated wstr memory block
    (not shared with other data) */
+/* Python 2: wstr of a ready legacy string holds its characters or its
+   Py_UNICODE buffer.  Either way unicode_dealloc() frees it as the data. */
 #define _PyUnicode_HAS_WSTR_MEMORY(op)                  \
     ((_PyUnicode_WSTR(op) &&                            \
       (!PyUnicode_IS_READY(op) ||                       \
-       _PyUnicode_WSTR(op) != PyUnicode_DATA(op))))
+       (PyUnicode_IS_COMPACT(op) &&                     \
+        _PyUnicode_WSTR(op) != PyUnicode_DATA(op)))))
 
 /* Generic helper macro to convert characters of different types.
    from_type and to_type have to be valid type names, begin and end
@@ -213,6 +216,7 @@ typedef struct {
     Py_ssize_t utf8_length;
     Py_UNICODE *wstr;           /* legacy strings */
     Py_ssize_t wstr_length;
+    void *data;                 /* legacy strings with state.sidedata */
 } unicode_extras_entry;
 
 #define EXTRAS_DUMMY ((PyObject *)1)
@@ -300,6 +304,7 @@ extras_insert(PyObject *op)
     e->utf8_length = 0;
     e->wstr = NULL;
     e->wstr_length = 0;
+    e->data = NULL;
     _PyUnicode_STATE(op).extras = 1;
     return e;
 }
@@ -319,6 +324,7 @@ extras_clear(PyObject *op)
     unicode_extras_entry *e = extras_lookup(op);
     assert(_PyUnicode_STATE(op).extras);
     _PyUnicode_STATE(op).extras = 0;
+    _PyUnicode_STATE(op).sidedata = 0;
     if (e == NULL)
         return;
     e->key = EXTRAS_DUMMY;
@@ -328,6 +334,8 @@ extras_clear(PyObject *op)
         PyObject_FREE(e->utf8);
     if (e->wstr != NULL)
         PyObject_FREE(e->wstr);
+    if (e->data != NULL)
+        PyObject_FREE(e->data);
 }
 
 /* The UTF-8 representation of a ready legacy string.  ASCII characters are
@@ -363,6 +371,33 @@ _PyUnicode_LegacyWstrLength(PyObject *op)
     if (!_PyUnicode_STATE(op).extras || (e = extras_lookup(op)) == NULL)
         return 0;
     return e->wstr_length;
+}
+
+void *
+_PyUnicode_SideData(PyObject *op)
+{
+    unicode_extras_entry *e;
+    assert(_PyUnicode_STATE(op).sidedata);
+    e = extras_lookup(op);
+    assert(e != NULL);
+    return e->data;
+}
+
+/* Python 2: set once a string is stored wider than its characters need, like
+   one filled by Python 2 code, which keeps its Py_UNICODE buffer as its data.
+   From then on, shortcuts that rely on different widths must compare the
+   characters instead (see _PyUnicode_Ready()). */
+static int unicode_mixed_widths = 0;
+
+/* Return a new reference to the characters of a ready string in their
+   smallest width.  With unicode_mixed_widths, a search in a narrower string
+   needs this. */
+static PyObject *
+unicode_smallest_width(PyObject *unicode)
+{
+    return PyUnicode_FromKindAndData(PyUnicode_KIND(unicode),
+                                     PyUnicode_DATA(unicode),
+                                     PyUnicode_GET_LENGTH(unicode));
 }
 
 /* Fast detection of the most frequent whitespace characters */
@@ -495,7 +530,9 @@ _PyUnicode_CheckConsistency(PyObject *op, int check_content)
         }
         else {
             /* Python 2: a legacy string, see PyASCIIObject */
-            data = ascii->state.ready ? ascii->wstr : NULL;
+            data = !ascii->state.ready ? NULL :
+                   ascii->state.sidedata ? _PyUnicode_SideData(op) :
+                   (void *)ascii->wstr;
             if (kind == PyUnicode_WCHAR_KIND) {
                 assert(ascii->hash == -1);
                 assert(ascii->state.compact == 0);
@@ -534,8 +571,9 @@ _PyUnicode_CheckConsistency(PyObject *op, int check_content)
         if (ascii->state.compact && ascii->wstr == NULL)
             assert(compact->wstr_length == 0);
     }
-    /* check that the best kind is used */
-    if (check_content && kind != PyUnicode_WCHAR_KIND)
+    /* check that the best kind is used, unless strings may be stored wider
+       (Python 2: unicode_mixed_widths) */
+    if (check_content && kind != PyUnicode_WCHAR_KIND && !unicode_mixed_widths)
     {
         Py_ssize_t i;
         Py_UCS4 maxchar = 0;
@@ -574,36 +612,14 @@ _PyUnicode_CheckConsistency(PyObject *op, int check_content)
 static PyObject*
 unicode_result_wchar(PyObject *unicode)
 {
-#ifndef Py_DEBUG
-    Py_ssize_t len;
-
-    len = _PyUnicode_LENGTH(unicode);
-    if (len == 0) {
-        Py_DECREF(unicode);
-        _Py_RETURN_UNICODE_EMPTY();
-    }
-
-    if (len == 1) {
-        Py_UNICODE ch = _PyUnicode_WSTR(unicode)[0];
-        if ((Py_UCS4)ch < 256) {
-            PyObject *latin1_char = get_latin1_char((unsigned char)ch);
-            Py_DECREF(unicode);
-            return latin1_char;
-        }
-    }
-
-    if (_PyUnicode_Ready(unicode) < 0) {
-        Py_DECREF(unicode);
-        return NULL;
-    }
-#else
-    assert(Py_REFCNT(unicode) == 1);
-
-    /* don't make the result ready in debug mode to ensure that the caller
-       makes the string ready before using it */
-    assert(_PyUnicode_CheckConsistency(unicode, 1));
-#endif
-    return unicode;
+    /* Python 2: the core filled this string through its Py_UNICODE
+       representation, and no Python 2 code has pointers into that buffer.  So
+       make it a compact string in its smallest width.  Only strings filled by
+       Python 2 code keep the buffer (see _PyUnicode_Ready()). */
+    PyObject *res = PyUnicode_FromUnicode(_PyUnicode_WSTR(unicode),
+                                          _PyUnicode_LENGTH(unicode));
+    Py_DECREF(unicode);
+    return res;
 }
 
 static PyObject*
@@ -1039,6 +1055,7 @@ _PyUnicode_New(Py_ssize_t length)
     _PyUnicode_STATE(unicode).ready = 0;
     _PyUnicode_STATE(unicode).ascii = 0;
     _PyUnicode_STATE(unicode).extras = 0;
+    _PyUnicode_STATE(unicode).sidedata = 0;
     /* Python 2: extensions compiled for Python 2.7 fill in wstr and read its
        length from this field */
     _PyUnicode_LENGTH(unicode) = length;
@@ -1238,6 +1255,7 @@ PyUnicode_New(Py_ssize_t size, Py_UCS4 maxchar)
     _PyUnicode_STATE(unicode).ready = 1;
     _PyUnicode_STATE(unicode).ascii = is_ascii;
     _PyUnicode_STATE(unicode).extras = 0;
+    _PyUnicode_STATE(unicode).sidedata = 0;
     if (is_ascii) {
         ((char*)data)[size] = 0;
         _PyUnicode_WSTR(unicode) = NULL;
@@ -1586,9 +1604,8 @@ _PyUnicode_Ready(PyObject *unicode)
        representation (the str field) has been set yet aka strings
        which are not yet ready.
 
-       Python 2: the characters go into wstr (str in Python 2.7), which
-       replaces data.any of CPython (see PyASCIIObject).  The Py_UNICODE
-       representation is freed unless it is shared. */
+       Python 2: the characters stay in wstr (str in Python 2.7), which
+       replaces data.any of CPython (see PyASCIIObject). */
     assert(_PyUnicode_CHECK(unicode));
     assert(_PyUnicode_KIND(unicode) == PyUnicode_WCHAR_KIND);
     assert(_PyUnicode_WSTR(unicode) != NULL);
@@ -1602,86 +1619,69 @@ _PyUnicode_Ready(PyObject *unicode)
                                 &maxchar, &num_surrogates) == -1)
         return -1;
 
-    if (maxchar < 256) {
-        _PyUnicode_WSTR(unicode) = PyObject_MALLOC(length + 1);
-        if (!_PyUnicode_WSTR(unicode)) {
-            _PyUnicode_WSTR(unicode) = wstr;
-            PyErr_NoMemory();
-            return -1;
-        }
-        _PyUnicode_CONVERT_BYTES(Py_UNICODE, unsigned char,
-                                wstr, end,
-                                PyUnicode_1BYTE_DATA(unicode));
-        PyUnicode_1BYTE_DATA(unicode)[length] = '\0';
-        _PyUnicode_LENGTH(unicode) = length;
+    /* Python 2: keep the Py_UNICODE buffer that Python 2 code filled as the
+       data.  Pointers into it stay valid and the string takes no more memory
+       than in Python 2.7.  The buffer may be wider than needed, so set
+       unicode_mixed_widths for the shortcuts that compare widths. */
+    if (length == 0) {
+        /* The empty string gets the smallest width, like unicode_empty.  The
+           buffer stays in wstr and holds the terminating NUL. */
+        wstr[0] = 0;
+        _PyUnicode_LENGTH(unicode) = 0;
         _PyUnicode_STATE(unicode).kind = PyUnicode_1BYTE_KIND;
-        if (maxchar < 128) {
-            _PyUnicode_STATE(unicode).ascii = 1;
-        }
-        else {
-            _PyUnicode_STATE(unicode).ascii = 0;
-        }
-        PyObject_FREE(wstr);
+        _PyUnicode_STATE(unicode).ascii = 1;
+        _PyUnicode_STATE(unicode).ready = 1;
+        assert(_PyUnicode_CheckConsistency(unicode, 1));
+        return 0;
     }
-    /* In this case we might have to convert down from 4-byte native
-       Py_UNICODE to 2-byte unicode. */
-    else if (maxchar < 65536) {
-        assert(num_surrogates == 0 &&
-               "FindMaxCharAndNumSurrogatePairs() messed up");
-
-#if Py_UNICODE_SIZE == 2
-        /* We can share representations and are done. */
-        PyUnicode_2BYTE_DATA(unicode)[length] = '\0';
-        _PyUnicode_LENGTH(unicode) = length;
-        _PyUnicode_STATE(unicode).kind = PyUnicode_2BYTE_KIND;
+#if Py_UNICODE_SIZE == 4
+    assert(num_surrogates == 0);
+    if (maxchar < 0x10000)
+        unicode_mixed_widths = 1;
+    wstr[length] = 0;
+    _PyUnicode_LENGTH(unicode) = length;
+    _PyUnicode_STATE(unicode).kind = PyUnicode_4BYTE_KIND;
+    _PyUnicode_STATE(unicode).ascii = 0;
 #else
-        /* sizeof(Py_UNICODE) == 4 */
-        _PyUnicode_WSTR(unicode) = PyObject_MALLOC(
-            2 * (length + 1));
-        if (!_PyUnicode_WSTR(unicode)) {
-            _PyUnicode_WSTR(unicode) = wstr;
-            PyErr_NoMemory();
-            return -1;
-        }
-        _PyUnicode_CONVERT_BYTES(Py_UNICODE, Py_UCS2,
-                                wstr, end,
-                                PyUnicode_2BYTE_DATA(unicode));
-        PyUnicode_2BYTE_DATA(unicode)[length] = '\0';
+    if (num_surrogates == 0) {
+        if (maxchar < 0x100)
+            unicode_mixed_widths = 1;
+        wstr[length] = 0;
         _PyUnicode_LENGTH(unicode) = length;
         _PyUnicode_STATE(unicode).kind = PyUnicode_2BYTE_KIND;
-        PyObject_FREE(wstr);
-#endif
+        _PyUnicode_STATE(unicode).ascii = 0;
     }
-    /* maxchar exeeds 16 bit, wee need 4 bytes for unicode characters */
     else {
-#if Py_UNICODE_SIZE == 2
-        /* in case the native representation is 2-bytes, we need to allocate a
-           new normalized 4-byte version. */
+        /* Characters above U+FFFF: the 4-byte data goes into the extras, the
+           Py_UNICODE buffer stays in wstr (state.sidedata). */
+        unicode_extras_entry *e;
+        Py_UCS4 *data;
+
         length_wo_surrogates = length - num_surrogates;
         if (length_wo_surrogates > PY_SSIZE_T_MAX / 4 - 1) {
             PyErr_NoMemory();
             return -1;
         }
-        _PyUnicode_WSTR(unicode) = PyObject_MALLOC(4 * (length_wo_surrogates + 1));
-        if (!_PyUnicode_WSTR(unicode)) {
-            _PyUnicode_WSTR(unicode) = wstr;
+        e = extras_get(unicode);
+        if (e == NULL)
+            return -1;
+        data = (Py_UCS4 *)PyObject_MALLOC(4 * (length_wo_surrogates + 1));
+        if (data == NULL) {
             PyErr_NoMemory();
             return -1;
         }
+        e->data = data;
+        e->wstr_length = length;
+        _PyUnicode_STATE(unicode).sidedata = 1;
         _PyUnicode_LENGTH(unicode) = length_wo_surrogates;
         _PyUnicode_STATE(unicode).kind = PyUnicode_4BYTE_KIND;
+        _PyUnicode_STATE(unicode).ascii = 0;
         /* unicode_convert_wchar_to_ucs4() requires a ready string */
         _PyUnicode_STATE(unicode).ready = 1;
         unicode_convert_wchar_to_ucs4(wstr, end, unicode);
-        PyObject_FREE(wstr);
-#else
-        assert(num_surrogates == 0);
-
-        _PyUnicode_LENGTH(unicode) = length;
-        _PyUnicode_STATE(unicode).kind = PyUnicode_4BYTE_KIND;
-#endif
-        PyUnicode_4BYTE_DATA(unicode)[_PyUnicode_LENGTH(unicode)] = '\0';
+        data[length_wo_surrogates] = 0;
     }
+#endif
     _PyUnicode_STATE(unicode).ready = 1;
     assert(_PyUnicode_CheckConsistency(unicode, 1));
     return 0;
@@ -1787,7 +1787,9 @@ unicode_resize(PyObject **p_unicode, Py_ssize_t length)
         return 0;
     }
 
-    if (!unicode_modifiable(unicode)) {
+    /* Python 2: also copy a legacy string that has its data in the extras
+       (sidedata) */
+    if (!unicode_modifiable(unicode) || _PyUnicode_STATE(unicode).sidedata) {
         PyObject *copy = resize_copy(unicode, length);
         if (copy == NULL)
             return -1;
@@ -3508,9 +3510,69 @@ PyUnicode_AsUTF8(PyObject *unicode)
     return PyUnicode_AsUTF8AndSize(unicode, NULL);
 }
 
+/* Return the Py_UNICODE representation of a ready string in a new block and
+   its length in *size.  With a 16-bit Py_UNICODE, characters above U+FFFF
+   become surrogate pairs. */
+static Py_UNICODE *
+unicode_new_wstr(PyObject *unicode, Py_ssize_t *size)
+{
+    int kind = PyUnicode_KIND(unicode);
+    void *data = PyUnicode_DATA(unicode);
+    Py_ssize_t len = PyUnicode_GET_LENGTH(unicode), n = len;
+    Py_UNICODE *w;
+#if Py_UNICODE_SIZE == 2
+    Py_ssize_t i;
+
+    if (kind == PyUnicode_4BYTE_KIND)
+        for (i = 0; i < len; i++)
+            n += ((Py_UCS4 *)data)[i] > 0xFFFF;
+#endif
+    if ((size_t)n > PY_SSIZE_T_MAX / sizeof(Py_UNICODE) - 1) {
+        PyErr_NoMemory();
+        return NULL;
+    }
+    w = (Py_UNICODE *)PyObject_MALLOC(sizeof(Py_UNICODE) * (n + 1));
+    if (w == NULL) {
+        PyErr_NoMemory();
+        return NULL;
+    }
+    switch (kind) {
+    case PyUnicode_1BYTE_KIND:
+        _PyUnicode_CONVERT_BYTES(Py_UCS1, Py_UNICODE, (Py_UCS1 *)data,
+                                 (Py_UCS1 *)data + len, w);
+        break;
+    case PyUnicode_2BYTE_KIND:
+        _PyUnicode_CONVERT_BYTES(Py_UCS2, Py_UNICODE, (Py_UCS2 *)data,
+                                 (Py_UCS2 *)data + len, w);
+        break;
+    default:
+#if Py_UNICODE_SIZE == 2
+        {
+            Py_UNICODE *p = w;
+            for (i = 0; i < len; i++) {
+                Py_UCS4 ch = ((Py_UCS4 *)data)[i];
+                if (ch > 0xFFFF) {
+                    assert(ch <= MAX_UNICODE);
+                    *p++ = Py_UNICODE_HIGH_SURROGATE(ch);
+                    *p++ = Py_UNICODE_LOW_SURROGATE(ch);
+                }
+                else
+                    *p++ = (Py_UNICODE)ch;
+            }
+        }
+#else
+        _PyUnicode_CONVERT_BYTES(Py_UCS4, Py_UNICODE, (Py_UCS4 *)data,
+                                 (Py_UCS4 *)data + len, w);
+#endif
+        break;
+    }
+    w[n] = 0;
+    *size = n;
+    return w;
+}
+
 /* Python 2: the Py_UNICODE representation of a ready legacy string whose wstr
-   holds characters of another kind (see PyASCIIObject), made from a compact
-   copy */
+   holds characters of another kind (see PyASCIIObject) */
 static Py_UNICODE *
 legacy_wstr(PyObject *unicode, Py_ssize_t *size)
 {
@@ -3518,19 +3580,9 @@ legacy_wstr(PyObject *unicode, Py_ssize_t *size)
     if (e == NULL)
         return NULL;
     if (e->wstr == NULL) {
-        PyObject *copy = _PyUnicode_Copy(unicode);
-        if (copy == NULL)
+        e->wstr = unicode_new_wstr(unicode, &e->wstr_length);
+        if (e->wstr == NULL)
             return NULL;
-        if (PyUnicode_AsUnicodeAndSize(copy, &e->wstr_length) == NULL) {
-            Py_DECREF(copy);
-            return NULL;
-        }
-        /* the copy has the same kind, so its wstr is not shared */
-        e->wstr = _PyUnicode_WSTR(copy);
-        _PyUnicode_WSTR(copy) = NULL;
-        if (!PyUnicode_IS_COMPACT_ASCII(copy))
-            _PyUnicode_WSTR_LENGTH(copy) = 0;
-        Py_DECREF(copy);
     }
     if (size != NULL)
         *size = e->wstr_length;
@@ -3540,17 +3592,6 @@ legacy_wstr(PyObject *unicode, Py_ssize_t *size)
 Py_UNICODE *
 PyUnicode_AsUnicodeAndSize(PyObject *unicode, Py_ssize_t *size)
 {
-    const unsigned char *one_byte;
-#if Py_UNICODE_SIZE == 4
-    const Py_UCS2 *two_bytes;
-#else
-    const Py_UCS4 *four_bytes;
-    const Py_UCS4 *ucs4_end;
-    Py_ssize_t num_surrogates;
-#endif
-    Py_UNICODE *w;
-    Py_UNICODE *wchar_end;
-
     if (!PyUnicode_Check(unicode)) {
         PyErr_BadArgument();
         return NULL;
@@ -3558,98 +3599,19 @@ PyUnicode_AsUnicodeAndSize(PyObject *unicode, Py_ssize_t *size)
     if (!_PyUnicode_HAS_WSTR(unicode) && !PyUnicode_IS_COMPACT(unicode))
         return legacy_wstr(unicode, size);
     if (_PyUnicode_WSTR(unicode) == NULL) {
-        /* Non-ASCII compact unicode object */
-        assert(_PyUnicode_KIND(unicode) != 0);
+        /* Compact unicode object of another kind than Py_UNICODE, so its data
+           can't serve as wstr */
+        Py_UNICODE *w;
+        Py_ssize_t len;
+
         assert(PyUnicode_IS_READY(unicode));
-
-        if (PyUnicode_KIND(unicode) == PyUnicode_4BYTE_KIND) {
-#if Py_UNICODE_SIZE == 2
-            four_bytes = PyUnicode_4BYTE_DATA(unicode);
-            ucs4_end = four_bytes + _PyUnicode_LENGTH(unicode);
-            num_surrogates = 0;
-
-            for (; four_bytes < ucs4_end; ++four_bytes) {
-                if (*four_bytes > 0xFFFF)
-                    ++num_surrogates;
-            }
-
-            _PyUnicode_WSTR(unicode) = (Py_UNICODE *) PyObject_MALLOC(
-                    sizeof(Py_UNICODE) * (_PyUnicode_LENGTH(unicode) + 1 + num_surrogates));
-            if (!_PyUnicode_WSTR(unicode)) {
-                PyErr_NoMemory();
-                return NULL;
-            }
-            _PyUnicode_WSTR_LENGTH(unicode) = _PyUnicode_LENGTH(unicode) + num_surrogates;
-
-            w = _PyUnicode_WSTR(unicode);
-            wchar_end = w + _PyUnicode_WSTR_LENGTH(unicode);
-            four_bytes = PyUnicode_4BYTE_DATA(unicode);
-            for (; four_bytes < ucs4_end; ++four_bytes, ++w) {
-                if (*four_bytes > 0xFFFF) {
-                    assert(*four_bytes <= MAX_UNICODE);
-                    /* encode surrogate pair in this case */
-                    *w++ = Py_UNICODE_HIGH_SURROGATE(*four_bytes);
-                    *w   = Py_UNICODE_LOW_SURROGATE(*four_bytes);
-                }
-                else
-                    *w = *four_bytes;
-
-                if (w > wchar_end) {
-                    assert(0 && "Miscalculated string end");
-                }
-            }
-            *w = 0;
-#else
-            /* sizeof(Py_UNICODE) == 4 */
-            Py_FatalError("Impossible unicode object state, wstr and str "
-                          "should share memory already.");
+        assert(PyUnicode_KIND(unicode) != Py_UNICODE_SIZE);
+        w = unicode_new_wstr(unicode, &len);
+        if (w == NULL)
             return NULL;
-#endif
-        }
-        else {
-            if ((size_t)_PyUnicode_LENGTH(unicode) >
-                    PY_SSIZE_T_MAX / sizeof(Py_UNICODE) - 1) {
-                PyErr_NoMemory();
-                return NULL;
-            }
-            _PyUnicode_WSTR(unicode) = (Py_UNICODE *) PyObject_MALLOC(sizeof(Py_UNICODE) *
-                                                  (_PyUnicode_LENGTH(unicode) + 1));
-            if (!_PyUnicode_WSTR(unicode)) {
-                PyErr_NoMemory();
-                return NULL;
-            }
-            if (!PyUnicode_IS_COMPACT_ASCII(unicode))
-                _PyUnicode_WSTR_LENGTH(unicode) = _PyUnicode_LENGTH(unicode);
-            w = _PyUnicode_WSTR(unicode);
-            wchar_end = w + _PyUnicode_LENGTH(unicode);
-
-            if (PyUnicode_KIND(unicode) == PyUnicode_1BYTE_KIND) {
-                one_byte = PyUnicode_1BYTE_DATA(unicode);
-                for (; w < wchar_end; ++one_byte, ++w)
-                    *w = *one_byte;
-                /* null-terminate the wstr */
-                *w = 0;
-            }
-            else if (PyUnicode_KIND(unicode) == PyUnicode_2BYTE_KIND) {
-#if Py_UNICODE_SIZE == 4
-                two_bytes = PyUnicode_2BYTE_DATA(unicode);
-                for (; w < wchar_end; ++two_bytes, ++w)
-                    *w = *two_bytes;
-                /* null-terminate the wstr */
-                *w = 0;
-#else
-                /* sizeof(Py_UNICODE) == 2 */
-                PyObject_FREE(_PyUnicode_WSTR(unicode));
-                _PyUnicode_WSTR(unicode) = NULL;
-                Py_FatalError("Impossible unicode object state, wstr "
-                              "and str should share memory already.");
-                return NULL;
-#endif
-            }
-            else {
-                assert(0 && "This should never happen.");
-            }
-        }
+        _PyUnicode_WSTR(unicode) = w;
+        if (!PyUnicode_IS_COMPACT_ASCII(unicode))
+            _PyUnicode_WSTR_LENGTH(unicode) = len;
     }
     if (size != NULL)
         *size = PyUnicode_WSTR_LENGTH(unicode);
@@ -8827,6 +8789,17 @@ PyUnicode_Count(PyObject *str,
 
     kind1 = PyUnicode_KIND(str_obj);
     kind2 = PyUnicode_KIND(sub_obj);
+    if (kind2 > kind1 && unicode_mixed_widths) {
+        /* Python 2: the substring may be stored wider than needed */
+        PyObject *narrow = unicode_smallest_width(sub_obj);
+        Py_DECREF(sub_obj);
+        if (narrow == NULL) {
+            Py_DECREF(str_obj);
+            return -1;
+        }
+        sub_obj = narrow;
+        kind2 = PyUnicode_KIND(sub_obj);
+    }
     kind = kind1;
     buf1 = PyUnicode_DATA(str_obj);
     buf2 = PyUnicode_DATA(sub_obj);
@@ -9899,9 +9872,22 @@ replace(PyObject *self, PyObject *str1,
 
     maxchar = PyUnicode_MAX_CHAR_VALUE(self);
     maxchar_str1 = PyUnicode_MAX_CHAR_VALUE(str1);
-    if (maxchar < maxchar_str1)
-        /* substring too wide to be present */
+    if (maxchar < maxchar_str1) {
+        /* substring too wide to be present; Python 2: unless it is stored
+           wider than needed */
+        if (unicode_mixed_widths) {
+            PyObject *narrow = unicode_smallest_width(str1);
+            if (narrow == NULL)
+                goto error;
+            if (PyUnicode_MAX_CHAR_VALUE(narrow) <= maxchar) {
+                u = replace(self, narrow, str2, maxcount);
+                Py_DECREF(narrow);
+                return u;
+            }
+            Py_DECREF(narrow);
+        }
         goto nothing;
+    }
     maxchar_str2 = PyUnicode_MAX_CHAR_VALUE(str2);
     /* Replacing str1 with str2 may cause a maxchar reduction in the
        result string. */
@@ -10349,8 +10335,13 @@ unicode_compare_eq(PyObject *str1, PyObject *str2)
     if (PyUnicode_GET_LENGTH(str2) != len)
         return 0;
     kind = PyUnicode_KIND(str1);
-    if (PyUnicode_KIND(str2) != kind)
-        return 0;
+    if (PyUnicode_KIND(str2) != kind) {
+        /* Python 2: different widths mean different strings, unless a
+           string may be stored wider than needed */
+        if (!unicode_mixed_widths)
+            return 0;
+        return unicode_compare(str1, str2) == 0;
+    }
     data1 = PyUnicode_DATA(str1);
     data2 = PyUnicode_DATA(str2);
 
@@ -10574,6 +10565,17 @@ PyUnicode_Contains(PyObject *container, PyObject *element)
 
     kind1 = PyUnicode_KIND(str);
     kind2 = PyUnicode_KIND(sub);
+    if (kind2 > kind1 && unicode_mixed_widths) {
+        /* Python 2: the substring may be stored wider than needed */
+        PyObject *narrow = unicode_smallest_width(sub);
+        Py_DECREF(sub);
+        if (narrow == NULL) {
+            Py_DECREF(str);
+            return -1;
+        }
+        sub = narrow;
+        kind2 = PyUnicode_KIND(sub);
+    }
     buf1 = PyUnicode_DATA(str);
     buf2 = PyUnicode_DATA(sub);
     if (kind2 != kind1) {
@@ -10787,6 +10789,15 @@ unicode_count(PyObject *self, PyObject *args)
 
     kind1 = PyUnicode_KIND(self);
     kind2 = PyUnicode_KIND(substring);
+    if (kind2 > kind1 && unicode_mixed_widths) {
+        /* Python 2: the substring may be stored wider than needed */
+        PyObject *narrow = unicode_smallest_width(substring);
+        Py_DECREF(substring);
+        if (narrow == NULL)
+            return NULL;
+        substring = narrow;
+        kind2 = PyUnicode_KIND(substring);
+    }
     if (kind2 > kind1) {
         Py_DECREF(substring);
         return PyInt_FromLong(0);
@@ -13053,6 +13064,10 @@ unicode__sizeof__(PyObject *v)
                 size += e->utf8_length + 1;
             if (e != NULL && e->wstr != NULL)
                 size += (e->wstr_length + 1) * sizeof(Py_UNICODE);
+            /* with sidedata, the data above is in the extras and wstr
+               holds the Py_UNICODE buffer */
+            if (e != NULL && _PyUnicode_STATE(v).sidedata)
+                size += (e->wstr_length + 1) * sizeof(Py_UNICODE);
         }
     }
     /* If the wstr pointer is present, account for it unless it is shared
@@ -14286,6 +14301,7 @@ unicode_subtype_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
     _PyUnicode_STATE(self).ascii = _PyUnicode_STATE(unicode).ascii;
     _PyUnicode_STATE(self).ready = 1;
     _PyUnicode_STATE(self).extras = 0;
+    _PyUnicode_STATE(self).sidedata = 0;
     _PyUnicode_WSTR(self) = NULL;
 
     /* Python 2: the characters go into wstr.  utf8 and wchar_t share them or
