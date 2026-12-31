@@ -1709,7 +1709,9 @@ class CAPITest(unittest.TestCase):
             pythonapi, py_object, sizeof,
             c_int, c_long, c_longlong, c_ssize_t,
             c_uint, c_ulong, c_ulonglong, c_size_t, c_void_p)
-        # Tauthon: call the function by its own name, as in Python 3
+        # Tauthon: call the function by its own name, as in Python 3.  The name
+        # that extensions compiled for Python 2.7 use would enter Python 2.7
+        # ABI mode for good (see test_abi27_new_strings_written).
         _PyUnicode_FromFormat = pythonapi.PyUnicode_FromFormat
         _PyUnicode_FromFormat.argtypes = (c_char_p,)
         _PyUnicode_FromFormat.restype = py_object
@@ -2210,6 +2212,181 @@ class CAPITest(unittest.TestCase):
         script_helper.assert_python_ok('-c', code)
 
     @test_support.cpython_only
+    def test_abi27_detection(self):
+        # Tauthon: Py_InitModule4() enters Python 2.7 ABI mode for an extension
+        # compiled for Python 2.7 (API version 1013).  PyUnicode_New() then
+        # refuses to make strings.
+        test_support.import_module('ctypes')
+        from test.support import script_helper
+        code = r'''if 1:
+            import sys
+            from ctypes import (pythonapi, py_object, c_char_p, c_void_p,
+                                c_int, c_uint, c_ssize_t, sizeof)
+            new = pythonapi.PyUnicode_New
+            new.restype = py_object
+            new.argtypes = (c_ssize_t, c_uint)
+            new(0, 0)
+            new(3, 127)
+            name = 'Py_InitModule4'
+            if hasattr(sys, 'gettotalrefcount'):
+                name += 'TraceRefs'
+            if sizeof(c_ssize_t) != sizeof(c_int):
+                name += '_64'
+            init = getattr(pythonapi, name)
+            init.restype = c_void_p     # a borrowed reference
+            init.argtypes = (c_char_p, c_void_p, c_char_p, c_void_p, c_int)
+            init('extension27', None, None, None, 1013)
+            new(0, 0)
+            try:
+                new(3, 127)
+            except RuntimeError:
+                pass
+            else:
+                raise AssertionError('not in Python 2.7 ABI mode')
+            '''
+        script_helper.assert_python_ok('-c', code)
+
+    @test_support.cpython_only
+    def test_abi27_first_string(self):
+        # Tauthon: an extension compiled for Python 2.7 can make strings with
+        # the functions of its ABI before it calls Py_InitModule4().
+        # MarkupSafe does, and keeps the Py_UNICODE buffers of strings that its
+        # init function decodes.  So the first such call enters Python 2.7 ABI
+        # mode.
+        test_support.import_module('ctypes')
+        from test.support import script_helper
+        code = r'''if 1:
+            import sys
+            from ctypes import (pythonapi, py_object, c_char_p, c_void_p,
+                                c_uint, c_ssize_t, c_uint16, c_uint32,
+                                POINTER, Structure)
+            new = pythonapi.PyUnicode_New
+            new.restype = py_object
+            new.argtypes = (c_ssize_t, c_uint)
+            new(3, 127)
+            if hasattr(pythonapi, 'PyUnicodeUCS2_DecodeASCII'):
+                decode, unit = pythonapi.PyUnicodeUCS2_DecodeASCII, c_uint16
+            else:
+                decode, unit = pythonapi.PyUnicodeUCS4_DecodeASCII, c_uint32
+            decode.restype = py_object
+            decode.argtypes = (c_char_p, c_ssize_t, c_char_p)
+            s = decode(b'&amp;', 5, None)
+            head = [('ob_refcnt', c_ssize_t), ('ob_type', c_void_p)]
+            if hasattr(sys, 'gettotalrefcount'):
+                head[:0] = [('_ob_next', c_void_p), ('_ob_prev', c_void_p)]
+            class Unicode27(Structure):
+                _fields_ = head + [('length', c_ssize_t),
+                                   ('str', POINTER(unit))]
+            o = Unicode27.from_address(id(s))
+            assert o.length == 5, o.length
+            assert o.str[:6] == [ord(c) for c in u'&amp;'] + [0], o.str[:6]
+            try:
+                new(3, 127)
+            except RuntimeError:
+                pass
+            else:
+                raise AssertionError('not in Python 2.7 ABI mode')
+            '''
+        script_helper.assert_python_ok('-c', code)
+
+    @test_support.cpython_only
+    def test_abi27_new_strings_written(self):
+        # Tauthon: Python 2.7 code may write to the Py_UNICODE representation
+        # of a string that it just got, even if the string has characters above
+        # U+FFFF
+        test_support.import_module('ctypes')
+        from test.support import script_helper
+        code = r'''if 1:
+            import sys, array
+            from ctypes import (pythonapi, py_object, c_char_p, c_void_p,
+                                c_ssize_t, c_uint16, c_uint32, POINTER,
+                                Structure)
+            width = array.array('u').itemsize
+            unit = c_uint16 if width == 2 else c_uint32
+            head = [('ob_refcnt', c_ssize_t), ('ob_type', c_void_p)]
+            if hasattr(sys, 'gettotalrefcount'):
+                head[:0] = [('_ob_next', c_void_p), ('_ob_prev', c_void_p)]
+            class Unicode27(Structure):
+                _fields_ = head + [('length', c_ssize_t),
+                                   ('str', POINTER(unit))]
+            def api(name, *argtypes):
+                f = getattr(pythonapi, 'PyUnicodeUCS%d_%s' % (width, name))
+                f.restype = py_object
+                f.argtypes = argtypes
+                return f
+            from_unicode = api('FromUnicode', POINTER(unit), c_ssize_t)
+            decode = api('DecodeUTF8', c_char_p, c_ssize_t, c_char_p)
+            concat = api('Concat', py_object, py_object)
+            join = api('Join', py_object, py_object)
+            from_format = getattr(pythonapi,
+                                  'PyUnicodeUCS%d_FromFormat' % width)
+            # declare the fixed argument, so that ctypes makes a variadic call
+            from_format.argtypes = (c_char_p,)
+            from_format.restype = py_object
+            for text in (u'abc', u'a\xe9', u'a\u20ac', u'a\U0001f600',
+                         u'a\U0001f600\u20ac' * 3):
+                expected = u'A' + text[1:]
+                if width == 2:
+                    b = text.encode('utf-16-le')
+                    units = [ord(b[i]) | ord(b[i + 1]) << 8
+                             for i in range(0, len(b), 2)]
+                else:
+                    units = [ord(c) for c in text]
+                b = text.encode('utf-8')
+                made = (from_unicode((unit * len(units))(*units), len(units)),
+                        decode(b, len(b), None),
+                        concat(u'a', text[1:]),
+                        join(u'', [u'a', text[1:]]),
+                        from_format(b'a%s', text[1:].encode('utf-8')))
+                for i, s in enumerate(made):
+                    # like an extension that changes the string it just made
+                    Unicode27.from_address(id(s)).str[0] = ord(u'A')
+                    assert s == expected, (text, i, s)
+                    assert len(s) == len(expected), (text, i)
+                    assert hash(s) == hash(expected), (text, i)
+                    assert s[1:] == text[1:], (text, i)
+            '''
+        script_helper.assert_python_ok('-c', code)
+
+    def test_abi27_surrogate_pairs(self):
+        # Tauthon: for an extension compiled for Python 2.7 with a 2-byte
+        # Py_UNICODE, the halves of a surrogate pair from separate strings
+        # become one character where they meet.  With a 4-byte Py_UNICODE they
+        # stay apart.  Both are as in Python 2.7.
+        test_support.import_module('ctypes')
+        from test.support import script_helper
+        code = r'''if 1:
+            import array
+            from ctypes import pythonapi, py_object, c_ssize_t
+            width = array.array('u').itemsize
+            def api(name, *argtypes):
+                f = getattr(pythonapi, 'PyUnicodeUCS%d_%s' % (width, name))
+                f.restype = py_object
+                f.argtypes = argtypes
+                return f
+            join = api('Join', py_object, py_object)
+            concat = api('Concat', py_object, py_object)
+            replace = api('Replace', py_object, py_object, py_object,
+                          c_ssize_t)
+            format = api('Format', py_object, py_object)
+            hi, lo = u'\ud83d', u'\ude00'
+            pair = u'\U0001f600' if width == 2 else hi + lo
+            cases = [
+                (join(u'', [u'a', hi, lo, u'b']), u'a' + pair + u'b'),
+                (join(u'', [u'\u20ac' * 3 + hi, lo]), u'\u20ac' * 3 + pair),
+                (concat(u'a' + hi, lo), u'a' + pair),
+                (concat(u'\U00010348' + hi, lo), u'\U00010348' + pair),
+                (replace(u'x' + lo, u'x', hi, -1), pair),
+                (format(u'%s%s', (hi, lo)), pair),
+                (join(u'', [hi, u'-', lo]), hi + u'-' + lo),
+                (concat(lo, hi), lo + hi),
+                (join(u'', [u'abc', u'd']), u'abcd')]
+            for i, (got, expected) in enumerate(cases):
+                assert got == expected, (i, got, expected)
+            '''
+        script_helper.assert_python_ok('-c', code)
+
+    @test_support.cpython_only
     def test_legacy_keeps_buffer(self):
         # A string filled by Python 2 code keeps its Py_UNICODE buffer as its
         # data even after it becomes ready, so pointers into it stay valid as
@@ -2263,6 +2440,19 @@ class CAPITest(unittest.TestCase):
                 self.assertEqual(GetSize(s), len(units))
                 self.assertEqual(p[:len(units) + 1], units + [0])
                 self.assertEqual(s, expected)
+
+    @test_support.cpython_only
+    def test_py2_macros(self):
+        # Tauthon: PyUnicode_AS_UNICODE() and PyUnicode_GET_SIZE() work in code
+        # that defines PyUnicode_IS_READY() and other PEP 393 names itself for
+        # Python versions before 3.3, as lxml does
+        from _testcapi import unicode_as_unicode_py2
+        class U(unicode):
+            pass
+        for c in (u'a', unichr(0xe9), unichr(0x20ac), unichr(0x1f600)):
+            for n in (1, 10, 1000, 100000):
+                for s in (c * n, u'x' + c * n, U(c * n)):
+                    self.assertEqual(unicode_as_unicode_py2(s), s)
 
 def test_main():
     test_support.run_unittest(__name__)
