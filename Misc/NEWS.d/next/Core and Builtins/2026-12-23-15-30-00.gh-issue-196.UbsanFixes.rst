@@ -1,0 +1,3 @@
+Fix undefined behaviour in the tokenizer after a decoding error and in
+empty bytearray objects, and a read of freed memory in bytearray.join()
+when the iterable clears or resizes the bytearray.
