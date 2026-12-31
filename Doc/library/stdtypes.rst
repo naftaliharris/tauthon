@@ -977,6 +977,10 @@ string functions based on regular expressions.
       >>> '01\t012\t0123\t01234'.expandtabs(4)
       '01  012 0123    01234'
 
+   .. versionchanged:: 2.8
+      For :class:`unicode`, *tabsize* can be given as a keyword argument, as
+      in Python 3.
+
 
 .. method:: str.find(sub[, start[, end]])
 
@@ -1181,6 +1185,10 @@ string functions based on regular expressions.
 
    .. versionadded:: 2.4
 
+   .. versionchanged:: 2.8
+      For :class:`unicode`, *sep* and *maxsplit* can be given as keyword
+      arguments, as in Python 3.
+
 
 .. method:: str.rstrip([chars])
 
@@ -1221,6 +1229,10 @@ string functions based on regular expressions.
 
    For example, ``' 1  2   3  '.split()`` returns ``['1', '2', '3']``, and
    ``'  1  2   3  '.split(None, 1)`` returns ``['1', '2   3  ']``.
+
+   .. versionchanged:: 2.8
+      For :class:`unicode`, *sep* and *maxsplit* can be given as keyword
+      arguments, as in Python 3.
 
 
 .. index::
@@ -1295,6 +1307,9 @@ string functions based on regular expressions.
    .. versionchanged:: 2.7
 
       ``\v`` and ``\f`` added to list of line boundaries.
+
+   .. versionchanged:: 2.8
+      *keepends* can be given as a keyword argument, as in Python 3.
 
 
 .. method:: str.startswith(prefix[, start[, end]])
