@@ -1122,24 +1122,19 @@ class PyUnicodeObjectPtr(PyObjectPtr):
     def proxyval(self, visited):
         # Tauthon stores strings as in PEP 393, with the layout of Python 2.7
         # (see Include/unicodeobject.h).  The characters are in the kind of the
-        # string.  In compact strings they follow the structure, in others they
-        # are at wstr.  If the string is not ready or its characters are in the
-        # extras of unicodeobject.c (state.sidedata), read its Py_UNICODE
-        # buffer at wstr instead.
+        # string.  In compact strings they follow PyASCIIObject, in others they
+        # are at wstr.  Read the Py_UNICODE buffer at wstr instead if the
+        # string is not ready, if its characters are in the extras of
+        # unicodeobject.c (state.sidedata), or if its length is that of the
+        # buffer (state.lenswap).
         ascii = self._gdbval.cast(
             gdb.lookup_type('PyASCIIObject').pointer()).dereference()
         state = ascii['state']
         field_length = long(ascii['length'])
-        if int(state['ready']) and (int(state['compact']) or
-                                    not int(state['sidedata'])):
-            if int(state['compact']) and int(state['ascii']):
+        if (int(state['ready']) and not int(state['lenswap']) and
+                (int(state['compact']) or not int(state['sidedata']))):
+            if int(state['compact']):
                 field_str = ascii.address + 1
-            elif int(state['compact']):
-                compact = self._gdbval.cast(
-                    gdb.lookup_type('PyCompactUnicodeObject').pointer())
-                field_str = compact + 1
-                if int(state['lenswap']):
-                    field_length = long(compact.dereference()['wstr_length'])
             else:
                 field_str = ascii['wstr']
             kind = int(state['kind'])

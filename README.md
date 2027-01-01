@@ -831,7 +831,7 @@ What's new in Tauthon
     ```python
     >>> import sys
     >>> sys.getsizeof(u'a' * 100), sys.getsizeof(u'\u20ac' * 100)
-    (149, 274)
+    (149, 250)
     >>> len(u'\U0001f600'), sys.maxunicode
     (1, 1114111)
     ```

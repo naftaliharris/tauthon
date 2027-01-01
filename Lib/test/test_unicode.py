@@ -183,6 +183,91 @@ class UnicodeTest(
         self.assertRaises(TypeError, u'hello'.translate)
         self.assertRaises(TypeError, u'abababc'.translate, {ord('a'):''})
 
+    def test_contains_operands(self):
+        # Tauthon: "in" uses unicode operands as they are and decodes others
+        # first, like 2.7
+        class U(unicode):
+            pass
+        for text in (u'abc', u'a\xe9c', u'a\u20acc', u'a\U0001f600c'):
+            for container in (text, U(text)):
+                for element in (u'c', U(u'c'), 'c', 'a', buffer('c'), u'',
+                                '', text, U(text)):
+                    self.assertIs(element in container, True)
+                for element in (u'x', U(u'x'), 'x', buffer('ac'),
+                                text + u'x'):
+                    self.assertIs(element in container, False)
+                self.assertRaises(UnicodeDecodeError, container.__contains__,
+                                  '\xe9')
+                for element in (1, None, [u'a'], bytearray('c')):
+                    self.assertRaises(TypeError, container.__contains__,
+                                      element)
+        self.assertIs(u'b' in 'abc', True)
+        self.assertIs(U(u'b') in 'abc', True)
+        self.assertRaises(UnicodeDecodeError, '\xe9'.__contains__, u'a')
+
+    def test_search_kinds(self):
+        # Tauthon: searches across the widths of PEP 393, for one character,
+        # a wider substring and one longer than the string (issue #23573)
+        class U(unicode):
+            pass
+        def parts(text, sub):
+            out, start, i = [], 0, 0
+            while i <= len(text) - len(sub):
+                if text[i:i + len(sub)] == sub:
+                    out.append(text[start:i])
+                    i += len(sub)
+                    start = i
+                else:
+                    i += 1
+            return out + [text[start:]]
+        for text in (u'abc,d,e', u'\xe9b,\u20ac,e', u'\U0001f600,\u20ac,e'):
+            for sub in (u',', u'e', u'\xe9', u'\u20ac', u'\U0001f600', u'x',
+                        u',e', u'\u20ac,', u'\U0001f601', text + u'x'):
+                expected = parts(text, sub)
+                found = len(expected) > 1
+                first = len(expected[0]) if found else -1
+                last = len(text) - len(expected[-1]) - len(sub)
+                self.assertEqual(text.find(sub), first)
+                self.assertEqual(text.index(sub) if found else -1, first)
+                self.assertEqual(text.rfind(sub), last if found else -1)
+                self.assertEqual(sub in text, found)
+                self.assertEqual(text.count(sub), len(expected) - 1)
+                self.assertEqual(text.split(sub), expected)
+                self.assertEqual(text.rsplit(sub), expected)
+                self.assertEqual(text.partition(sub),
+                                 (expected[0], sub, sub.join(expected[1:]))
+                                 if found else (text, u'', u''))
+                self.assertEqual(text.rpartition(sub),
+                                 (sub.join(expected[:-1]), sub, expected[-1])
+                                 if found else (u'', u'', text))
+                self.assertEqual(text.replace(sub, u'#'), u'#'.join(expected))
+                for got in (U(text).split(sub), U(text).rsplit(sub)):
+                    self.assertEqual(got, expected)
+                    for part in got:
+                        self.assertIs(type(part), unicode)
+            self.assertEqual(text.find(u'e', 1, 3), -1)
+            self.assertEqual(text.find(u',', 0, text.index(u',')), -1)
+            self.assertEqual(text.count(u',', len(text) - 1), 0)
+            self.assertEqual(text.count(u'e', len(text) - 1), 1)
+            self.assertEqual(text.rfind(u'e', 0, -1), -1)
+
+    def test_search_long_kinds(self):
+        # Tauthon: a substring too long for the buffer on the stack that is
+        # used to widen it to the width of the string searched
+        for n in (31, 32, 33, 100):
+            for c in (u'\u20ac', u'\U0001f600'):
+                text = c + u'a' * n + u'\xe9' + c
+                sub = u'a' * n + u'\xe9'
+                self.assertEqual(text.find(sub), 1)
+                self.assertEqual(text.rfind(sub), 1)
+                self.assertEqual(text.count(sub), 1)
+                self.assertIn(sub, text)
+                self.assertEqual(text.split(sub), [c, c])
+                self.assertEqual(text.rsplit(sub), [c, c])
+                self.assertEqual(text.partition(sub), (c, sub, c))
+                self.assertEqual(text.rpartition(sub), (c, sub, c))
+                self.assertEqual(text.find(sub + u'a'), -1)
+
     def test_split(self):
         string_tests.CommonTest.test_split(self)
 
@@ -197,6 +282,18 @@ class UnicodeTest(
         self.assertEqual(u'a-b-c'.rsplit(sep=u'-', maxsplit=1), [u'a-b', u'c'])
         self.assertEqual(u'a\nb'.splitlines(keepends=True), [u'a\n', u'b'])
         self.assertEqual(u'a\tb'.expandtabs(tabsize=2), u'a b')
+
+    def test_join_kinds(self):
+        # Tauthon: join() widens the separator and the items to the width of
+        # the result
+        items = [u'a', u'\xe9', u'\u20ac', u'\U0001f600', u'', u'bc' * 20]
+        for sep in (u'', u',', u'\xe9', u'\u20ac', u'\U0001f600', u'-' * 40):
+            for n in range(len(items) + 1):
+                for parts in (items[:n], items[n:], items[n:] + items[:n]):
+                    expected = u''
+                    for i, part in enumerate(parts):
+                        expected += (sep if i else u'') + part
+                    self.assertEqual(sep.join(parts), expected)
 
     def test_join(self):
         string_tests.MixinStrUnicodeUserStringTest.test_join(self)
@@ -1667,27 +1764,18 @@ class UnicodeTest(
         # when a string allocation fails with a MemoryError.
         # This used to crash the interpreter,
         # or leak references when the number was smaller.
-        # Tauthon: test each width of PEP 393, as in CPython 3.3.
-        if struct.calcsize('P') == 8:
-            # 64 bits pointers
-            ascii_struct_size = 48
-            compact_struct_size = 72
-        else:
-            # 32 bits pointers
-            ascii_struct_size = 24
-            compact_struct_size = 36
+        # Tauthon: test each width of PEP 393, as in CPython 3.3.  The
+        # characters follow the fields of PyASCIIObject (see test_sys).
+        struct_size = test_support.calcobjsize("PPli")
 
         for char in (u'a', u'\xe9', u'\u20ac', u'\U0010ffff'):
             code = ord(char)
             if code < 0x100:
                 char_size = 1  # sizeof(Py_UCS1)
-                struct_size = ascii_struct_size
             elif code < 0x10000:
                 char_size = 2  # sizeof(Py_UCS2)
-                struct_size = compact_struct_size
             else:
                 char_size = 4  # sizeof(Py_UCS4)
-                struct_size = compact_struct_size
             # Note: sys.maxsize is half of the actual max allocation because of
             # the signedness of Py_ssize_t. Strings of maxlen-1 should in principle
             # be allocatable, given enough memory.
@@ -2341,6 +2429,81 @@ class CAPITest(unittest.TestCase):
                 pass
             else:
                 raise AssertionError('not in Python 2.7 ABI mode')
+            '''
+        script_helper.assert_python_ok('-c', code)
+
+    @test_support.cpython_only
+    def test_as_kind(self):
+        # Tauthon: _PyUnicode_AsKind() stays exported, as in CPython 3.3
+        # to 3.8
+        ctypes = test_support.import_module('ctypes')
+        as_kind = ctypes.pythonapi._PyUnicode_AsKind
+        as_kind.restype = ctypes.c_void_p
+        as_kind.argtypes = [ctypes.py_object, ctypes.c_uint]
+        free = ctypes.pythonapi.PyMem_Free
+        free.argtypes = [ctypes.c_void_p]
+        for text, kinds in ((u'ab', (2, 4)), (u'a\xe9', (2, 4)),
+                            (u'a\u20ac', (4,))):
+            for kind, unit in ((2, ctypes.c_uint16), (4, ctypes.c_uint32)):
+                if kind not in kinds:
+                    continue
+                buf = as_kind(text, kind)
+                self.assertEqual((unit * len(text)).from_address(buf)[:],
+                                 [ord(c) for c in text])
+                free(buf)
+        for text, kind in ((u'ab', 1), (u'a\u20ac', 2), (u'a\U0001f600', 4),
+                           (u'ab', 3)):
+            self.assertRaises(SystemError, as_kind, text, kind)
+        # in Python 2.7 ABI mode new strings are stored wider than their
+        # characters need
+        from test.support import script_helper
+        code = r'''if 1:
+            import ctypes, _testcapi
+            as_kind = ctypes.pythonapi._PyUnicode_AsKind
+            as_kind.restype = ctypes.c_void_p
+            as_kind.argtypes = [ctypes.py_object, ctypes.c_uint]
+            _testcapi.unicode_enter_abi27()
+            buf = as_kind(u''.join([u'a', u'b']), 2)
+            assert (ctypes.c_uint16 * 2).from_address(buf)[:] == [97, 98]
+            ctypes.pythonapi.PyMem_Free.argtypes = [ctypes.c_void_p]
+            ctypes.pythonapi.PyMem_Free(buf)
+            '''
+        script_helper.assert_python_ok('-c', code)
+
+    @test_support.cpython_only
+    def test_abi27_wide_search(self):
+        # Tauthon: in Python 2.7 ABI mode new strings are stored in the width
+        # of Py_UNICODE.  They must still be found in older, narrower strings.
+        from test.support import script_helper
+        code = r'''if 1:
+            import _testcapi
+            text = u'abc,d,e\xe9,' * 2
+            _testcapi.unicode_enter_abi27()
+            for piece, first in ((u',', 3), (u'd,', 4), (u'e', 6),
+                                 (u'\xe9', 7), (u'\xe9,', 7)):
+                sub = u''.join([u'', piece])
+                assert sub in text, piece
+                assert text.find(sub) == first, piece
+                assert text.rfind(sub) == text.rfind(piece) > first, piece
+                assert text.count(sub) == 2 * text[:9].count(piece), piece
+                assert text.split(sub) == text.split(piece), piece
+                assert text.rsplit(sub) == text.rsplit(piece), piece
+                assert text.partition(sub) == text.partition(piece), piece
+                assert text.rpartition(sub) == text.rpartition(piece), piece
+                assert text.replace(sub, u'#') == text.replace(piece, u'#')
+            wide = u''.join([u'', u','])
+            assert wide.join([u'a', u'\xe9']) == u'a,\xe9'
+            assert u'-'.join([wide, u'a', u'\u20ac']) == u',-a-\u20ac'
+            sub = u''.join([u'', u'\xe9,a'])
+            assert text.find(sub) == text.rfind(sub) == 7
+            assert text.count(sub) == 1 and len(text.split(sub)) == 2
+            for piece in (u'x', u'\u20ac', u'\U0001f600', u'd,e\xe9,abd',
+                          text + u'x'):
+                sub = u''.join([u'', piece])
+                assert sub not in text and text.find(sub) == -1, piece
+                assert text.count(sub) == 0, piece
+                assert text.split(sub) == [text], piece
+                assert text.partition(sub) == (text, u'', u''), piece
             '''
         script_helper.assert_python_ok('-c', code)
 

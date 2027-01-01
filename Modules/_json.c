@@ -78,7 +78,7 @@ static PyMemberDef encoder_members[] = {
     {NULL}
 };
 
-static Py_ssize_t
+Py_LOCAL_INLINE(Py_ssize_t)
 ascii_escape_char(Py_UCS4 c, char *output, Py_ssize_t chars);
 static PyObject *
 ascii_escape_unicode(PyObject *pystr);
@@ -148,7 +148,7 @@ _convertPyInt_FromSsize_t(Py_ssize_t *size_ptr)
     return PyInt_FromSsize_t(*size_ptr);
 }
 
-static Py_ssize_t
+Py_LOCAL_INLINE(Py_ssize_t)
 ascii_escape_char(Py_UCS4 c, char *output, Py_ssize_t chars)
 {
     /* Escape unicode code point c to ASCII escape sequences
@@ -184,6 +184,17 @@ ascii_escape_char(Py_UCS4 c, char *output, Py_ssize_t chars)
     }
     return chars;
 }
+
+/* Tauthon: escape the characters of type TYPE in input_unicode, starting at i,
+   while output has room for the longest escape and the closing quote */
+#define ESCAPE_CHARS(TYPE)                                                  \
+    for (; i < input_chars && output_size - chars > MAX_EXPANSION; i++) { \
+        Py_UCS4 c = ((const TYPE *)input_unicode)[i];                       \
+        if (S_CHAR(c))                                                      \
+            output[chars++] = (char)c;                                      \
+        else                                                                \
+            chars = ascii_escape_char(c, output, chars);                    \
+    }
 
 static PyObject *
 ascii_escape_unicode(PyObject *pystr)
@@ -227,30 +238,36 @@ ascii_escape_unicode(PyObject *pystr)
     output = PyString_AS_STRING(rval);
     chars = 0;
     output[chars++] = '"';
-    for (i = 0; i < input_chars; i++) {
-        Py_UCS4 c = PyUnicode_READ(kind, input_unicode, i);
-        if (S_CHAR(c)) {
-            output[chars++] = (char)c;
+    i = 0;
+    for (;;) {
+        /* Tauthon: one loop per kind, which saves a PyUnicode_READ() for each
+           character */
+        switch (kind) {
+        case PyUnicode_1BYTE_KIND:
+            ESCAPE_CHARS(Py_UCS1);
+            break;
+        case PyUnicode_2BYTE_KIND:
+            ESCAPE_CHARS(Py_UCS2);
+            break;
+        default:
+            ESCAPE_CHARS(Py_UCS4);
         }
-        else {
-            chars = ascii_escape_char(c, output, chars);
+        if (i == input_chars)
+            break;
+        if (output_size == PY_SSIZE_T_MAX) {
+            Py_DECREF(rval);
+            PyErr_NoMemory();
+            return NULL;
         }
-        if (output_size - chars < (1 + MAX_EXPANSION)) {
-            if (output_size == PY_SSIZE_T_MAX) {
-                Py_DECREF(rval);
-                PyErr_NoMemory();
-                return NULL;
-            }
-            /* There's more than four, so let's resize by a lot */
-            if (PY_SSIZE_T_MAX / 2 >= output_size && output_size * 2 < max_output_size)
-                output_size *= 2;
-            else
-                output_size = max_output_size;
-            if (_PyString_Resize(&rval, output_size) == -1) {
-                return NULL;
-            }
-            output = PyString_AS_STRING(rval);
+        /* There's more than four, so let's resize by a lot */
+        if (PY_SSIZE_T_MAX / 2 >= output_size && output_size * 2 < max_output_size)
+            output_size *= 2;
+        else
+            output_size = max_output_size;
+        if (_PyString_Resize(&rval, output_size) == -1) {
+            return NULL;
         }
+        output = PyString_AS_STRING(rval);
     }
     output[chars++] = '"';
     if (_PyString_Resize(&rval, chars) == -1) {
@@ -384,24 +401,6 @@ raise_errmsg(char *msg, PyObject *s, Py_ssize_t end)
 }
 
 static PyObject *
-join_list_unicode(PyObject *lst)
-{
-    /* return u''.join(lst) */
-    static PyObject *joinfn = NULL;
-    if (joinfn == NULL) {
-        PyObject *ustr = PyUnicode_FromUnicode(NULL, 0);
-        if (ustr == NULL)
-            return NULL;
-
-        joinfn = PyObject_GetAttrString(ustr, "join");
-        Py_DECREF(ustr);
-        if (joinfn == NULL)
-            return NULL;
-    }
-    return PyObject_CallFunctionObjArgs(joinfn, lst, NULL);
-}
-
-static PyObject *
 _build_rval_index_tuple(PyObject *rval, Py_ssize_t idx) {
     /* return (rval, idx) tuple, stealing reference to rval */
     PyObject *tpl;
@@ -445,10 +444,10 @@ scanstring_str(PyObject *pystr, Py_ssize_t end, char *encoding, int strict, Py_s
     Py_ssize_t begin = end - 1;
     Py_ssize_t next;
     char *buf = PyString_AS_STRING(pystr);
-    PyObject *chunks = PyList_New(0);
-    if (chunks == NULL) {
-        goto bail;
-    }
+    _PyUnicodeWriter writer;
+
+    _PyUnicodeWriter_Init(&writer);
+    writer.overallocate = 1;
     if (end < 0 || len <= end) {
         PyErr_SetString(PyExc_ValueError, "end is out of bounds");
         goto bail;
@@ -456,33 +455,33 @@ scanstring_str(PyObject *pystr, Py_ssize_t end, char *encoding, int strict, Py_s
     while (1) {
         /* Find the end of the string or the next escape */
         Py_UCS4 c = 0;
-        PyObject *chunk = NULL;
         for (next = end; next < len; next++) {
             c = (unsigned char)buf[next];
             if (c == '"' || c == '\\') {
                 break;
             }
-            else if (strict && c <= 0x1f) {
+            else if (c <= 0x1f && strict) {
                 raise_errmsg("Invalid control character at", pystr, next);
                 goto bail;
             }
         }
-        if (!(c == '"' || c == '\\')) {
+        if (c != '"' && c != '\\') {
             raise_errmsg("Unterminated string starting at", pystr, begin);
             goto bail;
         }
         /* Pick up this chunk if it's not zero length */
         if (next != end) {
-            PyObject *strchunk = PyString_FromStringAndSize(&buf[end], next - end);
-            if (strchunk == NULL) {
-                goto bail;
-            }
-            chunk = PyUnicode_FromEncodedObject(strchunk, encoding, NULL);
-            Py_DECREF(strchunk);
+            PyObject *chunk = PyUnicode_Decode(&buf[end], next - end,
+                                               encoding, NULL);
             if (chunk == NULL) {
                 goto bail;
             }
-            if (PyList_Append(chunks, chunk)) {
+            if (c == '"' && writer.buffer == NULL) {
+                /* the string has no escapes, so this is all of it */
+                *next_end_ptr = next + 1;
+                return chunk;
+            }
+            if (_PyUnicodeWriter_WriteStr(&writer, chunk) < 0) {
                 Py_DECREF(chunk);
                 goto bail;
             }
@@ -575,27 +574,18 @@ scanstring_str(PyObject *pystr, Py_ssize_t end, char *encoding, int strict, Py_s
                     end -= 6;
             }
         }
-        chunk = PyUnicode_FromOrdinal(c);
-        if (chunk == NULL) {
+        if (_PyUnicodeWriter_WriteChar(&writer, c) < 0) {
             goto bail;
         }
-        if (PyList_Append(chunks, chunk)) {
-            Py_DECREF(chunk);
-            goto bail;
-        }
-        Py_DECREF(chunk);
     }
 
-    rval = join_list_unicode(chunks);
-    if (rval == NULL) {
-        goto bail;
-    }
-    Py_CLEAR(chunks);
+    rval = _PyUnicodeWriter_Finish(&writer);
     *next_end_ptr = end;
     return rval;
+
 bail:
     *next_end_ptr = -1;
-    Py_XDECREF(chunks);
+    _PyUnicodeWriter_Dealloc(&writer);
     return NULL;
 }
 
@@ -617,10 +607,10 @@ scanstring_unicode(PyObject *pystr, Py_ssize_t end, int strict, Py_ssize_t *next
     Py_ssize_t next;
     int kind = PyUnicode_KIND(pystr);
     const void *buf = PyUnicode_DATA(pystr);
-    PyObject *chunks = PyList_New(0);
-    if (chunks == NULL) {
-        goto bail;
-    }
+    _PyUnicodeWriter writer;
+
+    _PyUnicodeWriter_Init(&writer);
+    writer.overallocate = 1;
     if (end < 0 || len <= end) {
         PyErr_SetString(PyExc_ValueError, "end is out of bounds");
         goto bail;
@@ -628,32 +618,37 @@ scanstring_unicode(PyObject *pystr, Py_ssize_t end, int strict, Py_ssize_t *next
     while (1) {
         /* Find the end of the string or the next escape */
         Py_UCS4 c = 0;
-        PyObject *chunk = NULL;
         for (next = end; next < len; next++) {
             c = PyUnicode_READ(kind, buf, next);
             if (c == '"' || c == '\\') {
                 break;
             }
-            else if (strict && c <= 0x1f) {
+            else if (c <= 0x1f && strict) {
                 raise_errmsg("Invalid control character at", pystr, next);
                 goto bail;
             }
         }
-        if (!(c == '"' || c == '\\')) {
+        if (c == '"') {
+            /* Fast path for simple case. */
+            if (writer.buffer == NULL) {
+                rval = PyUnicode_Substring(pystr, end, next);
+                if (rval == NULL) {
+                    goto bail;
+                }
+                *next_end_ptr = next + 1;
+                return rval;
+            }
+        }
+        else if (c != '\\') {
             raise_errmsg("Unterminated string starting at", pystr, begin);
             goto bail;
         }
+
         /* Pick up this chunk if it's not zero length */
         if (next != end) {
-            chunk = PyUnicode_Substring(pystr, end, next);
-            if (chunk == NULL) {
+            if (_PyUnicodeWriter_WriteSubstring(&writer, pystr, end, next) < 0) {
                 goto bail;
             }
-            if (PyList_Append(chunks, chunk)) {
-                Py_DECREF(chunk);
-                goto bail;
-            }
-            Py_DECREF(chunk);
         }
         next++;
         if (c == '"') {
@@ -741,27 +736,18 @@ scanstring_unicode(PyObject *pystr, Py_ssize_t end, int strict, Py_ssize_t *next
                     end -= 6;
             }
         }
-        chunk = PyUnicode_FromOrdinal(c);
-        if (chunk == NULL) {
+        if (_PyUnicodeWriter_WriteChar(&writer, c) < 0) {
             goto bail;
         }
-        if (PyList_Append(chunks, chunk)) {
-            Py_DECREF(chunk);
-            goto bail;
-        }
-        Py_DECREF(chunk);
     }
 
-    rval = join_list_unicode(chunks);
-    if (rval == NULL) {
-        goto bail;
-    }
-    Py_DECREF(chunks);
+    rval = _PyUnicodeWriter_Finish(&writer);
     *next_end_ptr = end;
     return rval;
+
 bail:
     *next_end_ptr = -1;
-    Py_XDECREF(chunks);
+    _PyUnicodeWriter_Dealloc(&writer);
     return NULL;
 }
 

@@ -148,6 +148,20 @@ class TestScanstring(object):
         self.assertRaises(UnicodeDecodeError,
                           self.json.encoder.encode_basestring_ascii, b"xx\xff")
 
+    def test_str_chunks(self):
+        # a str: the text between escapes is decoded with its encoding
+        scanstring = self.json.decoder.scanstring
+        for text, encoding, expected in [
+                ('"caf\xc3\xa9"', 'utf-8', u'caf\xe9'),
+                ('"caf\xc3\xa9 \\u20ac\\n\xc3\xa9"', 'utf-8',
+                 u'caf\xe9 \u20ac\n\xe9'),
+                ('"\\ud834\\udd20 \xc3\xa9\\t"', 'utf-8',
+                 u'\U0001d120 \xe9\t'),
+                ('"\xe9\\"\xe9"', 'latin-1', u'\xe9"\xe9'),
+                ('""', 'utf-8', u'')]:
+            self.assertEqual(scanstring(text, 1, encoding, True),
+                             (expected, len(text)))
+
     def test_overflow(self):
         with self.assertRaises(OverflowError):
             self.json.decoder.scanstring(b"xxx", sys.maxsize+1)

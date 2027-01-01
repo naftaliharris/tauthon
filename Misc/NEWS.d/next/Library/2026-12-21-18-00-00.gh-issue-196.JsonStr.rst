@@ -1,0 +1,3 @@
+The :mod:`json` scanner now uses the Unicode writer for a ``str`` too, so
+:func:`json.loads` no longer creates a string for every escape and every piece
+of text in between.
