@@ -12,7 +12,6 @@ http://www.egenix.com/files/python/unicode-proposal.txt).
 
 Copyright (c) Corporation for National Research Initiatives.
 
-
  Original header:
  --------------------------------------------------------------------
 
@@ -142,9 +141,7 @@ typedef unsigned short Py_UCS2;
 
 typedef unsigned char Py_UCS1;
 
-#ifndef Py_LIMITED_API
 typedef PY_UNICODE_TYPE Py_UNICODE;
-#endif
 
 /* --- Internal Unicode Operations ---------------------------------------- */
 
@@ -154,7 +151,6 @@ typedef PY_UNICODE_TYPE Py_UNICODE;
    _Py_ascii_whitespace (see below) with an inlined check.
 
  */
-#ifndef Py_LIMITED_API
 #define Py_UNICODE_ISSPACE(ch) \
     ((ch) < 128U ? _Py_ascii_whitespace[(ch)] : _PyUnicode_IsWhitespace(ch))
 
@@ -212,15 +208,11 @@ typedef PY_UNICODE_TYPE Py_UNICODE;
      ((*(PyUnicode_AS_UNICODE(string) + (offset) + PyUnicode_GET_SIZE(substring)-1) == *(PyUnicode_AS_UNICODE(substring) + PyUnicode_GET_SIZE(substring)-1))) && \
      !memcmp(PyUnicode_AS_UNICODE(string) + (offset), PyUnicode_AS_UNICODE(substring), PyUnicode_GET_SIZE(substring)*sizeof(Py_UNICODE)))
 
-#endif /* Py_LIMITED_API */
-
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 /* --- Unicode Type ------------------------------------------------------- */
-
-#ifndef Py_LIMITED_API
 
 /* ASCII-only strings created through PyUnicode_New use the PyASCIIObject
    structure. state.ascii and state.compact are set, and the data
@@ -421,7 +413,6 @@ typedef struct {
     long hash;                  /* Hash value; -1 if not set */
     PyObject *defenc;           /* The state, NULL if not ready */
 } PyUnicodeObject;
-#endif
 
 PyAPI_DATA(PyTypeObject) PyUnicode_Type;
 
@@ -430,7 +421,6 @@ PyAPI_DATA(PyTypeObject) PyUnicode_Type;
 #define PyUnicode_CheckExact(op) (Py_TYPE(op) == &PyUnicode_Type)
 
 /* Fast access macros */
-#ifndef Py_LIMITED_API
 
 /* Python 2: true if wstr holds the Py_UNICODE representation.  A ready legacy
    string keeps its characters there (see PyASCIIObject).
@@ -527,7 +517,6 @@ PyAPI_FUNC(int) _PyUnicode_Modifiable(PyObject *unicode);
 
 #define PyUnicode_AS_DATA(op) \
     ((const char *)(PyUnicode_AS_UNICODE(op)))
-
 
 /* --- Flexible String Representation Helper Macros (PEP 393) -------------- */
 
@@ -664,7 +653,6 @@ enum PyUnicode_Kind {
      _PyUnicode_SWAPPED_LENGTH(op) :            \
      ((PyASCIIObject *)(op))->length)
 
-
 /* Fast check to determine whether an object is ready. */
 
 #define PyUnicode_IS_READY(op) (((PyASCIIObject*)op)->state.ready)
@@ -691,8 +679,6 @@ enum PyUnicode_Kind {
         (0xffffU) :                                                     \
         (0x10ffffU)))))
 
-#endif
-
 /* --- Constants ---------------------------------------------------------- */
 
 /* This Unicode character will be used as replacement character during
@@ -709,12 +695,10 @@ enum PyUnicode_Kind {
 /* With PEP 393, this is the recommended way to allocate a new unicode object.
    This function will allocate the object and its buffer in a single memory
    block.  Objects created using this function are not resizable. */
-#ifndef Py_LIMITED_API
 PyAPI_FUNC(PyObject*) PyUnicode_New(
     Py_ssize_t size,            /* Number of code points in the new string */
     Py_UCS4 maxchar             /* maximum code point value in the string */
     );
-#endif
 
 /* Initializes the canonical string representation from the deprecated
    wstr/Py_UNICODE representation. This function is used to convert Unicode
@@ -723,18 +707,14 @@ PyAPI_FUNC(PyObject*) PyUnicode_New(
 
    Don't call this function directly, use the public PyUnicode_READY() macro
    instead. */
-#ifndef Py_LIMITED_API
 PyAPI_FUNC(int) _PyUnicode_Ready(
     PyObject *unicode           /* Unicode object */
     );
-#endif
 
 /* Get a copy of a Unicode string. */
-#ifndef Py_LIMITED_API
 PyAPI_FUNC(PyObject*) _PyUnicode_Copy(
     PyObject *unicode
     );
-#endif
 
 /* Copy character from one unicode object into another, this function performs
    character conversion when necessary and falls back to memcpy() if possible.
@@ -754,7 +734,6 @@ PyAPI_FUNC(PyObject*) _PyUnicode_Copy(
 
    Note: The function doesn't write a terminating null character.
    */
-#ifndef Py_LIMITED_API
 PyAPI_FUNC(Py_ssize_t) PyUnicode_CopyCharacters(
     PyObject *to,
     Py_ssize_t to_start,
@@ -773,9 +752,7 @@ PyAPI_FUNC(void) _PyUnicode_FastCopyCharacters(
     Py_ssize_t from_start,
     Py_ssize_t how_many
     );
-#endif
 
-#ifndef Py_LIMITED_API
 /* Fill a string with a character: write fill_char into
    unicode[start:start+length].
 
@@ -799,7 +776,6 @@ PyAPI_FUNC(void) _PyUnicode_FastFill(
     Py_ssize_t length,
     Py_UCS4 fill_char
     );
-#endif
 
 /* Create a Unicode Object from the Py_UNICODE buffer u of the given
    size.
@@ -811,12 +787,10 @@ PyAPI_FUNC(void) _PyUnicode_FastFill(
 
    The buffer is copied into the new object. */
 
-#ifndef Py_LIMITED_API
 PyAPI_FUNC(PyObject*) PyUnicode_FromUnicode(
     const Py_UNICODE *u,        /* Unicode buffer */
     Py_ssize_t size             /* size of buffer */
     );
-#endif
 
 /* Similar to PyUnicode_FromUnicode(), but u points to UTF-8 encoded bytes */
 PyAPI_FUNC(PyObject*) PyUnicode_FromStringAndSize(
@@ -830,7 +804,6 @@ PyAPI_FUNC(PyObject*) PyUnicode_FromString(
     const char *u              /* UTF-8 encoded string */
     );
 
-#ifndef Py_LIMITED_API
 /* Create a new string from a buffer of Py_UCS1, Py_UCS2 or Py_UCS4 characters.
    Scan the string to find the maximum character. */
 PyAPI_FUNC(PyObject*) PyUnicode_FromKindAndData(
@@ -843,21 +816,18 @@ PyAPI_FUNC(PyObject*) PyUnicode_FromKindAndData(
 PyAPI_FUNC(PyObject*) _PyUnicode_FromASCII(
     const char *buffer,
     Py_ssize_t size);
-#endif
 
 PyAPI_FUNC(PyObject*) PyUnicode_Substring(
     PyObject *str,
     Py_ssize_t start,
     Py_ssize_t end);
 
-#ifndef Py_LIMITED_API
 /* Compute the maximum character of the substring unicode[start:end].
    Return 127 for an empty string. */
 PyAPI_FUNC(Py_UCS4) _PyUnicode_FindMaxChar (
     PyObject *unicode,
     Py_ssize_t start,
     Py_ssize_t end);
-#endif
 
 /* Copy the string into a UCS4 buffer including the null character if copy_null
    is set. Return NULL and raise an exception on error. Raise a ValueError if
@@ -880,23 +850,19 @@ PyAPI_FUNC(Py_UCS4*) PyUnicode_AsUCS4Copy(PyObject *unicode);
    If the wchar_t/Py_UNICODE representation is not yet available, this
    function will calculate it. */
 
-#ifndef Py_LIMITED_API
 PyAPI_FUNC(Py_UNICODE *) PyUnicode_AsUnicode(
     PyObject *unicode           /* Unicode object */
     );
-#endif
 
 /* Return a read-only pointer to the Unicode object's internal
    Py_UNICODE buffer and save the length at size.
    If the wchar_t/Py_UNICODE representation is not yet available, this
    function will calculate it. */
 
-#ifndef Py_LIMITED_API
 PyAPI_FUNC(Py_UNICODE *) PyUnicode_AsUnicodeAndSize(
     PyObject *unicode,          /* Unicode object */
     Py_ssize_t *size            /* location where to save the length */
     );
-#endif
 
 /* Get the length of the Unicode object. */
 
@@ -929,10 +895,8 @@ PyAPI_FUNC(int) PyUnicode_WriteChar(
     Py_UCS4 character
     );
 
-#ifndef Py_LIMITED_API
 /* Get the maximum ordinal for a Unicode character. */
 PyAPI_FUNC(Py_UNICODE) PyUnicode_GetMax(void);
-#endif
 
 /* Resize an Unicode object. The length is the number of characters, except
    if the kind of the string is PyUnicode_WCHAR_KIND: in this case, the length
@@ -1004,7 +968,6 @@ PyAPI_FUNC(PyObject *) PyUnicode_FromFormat(
     ...
     );
 
-#ifndef Py_LIMITED_API
 typedef struct {
     PyObject *buffer;
     void *data;
@@ -1101,9 +1064,7 @@ _PyUnicodeWriter_Finish(_PyUnicodeWriter *writer);
 /* Deallocate memory of a writer (clear its internal buffer). */
 PyAPI_FUNC(void)
 _PyUnicodeWriter_Dealloc(_PyUnicodeWriter *writer);
-#endif
 
-#ifndef Py_LIMITED_API
 /* Format the object based on the format_spec, as defined in PEP 3101
    (Advanced String Formatting). */
 PyAPI_FUNC(int) _PyUnicode_FormatAdvancedWriter(
@@ -1118,16 +1079,13 @@ PyAPI_FUNC(int) _PyUnicode_FormatAdvancedWriter(
 PyAPI_FUNC(PyObject *) _PyUnicode_FormatAdvanced(PyObject *obj,
                                                  Py_UNICODE *format_spec,
                                                  Py_ssize_t format_spec_len);
-#endif
 
 PyAPI_FUNC(void) PyUnicode_InternInPlace(PyObject **);
 PyAPI_FUNC(void) PyUnicode_InternImmortal(PyObject **);
 PyAPI_FUNC(PyObject *) PyUnicode_InternFromString(
     const char *u              /* UTF-8 encoded string */
     );
-#ifndef Py_LIMITED_API
 PyAPI_FUNC(void) _Py_ReleaseInternedUnicodeStrings(void);
-#endif
 
 /* Use only if you know it's a string */
 #define PyUnicode_CHECK_INTERNED(op) \
@@ -1183,9 +1141,7 @@ PyAPI_FUNC(wchar_t*) PyUnicode_AsWideCharString(
     Py_ssize_t *size            /* number of characters of the result */
     );
 
-#ifndef Py_LIMITED_API
 PyAPI_FUNC(void*) _PyUnicode_AsKind(PyObject *s, unsigned int kind);
-#endif
 
 #endif
 
@@ -1251,12 +1207,10 @@ PyAPI_FUNC(int) PyUnicode_ClearFreeList(void);
    *** please use PyUnicode_AsUTF8String() instead.
 */
 
-#ifndef Py_LIMITED_API
 PyAPI_FUNC(char *) PyUnicode_AsUTF8AndSize(
     PyObject *unicode,
     Py_ssize_t *size);
 #define _PyUnicode_AsStringAndSize PyUnicode_AsUTF8AndSize
-#endif
 
 /* Returns a pointer to the default encoding (UTF-8) of the
    Unicode object unicode.
@@ -1278,10 +1232,8 @@ PyAPI_FUNC(char *) PyUnicode_AsUTF8AndSize(
 
 */
 
-#ifndef Py_LIMITED_API
 PyAPI_FUNC(char *) PyUnicode_AsUTF8(PyObject *unicode);
 #define _PyUnicode_AsString PyUnicode_AsUTF8
-#endif
 
 /* Returns "utf-8".  */
 
@@ -1296,7 +1248,6 @@ PyAPI_FUNC(int) PyUnicode_SetDefaultEncoding(
    in the default encoding, which is cached with the object.  errors must be
    NULL.  The "s" format of PyArg_Parse*() uses this if
    _PyUnicode_AsDefaultEncodedASCII() returns NULL. */
-#ifndef Py_LIMITED_API
 PyAPI_FUNC(PyObject *) _PyUnicode_AsDefaultEncodedString(
     PyObject *unicode,
     const char *errors);
@@ -1305,7 +1256,6 @@ PyAPI_FUNC(PyObject *) _PyUnicode_AsDefaultEncodedString(
    a str, or NULL without an exception if they differ from its characters */
 PyAPI_FUNC(const char *) _PyUnicode_AsDefaultEncodedASCII(
     PyObject *unicode, Py_ssize_t *size);
-#endif
 
 /* --- Generic Codecs ----------------------------------------------------- */
 
@@ -1340,14 +1290,12 @@ PyAPI_FUNC(PyObject*) PyUnicode_AsDecodedUnicode(
 /* Encodes a Py_UNICODE buffer of the given size and returns a
    Python string object. */
 
-#ifndef Py_LIMITED_API
 PyAPI_FUNC(PyObject*) PyUnicode_Encode(
     const Py_UNICODE *s,        /* Unicode char buffer */
     Py_ssize_t size,            /* number of Py_UNICODE chars to encode */
     const char *encoding,       /* encoding */
     const char *errors          /* error handling */
     );
-#endif
 
 /* Encodes a Unicode object and returns the result as Python
    object. */
@@ -1397,7 +1345,6 @@ PyAPI_FUNC(PyObject*) PyUnicode_DecodeUTF7Stateful(
     Py_ssize_t *consumed        /* bytes consumed */
     );
 
-#ifndef Py_LIMITED_API
 PyAPI_FUNC(PyObject*) PyUnicode_EncodeUTF7(
     const Py_UNICODE *data,     /* Unicode char buffer */
     Py_ssize_t length,          /* number of Py_UNICODE chars to encode */
@@ -1411,7 +1358,6 @@ PyAPI_FUNC(PyObject*) _PyUnicode_EncodeUTF7(
     int base64WhiteSpace,       /* Encode whitespace (sp, ht, nl, cr) in base64 */
     const char *errors          /* error handling */
     );
-#endif
 
 /* --- UTF-8 Codecs ------------------------------------------------------- */
 
@@ -1432,7 +1378,6 @@ PyAPI_FUNC(PyObject*) PyUnicode_AsUTF8String(
     PyObject *unicode           /* Unicode object */
     );
 
-#ifndef Py_LIMITED_API
 PyAPI_FUNC(PyObject*) _PyUnicode_AsUTF8String(
     PyObject *unicode,
     const char *errors);
@@ -1442,7 +1387,6 @@ PyAPI_FUNC(PyObject*) PyUnicode_EncodeUTF8(
     Py_ssize_t length,          /* number of Py_UNICODE chars to encode */
     const char *errors          /* error handling */
     );
-#endif
 
 /* --- UTF-32 Codecs ------------------------------------------------------ */
 
@@ -1511,7 +1455,6 @@ PyAPI_FUNC(PyObject*) PyUnicode_AsUTF32String(
 
 */
 
-#ifndef Py_LIMITED_API
 PyAPI_FUNC(PyObject*) PyUnicode_EncodeUTF32(
     const Py_UNICODE *data,     /* Unicode char buffer */
     Py_ssize_t length,          /* number of Py_UNICODE chars to encode */
@@ -1523,7 +1466,6 @@ PyAPI_FUNC(PyObject*) _PyUnicode_EncodeUTF32(
     const char *errors,         /* error handling */
     int byteorder               /* byteorder to use 0=BOM+native;-1=LE,1=BE */
     );
-#endif
 
 /* --- UTF-16 Codecs ------------------------------------------------------ */
 
@@ -1596,7 +1538,6 @@ PyAPI_FUNC(PyObject*) PyUnicode_AsUTF16String(
 
 */
 
-#ifndef Py_LIMITED_API
 PyAPI_FUNC(PyObject*) PyUnicode_EncodeUTF16(
     const Py_UNICODE *data,     /* Unicode char buffer */
     Py_ssize_t length,          /* number of Py_UNICODE chars to encode */
@@ -1608,7 +1549,6 @@ PyAPI_FUNC(PyObject*) _PyUnicode_EncodeUTF16(
     const char *errors,         /* error handling */
     int byteorder               /* byteorder to use 0=BOM+native;-1=LE,1=BE */
     );
-#endif
 
 /* --- Unicode-Escape Codecs ---------------------------------------------- */
 
@@ -1622,12 +1562,10 @@ PyAPI_FUNC(PyObject*) PyUnicode_AsUnicodeEscapeString(
     PyObject *unicode           /* Unicode object */
     );
 
-#ifndef Py_LIMITED_API
 PyAPI_FUNC(PyObject*) PyUnicode_EncodeUnicodeEscape(
     const Py_UNICODE *data,     /* Unicode char buffer */
     Py_ssize_t length           /* Number of Py_UNICODE chars to encode */
     );
-#endif
 
 /* --- Raw-Unicode-Escape Codecs ------------------------------------------ */
 
@@ -1641,24 +1579,20 @@ PyAPI_FUNC(PyObject*) PyUnicode_AsRawUnicodeEscapeString(
     PyObject *unicode           /* Unicode object */
     );
 
-#ifndef Py_LIMITED_API
 PyAPI_FUNC(PyObject*) PyUnicode_EncodeRawUnicodeEscape(
     const Py_UNICODE *data,     /* Unicode char buffer */
     Py_ssize_t length           /* Number of Py_UNICODE chars to encode */
     );
-#endif
 
 /* --- Unicode Internal Codec ---------------------------------------------
 
     Only for internal use in _codecsmodule.c */
 
-#ifndef Py_LIMITED_API
 PyObject *_PyUnicode_DecodeUnicodeInternal(
     const char *string,
     Py_ssize_t length,
     const char *errors
     );
-#endif
 
 /* --- Latin-1 Codecs -----------------------------------------------------
 
@@ -1676,7 +1610,6 @@ PyAPI_FUNC(PyObject*) PyUnicode_AsLatin1String(
     PyObject *unicode           /* Unicode object */
     );
 
-#ifndef Py_LIMITED_API
 PyAPI_FUNC(PyObject*) _PyUnicode_AsLatin1String(
     PyObject* unicode,
     const char* errors);
@@ -1686,7 +1619,6 @@ PyAPI_FUNC(PyObject*) PyUnicode_EncodeLatin1(
     Py_ssize_t length,          /* Number of Py_UNICODE chars to encode */
     const char *errors          /* error handling */
     );
-#endif
 
 /* --- ASCII Codecs -------------------------------------------------------
 
@@ -1704,7 +1636,6 @@ PyAPI_FUNC(PyObject*) PyUnicode_AsASCIIString(
     PyObject *unicode           /* Unicode object */
     );
 
-#ifndef Py_LIMITED_API
 PyAPI_FUNC(PyObject*) _PyUnicode_AsASCIIString(
     PyObject* unicode,
     const char* errors);
@@ -1714,7 +1645,6 @@ PyAPI_FUNC(PyObject*) PyUnicode_EncodeASCII(
     Py_ssize_t length,          /* Number of Py_UNICODE chars to encode */
     const char *errors          /* error handling */
     );
-#endif
 
 /* --- Character Map Codecs -----------------------------------------------
 
@@ -1752,7 +1682,6 @@ PyAPI_FUNC(PyObject*) PyUnicode_AsCharmapString(
                                    (unicode ordinal -> char ordinal) */
     );
 
-#ifndef Py_LIMITED_API
 PyAPI_FUNC(PyObject*) PyUnicode_EncodeCharmap(
     const Py_UNICODE *data,     /* Unicode char buffer */
     Py_ssize_t length,          /* Number of Py_UNICODE chars to encode */
@@ -1766,7 +1695,6 @@ PyAPI_FUNC(PyObject*) _PyUnicode_EncodeCharmap(
                                    (unicode ordinal -> char ordinal) */
     const char *errors          /* error handling */
     );
-#endif
 
 /* Translate a Py_UNICODE buffer of the given length by applying a
    character mapping table to it and return the resulting Unicode
@@ -1781,14 +1709,12 @@ PyAPI_FUNC(PyObject*) _PyUnicode_EncodeCharmap(
 
 */
 
-#ifndef Py_LIMITED_API
 PyAPI_FUNC(PyObject *) PyUnicode_TranslateCharmap(
     const Py_UNICODE *data,     /* Unicode char buffer */
     Py_ssize_t length,          /* Number of Py_UNICODE chars to encode */
     PyObject *table,            /* Translate table */
     const char *errors          /* error handling */
     );
-#endif
 
 #ifdef HAVE_MBCS
 
@@ -1819,13 +1745,11 @@ PyAPI_FUNC(PyObject*) PyUnicode_AsMBCSString(
     PyObject *unicode           /* Unicode object */
     );
 
-#ifndef Py_LIMITED_API
 PyAPI_FUNC(PyObject*) PyUnicode_EncodeMBCS(
     const Py_UNICODE *data,     /* Unicode char buffer */
     Py_ssize_t length,          /* number of Py_UNICODE chars to encode */
     const char *errors          /* error handling */
     );
-#endif
 
 PyAPI_FUNC(PyObject*) PyUnicode_EncodeCodePage(
     int code_page,              /* code page number */
@@ -1859,7 +1783,6 @@ PyAPI_FUNC(PyObject*) PyUnicode_EncodeCodePage(
 
 */
 
-#ifndef Py_LIMITED_API
 PyAPI_FUNC(int) PyUnicode_EncodeDecimal(
     Py_UNICODE *s,              /* Unicode buffer */
     Py_ssize_t length,          /* Number of Py_UNICODE chars to encode */
@@ -1867,15 +1790,12 @@ PyAPI_FUNC(int) PyUnicode_EncodeDecimal(
     const char *errors          /* error handling */
     );
 
-#ifndef Py_LIMITED_API
 /* Python 2: PyUnicode_EncodeDecimal() for a unicode object */
 PyAPI_FUNC(int) _PyUnicode_EncodeDecimalObject(
     PyObject *unicode,          /* Unicode object */
     char *output,               /* Output buffer; must have size >= length + 1 */
     const char *errors          /* error handling */
     );
-#endif
-#endif
 
 /* Transforms code points that have decimal digit property to the
    corresponding ASCII digit code points.
@@ -1883,23 +1803,19 @@ PyAPI_FUNC(int) _PyUnicode_EncodeDecimalObject(
    Returns a new Unicode string on success, NULL on failure.
 */
 
-#ifndef Py_LIMITED_API
 PyAPI_FUNC(PyObject*) PyUnicode_TransformDecimalToASCII(
     Py_UNICODE *s,              /* Unicode buffer */
     Py_ssize_t length           /* Number of Py_UNICODE chars to transform */
     );
-#endif
 
 /* Similar to PyUnicode_TransformDecimalToASCII(), but takes a PyObject
    as argument instead of a raw buffer and length.  This function additionally
    transforms spaces to ASCII because this is what the callers in longobject,
    floatobject, and complexobject did anyways. */
 
-#ifndef Py_LIMITED_API
 PyAPI_FUNC(PyObject*) _PyUnicode_TransformDecimalAndSpaceToASCII(
     PyObject *unicode           /* Unicode object */
     );
-#endif
 
 /* --- File system encoding ---------------------------------------------- */
 
@@ -2136,23 +2052,18 @@ PyAPI_FUNC(int) PyUnicode_Contains(
 
 /* Checks whether the string contains any NUL characters. */
 
-#ifndef Py_LIMITED_API
 PyAPI_FUNC(int) _PyUnicode_HasNULChars(PyObject *);
-#endif
 
-#ifndef Py_LIMITED_API
 /* Externally visible for str.strip(unicode) */
 PyAPI_FUNC(PyObject *) _PyUnicode_XStrip(
     PyObject *self,
     int striptype,
     PyObject *sepobj
     );
-#endif
 
 /* Using explicit passed-in values, insert the thousands grouping
    into the string pointed to by buffer.  For the argument descriptions,
    see Objects/stringlib/localeutil.h */
-#ifndef Py_LIMITED_API
 PyAPI_FUNC(Py_ssize_t) _PyUnicode_InsertThousandsGrouping(
     PyObject *unicode,
     Py_ssize_t index,
@@ -2163,12 +2074,10 @@ PyAPI_FUNC(Py_ssize_t) _PyUnicode_InsertThousandsGrouping(
     const char *grouping,
     PyObject *thousands_sep,
     Py_UCS4 *maxchar);
-#endif
 /* === Characters Type APIs =============================================== */
 
 /* Helper array used by Py_UNICODE_ISSPACE(). */
 
-#ifndef Py_LIMITED_API
 PyAPI_DATA(const unsigned char) _Py_ascii_whitespace[];
 
 /* These should not be used directly. Use the Py_UNICODE_IS* and
@@ -2282,9 +2191,8 @@ PyAPI_FUNC(Py_UNICODE*) Py_UNICODE_strrchr(
 PyAPI_FUNC(Py_UNICODE*) PyUnicode_AsUnicodeCopy(
     PyObject *unicode
     );
-#endif /* Py_LIMITED_API */
 
-#if defined(Py_DEBUG) && !defined(Py_LIMITED_API)
+#if defined(Py_DEBUG)
 PyAPI_FUNC(int) _PyUnicode_CheckConsistency(
     PyObject *op,
     int check_content);

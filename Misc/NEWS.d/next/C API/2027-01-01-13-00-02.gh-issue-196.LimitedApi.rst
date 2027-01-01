@@ -1,0 +1,2 @@
+``unicodeobject.h`` ignores ``Py_LIMITED_API`` again, as in Python 2.7.  cffi
+always defines it, and its extensions didn't compile.
