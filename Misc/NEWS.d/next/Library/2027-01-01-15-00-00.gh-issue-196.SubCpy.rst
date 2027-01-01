@@ -1,0 +1,2 @@
+Programs that copy :meth:`!subprocess.Popen._communicate` without its default
+values, like eventlet, work again.
