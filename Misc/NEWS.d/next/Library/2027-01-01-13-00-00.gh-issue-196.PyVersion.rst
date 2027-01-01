@@ -1,0 +1,3 @@
+``get_python_version()`` of :mod:`sysconfig` and :mod:`distutils.sysconfig`
+returns ``'2.7'``, like ``sys.version[:3]``.  Eggs built with Tauthon were
+named ``py2.8`` and setuptools didn't accept them.

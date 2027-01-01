@@ -107,10 +107,13 @@ class TestSysConfig(unittest.TestCase):
         self.assertIsInstance(cvars, dict)
         self.assertTrue(cvars)
 
+    def test_get_python_version(self):
+        self.assertEqual(sysconfig.get_python_version(),
+                         '%d.%d' % sys.version_info[:2])
+
     def test_installation_version(self):
         # Tauthon's version names its installation (lib/tauthon2.8 ...)
         short = '%d.%d' % sys.implementation.version[:2]
-        self.assertEqual(sysconfig.get_python_version(), short)
         self.assertEqual(get_config_var('py_version'),
                          '%d.%d.%d' % sys.implementation.version[:3])
         self.assertEqual(get_config_var('py_version_short'), short)

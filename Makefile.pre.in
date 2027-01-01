@@ -1299,6 +1299,12 @@ libainstall:	python-config
 	rm python-config
 	-rm -f $(DESTDIR)$(BINDIR)/python$(VERSION)-config
 	(cd $(DESTDIR)$(BINDIR); $(LN) -s tauthon$(VERSION)-config python$(VERSION)-config)
+	# Build tools for Python 2.7 look for this name here
+	if test -z "$(PYTHONFRAMEWORK)"; then \
+		suffix=`echo $(LDLIBRARY) | sed 's/^libtauthon$(VERSION)//'`; \
+		$(LN) -sf ../../$(LDLIBRARY) $(DESTDIR)$(LIBPL)/libpython2.7$$suffix; \
+	else true; \
+	fi
 	@if [ -s Modules/python.exp -a \
 		"`echo $(MACHDEP) | sed 's/^\(...\).*/\1/'`" = "aix" ]; then \
 		echo; echo "Installing support files for building shared extension modules on AIX:"; \
