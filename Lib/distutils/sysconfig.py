@@ -59,11 +59,15 @@ python_build = _python_build()
 
 
 def get_python_version():
-    """Return a string containing the major and minor version of Tauthon,
-    which names its installation, leaving off the patchlevel.  Sample
-    return values could be '1.5' or '2.2'.
+    """Return a string containing the major and minor Python version,
+    leaving off the patchlevel.  Sample return values could be '1.5'
+    or '2.2'.
     """
-    return '%d.%d' % sys.implementation.version[:2]
+    return sys.version[:3]
+
+
+# Tauthon's version, which names its installation
+_TAUTHON_VERSION = '%d.%d' % sys.implementation.version[:2]
 
 
 def get_python_inc(plat_specific=0, prefix=None):
@@ -100,7 +104,7 @@ def get_python_inc(plat_specific=0, prefix=None):
                 # Include is located in the srcdir
                 inc_dir = os.path.join(srcdir, "Include")
             return inc_dir
-        return os.path.join(prefix, "include", "tauthon" + get_python_version())
+        return os.path.join(prefix, "include", "tauthon" + _TAUTHON_VERSION)
     elif os.name == "nt":
         if python_build:
             # Include both the include and PC dir to ensure we can find
@@ -138,7 +142,7 @@ def get_python_lib(plat_specific=0, standard_lib=0, prefix=None):
 
     if os.name == "posix":
         libpython = os.path.join(prefix,
-                                 "lib", "tauthon" + get_python_version())
+                                 "lib", "tauthon" + _TAUTHON_VERSION)
         if standard_lib:
             return libpython
         else:
@@ -438,7 +442,7 @@ def _init_nt():
 
     g['SO'] = '.pyd'
     g['EXE'] = ".exe"
-    g['VERSION'] = get_python_version().replace(".", "")
+    g['VERSION'] = _TAUTHON_VERSION.replace(".", "")
     g['BINDIR'] = os.path.dirname(os.path.abspath(sys.executable))
 
     global _config_vars

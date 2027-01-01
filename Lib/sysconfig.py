@@ -342,7 +342,7 @@ def _generate_posix_vars():
         module.build_time_vars = vars
         sys.modules[name] = module
 
-    pybuilddir = 'build/lib.%s-%s' % (get_platform(), _PY_VERSION_SHORT)
+    pybuilddir = 'build/lib.%s-%s' % (get_platform(), get_python_version())
     if hasattr(sys, "gettotalrefcount"):
         pybuilddir += '-pydebug'
     try:
@@ -625,7 +625,7 @@ def get_platform():
 
 
 def get_python_version():
-    return _PY_VERSION_SHORT
+    return sys.version[:3]
 
 
 def _print_dict(title, data):

@@ -48,9 +48,10 @@ class SysconfigTestCase(support.EnvironGuard,
                          res)
 
     def test_get_python_version(self):
+        self.assertEqual(sysconfig.get_python_version(),
+                         '%d.%d' % sys.version_info[:2])
         # Tauthon's version names its installation (lib/tauthon2.8 ...)
         short = '%d.%d' % sys.implementation.version[:2]
-        self.assertEqual(sysconfig.get_python_version(), short)
         if os.name == 'posix':
             self.assertEqual(sysconfig.get_python_lib(prefix='/p'),
                              os.path.join('/p', 'lib', 'tauthon' + short,
