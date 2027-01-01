@@ -12,6 +12,7 @@ import time
 import re
 import sysconfig
 import textwrap
+import types
 
 try:
     import ctypes
@@ -1698,6 +1699,16 @@ class POSIXProcessTestCase(BaseTestCase):
                                   "import os; os.abort()"])
             p.wait()
         self.assertEqual(-p.returncode, signal.SIGABRT)
+
+    def test_communicate_copied(self):
+        # eventlet copies the function without its default values
+        communicate = subprocess.Popen._communicate.__func__
+        class Popen(subprocess.Popen):
+            _communicate = types.FunctionType(communicate.__code__,
+                                              communicate.__globals__)
+        p = Popen([sys.executable, "-c", "print('spam')"],
+                  stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.assertEqual(p.communicate()[0].strip(), "spam")
 
     def test_preexec(self):
         # preexec function

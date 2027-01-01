@@ -1290,7 +1290,8 @@ class Popen(object):
             self._stdin_write(input)
 
 
-        def _communicate(self, input, endtime=None, orig_timeout=None):
+        def _communicate(self, input, *timeout_args):
+            endtime, orig_timeout = timeout_args or (None, None)
             # Start reader threads feeding into a list hanging off of this
             # object, unless they've already been started.
             if self.stdout and not hasattr(self, "_stdout_buff"):
@@ -1736,7 +1737,9 @@ class Popen(object):
             return self.returncode
 
 
-        def _communicate(self, input, endtime=None, orig_timeout=None):
+        # No default values, because eventlet copies only the code.
+        def _communicate(self, input, *timeout_args):
+            endtime, orig_timeout = timeout_args or (None, None)
             if self.stdin and not self._communication_started:
                 # Flush stdio buffer.  This might block, if the user has
                 # been writing to .stdin in an uncontrolled fashion.
