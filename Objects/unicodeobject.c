@@ -203,6 +203,10 @@ static PyObject *unicode_latin1[256] = {NULL};
 /* Python 2: the default encoding for converting between str and unicode,
    "ascii" unless sys.setdefaultencoding() changes it. */
 static char unicode_default_encoding[100 + 1] = "ascii";
+/* Python 2: true if the default encoding doesn't change ASCII (ascii, utf-8,
+   latin-1).  The default-encoded bytes of an ASCII string are then its
+   characters (see _PyUnicode_AsDefaultEncodedASCII()). */
+static int unicode_default_keeps_ascii = 1;
 
 /* Python 2: extras that most unicode objects never need.  They are in a table
    keyed by the address of the object, so that not every object has to pay for
@@ -4205,6 +4209,19 @@ unicode_widen(PyObject *unicode)
     return unicode;
 }
 
+/* Tauthon: may code outside this file change the characters of unicode in
+   place, as Python 2.7 code did with a fresh string?  The string must be
+   ready, only the caller may have a reference, and there must be no hash,
+   default-encoded str, UTF-8 or Py_UNICODE copy that would miss the change. */
+int
+_PyUnicode_Modifiable(PyObject *unicode)
+{
+    return PyUnicode_Check(unicode) && PyUnicode_IS_READY(unicode) &&
+           unicode_modifiable(unicode) &&
+           !_PyUnicode_STATE(unicode).extras &&
+           !_PyUnicode_HAS_UTF8_MEMORY(unicode);
+}
+
 int
 _PyUnicode_EnterABI27(void)
 {
@@ -4305,11 +4322,44 @@ PyUnicode_SetDefaultEncoding(const char *encoding)
     v = _PyCodec_Lookup(encoding);
     if (v == NULL)
         return -1;
-    Py_DECREF(v);
     strncpy(unicode_default_encoding,
             encoding,
             sizeof(unicode_default_encoding) - 1);
+
+    /* Python 2: does the encoding keep ASCII as is in both directions?  Codecs
+       such as raw_unicode_escape encode it as is but decode escape sequences
+       in it, so go by the names of those that do. */
+    {
+        PyObject *name = PyObject_GetAttrString(v, "name");
+        const char *n = name != NULL && PyString_Check(name) ?
+                        PyString_AS_STRING(name) : "";
+        unicode_default_keeps_ascii = (strcmp(n, "ascii") == 0 ||
+                                       strcmp(n, "utf-8") == 0 ||
+                                       strcmp(n, "iso8859-1") == 0);
+        Py_XDECREF(name);
+        PyErr_Clear();
+    }
+    Py_DECREF(v);
     return 0;
+}
+
+/* Python 2: return the default-encoded bytes of an ASCII string without making
+   a str.  They are its characters, which live as long as the object.  Return
+   NULL without an exception if the string is not ASCII or the default encoding
+   changes ASCII.  Use _PyUnicode_AsDefaultEncodedString() then. */
+const char *
+_PyUnicode_AsDefaultEncodedASCII(PyObject *unicode, Py_ssize_t *size)
+{
+    if (!unicode_default_keeps_ascii)
+        return NULL;
+    if (PyUnicode_READY(unicode) == -1) {
+        PyErr_Clear();
+        return NULL;
+    }
+    if (!PyUnicode_IS_ASCII(unicode))
+        return NULL;
+    *size = PyUnicode_GET_LENGTH(unicode);
+    return (const char *)PyUnicode_DATA(unicode);
 }
 
 PyObject *
@@ -10844,10 +10894,11 @@ unicode_center(PyObject *self, PyObject *args)
     return pad(self, left, marg - left, fillchar);
 }
 
-/* This function assumes that str1 and str2 are readied by the caller. */
+/* Compare the characters of two strings.  Return -1, 0 or 1. */
 
 static int
-unicode_compare(PyObject *str1, PyObject *str2)
+unicode_compare_data(int kind1, const void *data1, Py_ssize_t len1,
+                     int kind2, const void *data2, Py_ssize_t len2)
 {
 #define COMPARE(TYPE1, TYPE2) \
     do { \
@@ -10864,17 +10915,7 @@ unicode_compare(PyObject *str1, PyObject *str2)
     } \
     while (0)
 
-    int kind1, kind2;
-    void *data1, *data2;
-    Py_ssize_t len1, len2, len;
-
-    kind1 = PyUnicode_KIND(str1);
-    kind2 = PyUnicode_KIND(str2);
-    data1 = PyUnicode_DATA(str1);
-    data2 = PyUnicode_DATA(str2);
-    len1 = PyUnicode_GET_LENGTH(str1);
-    len2 = PyUnicode_GET_LENGTH(str2);
-    len = Py_MIN(len1, len2);
+    Py_ssize_t len = Py_MIN(len1, len2);
 
     switch(kind1) {
     case PyUnicode_1BYTE_KIND:
@@ -10962,6 +11003,59 @@ unicode_compare(PyObject *str1, PyObject *str2)
 #undef COMPARE
 }
 
+/* This function assumes that str1 and str2 are readied by the caller. */
+
+static int
+unicode_compare(PyObject *str1, PyObject *str2)
+{
+    return unicode_compare_data(PyUnicode_KIND(str1), PyUnicode_DATA(str1),
+                                PyUnicode_GET_LENGTH(str1),
+                                PyUnicode_KIND(str2), PyUnicode_DATA(str2),
+                                PyUnicode_GET_LENGTH(str2));
+}
+
+/* Python 2: return the bytes of a str if they can be used as characters
+   without decoding it.  That is the case if they are ASCII and the default
+   encoding doesn't change ASCII.  Return NULL if the str must be decoded. */
+static const Py_UCS1 *
+unicode_str_ascii_data(PyObject *obj, Py_ssize_t *len)
+{
+    const Py_UCS1 *s;
+
+    if (!unicode_default_keeps_ascii || !PyString_Check(obj))
+        return NULL;
+    s = (const Py_UCS1 *)PyString_AS_STRING(obj);
+    *len = PyString_GET_SIZE(obj);
+    if (ucs1lib_find_max_char(s, s + *len) >= 128)
+        return NULL;
+    return s;
+}
+
+/* Python 2: compare a string with such a str, in either order.  Return 1 and
+   set *result to -1, 0 or 1, or return 0 if the str must be decoded and -1 on
+   error. */
+static int
+unicode_compare_ascii_str(PyObject *left, PyObject *right, int *result)
+{
+    PyObject *uni = PyUnicode_Check(left) ? left : right;
+    const Py_UCS1 *ascii;
+    Py_ssize_t len;
+
+    if (!PyUnicode_Check(uni))
+        return 0;
+    ascii = unicode_str_ascii_data(uni == left ? right : left, &len);
+    if (ascii == NULL)
+        return 0;
+    if (PyUnicode_READY(uni) == -1)
+        return -1;
+    *result = unicode_compare_data(PyUnicode_KIND(uni), PyUnicode_DATA(uni),
+                                   PyUnicode_GET_LENGTH(uni),
+                                   PyUnicode_1BYTE_KIND, ascii, len);
+    if (uni == right)
+        *result = -*result;
+    return 1;
+}
+
 Py_LOCAL(int)
 unicode_compare_eq(PyObject *str1, PyObject *str2)
 {
@@ -11004,10 +11098,17 @@ PyUnicode_Compare(PyObject *left, PyObject *right)
         return unicode_compare(left, right);
     }
     else {
-        /* Python 2: decode str and buffers with the default encoding */
+        /* Python 2: decode str and buffers with the default encoding.  An
+           ASCII str needs no decoding. */
         PyObject *u, *v;
         int result;
 
+        switch (unicode_compare_ascii_str(left, right, &result)) {
+        case 1:
+            return result;
+        case -1:
+            return -1;
+        }
         u = PyUnicode_FromObject(left);
         if (u == NULL)
             return -1;
@@ -11082,9 +11183,15 @@ PyUnicode_RichCompare(PyObject *left, PyObject *right, int op)
 
     if (!PyUnicode_Check(left) || !PyUnicode_Check(right)) {
         /* Python 2: decode str and buffers with the default encoding before
-           comparing */
+           comparing.  An ASCII str needs no decoding. */
         PyObject *u, *w;
 
+        switch (unicode_compare_ascii_str(left, right, &result)) {
+        case 1:
+            goto compared;
+        case -1:
+            return NULL;
+        }
         u = PyUnicode_FromObject(left);
         if (u == NULL)
             goto coerce_failed;
@@ -11157,8 +11264,15 @@ PyUnicode_RichCompare(PyObject *left, PyObject *right, int op)
     else {
         result = unicode_compare(left, right);
 
+      compared:
         /* Convert the return value to a Boolean */
         switch (op) {
+        case Py_EQ:
+            v = TEST_COND(result == 0);
+            break;
+        case Py_NE:
+            v = TEST_COND(result != 0);
+            break;
         case Py_LE:
             v = TEST_COND(result <= 0);
             break;
@@ -11188,6 +11302,19 @@ PyUnicode_Contains(PyObject *container, PyObject *element)
     void *buf1, *buf2;
     Py_ssize_t len1, len2;
     int result;
+    const Py_UCS1 *ascii;
+
+    /* Python 2: searching a 1-byte string for an ASCII str needs no
+       decoding */
+    if (PyUnicode_Check(container) &&
+        (ascii = unicode_str_ascii_data(element, &len2)) != NULL) {
+        if (PyUnicode_READY(container) == -1)
+            return -1;
+        if (PyUnicode_KIND(container) == PyUnicode_1BYTE_KIND)
+            return ucs1lib_find(PyUnicode_1BYTE_DATA(container),
+                                PyUnicode_GET_LENGTH(container),
+                                ascii, len2, 0) != -1;
+    }
 
     /* Coerce the two arguments.  Python 2 keeps the conversion error (a
        UnicodeDecodeError for a non-ASCII str). */
@@ -11257,6 +11384,34 @@ PyUnicode_Contains(PyObject *container, PyObject *element)
     return result;
 }
 
+/* Python 2: concatenate a string and an ASCII str without decoding the str.
+   The str comes first if ascii_first is set. */
+static PyObject *
+unicode_concat_ascii(PyObject *uni, const Py_UCS1 *ascii, Py_ssize_t len,
+                     int ascii_first)
+{
+    PyObject *w;
+    Py_ssize_t uni_len;
+
+    if (PyUnicode_READY(uni) == -1)
+        return NULL;
+    if (len == 0)
+        return unicode_result_unchanged(uni);
+    uni_len = PyUnicode_GET_LENGTH(uni);
+    if (uni_len > PY_SSIZE_T_MAX - len) {
+        PyErr_SetString(PyExc_OverflowError,
+                        "strings are too large to concat");
+        return NULL;
+    }
+    w = _PyUnicode_Create(uni_len + len,
+                      Py_MAX(PyUnicode_MAX_CHAR_VALUE(uni), 127));
+    if (w == NULL)
+        return NULL;
+    _PyUnicode_FastCopyCharacters(w, ascii_first ? len : 0, uni, 0, uni_len);
+    unicode_write_cstr(w, ascii_first ? 0 : uni_len, (const char *)ascii, len);
+    return unicode_finish(w);
+}
+
 /* Concat to string or Unicode object giving a new Unicode object. */
 
 PyObject *
@@ -11265,6 +11420,15 @@ PyUnicode_Concat(PyObject *left, PyObject *right)
     PyObject *u = NULL, *v = NULL, *w;
     Py_UCS4 maxchar, maxchar2;
     Py_ssize_t u_len, v_len, new_len;
+    const Py_UCS1 *ascii;
+
+    /* Python 2: an ASCII str needs no decoding */
+    if (PyUnicode_Check(left) &&
+        (ascii = unicode_str_ascii_data(right, &v_len)) != NULL)
+        return unicode_concat_ascii(left, ascii, v_len, 0);
+    if (PyUnicode_Check(right) &&
+        (ascii = unicode_str_ascii_data(left, &u_len)) != NULL)
+        return unicode_concat_ascii(right, ascii, u_len, 1);
 
     /* Coerce the two arguments */
     u = PyUnicode_FromObject(left);
@@ -13463,6 +13627,24 @@ _PyUnicodeWriter_WriteChar(_PyUnicodeWriter *writer, Py_UCS4 ch)
     return _PyUnicodeWriter_WriteCharInline(writer, ch);
 }
 
+/* Tauthon: copy len characters of str from start to the writer.
+   _PyUnicodeWriter_Prepare() has made room for them in a kind at least as
+   wide.  The same kind needs no conversion. */
+Py_LOCAL_INLINE(void)
+unicode_writer_copy(_PyUnicodeWriter *writer, PyObject *str,
+                    Py_ssize_t start, Py_ssize_t len)
+{
+    int kind = PyUnicode_KIND(str);
+
+    if (kind == writer->kind)
+        Py_MEMCPY((char *)writer->data + kind * writer->pos,
+                  (char *)PyUnicode_DATA(str) + kind * start, kind * len);
+    else
+        _PyUnicode_FastCopyCharacters(writer->buffer, writer->pos,
+                                      str, start, len);
+    writer->pos += len;
+}
+
 int
 _PyUnicodeWriter_WriteStr(_PyUnicodeWriter *writer, PyObject *str)
 {
@@ -13487,9 +13669,7 @@ _PyUnicodeWriter_WriteStr(_PyUnicodeWriter *writer, PyObject *str)
         if (_PyUnicodeWriter_PrepareInternal(writer, len, maxchar) == -1)
             return -1;
     }
-    _PyUnicode_FastCopyCharacters(writer->buffer, writer->pos,
-                                  str, 0, len);
-    writer->pos += len;
+    unicode_writer_copy(writer, str, 0, len);
     return 0;
 }
 
@@ -13522,9 +13702,7 @@ _PyUnicodeWriter_WriteSubstring(_PyUnicodeWriter *writer, PyObject *str,
     if (_PyUnicodeWriter_Prepare(writer, len, maxchar) < 0)
         return -1;
 
-    _PyUnicode_FastCopyCharacters(writer->buffer, writer->pos,
-                                  str, start, len);
-    writer->pos += len;
+    unicode_writer_copy(writer, str, start, len);
     return 0;
 }
 
@@ -14144,6 +14322,28 @@ mainformatlong(PyObject *v,
         }
         if (iobj == NULL)
             goto wrongtype;
+    }
+    if (PyInt_Check(iobj) && arg->width == -1 && arg->prec == -1
+        && !(arg->flags & (F_SIGN | F_BLANK))
+        && (arg->ch == 'd' || arg->ch == 'u')) {
+        /* Fast path, like CPython 3.4 has for its int: write the digits
+           directly to the writer */
+        long x = PyInt_AS_LONG(iobj);
+        unsigned long u = x < 0 ? 0UL - (unsigned long)x : (unsigned long)x;
+        char buf[sizeof(long) * CHAR_BIT / 3 + 3];
+        char *p = buf + sizeof(buf);
+
+        Py_DECREF(iobj);
+        do {
+            *--p = (char)('0' + u % 10);
+            u /= 10;
+        } while (u != 0);
+        if (x < 0)
+            *--p = '-';
+        if (_PyUnicodeWriter_WriteASCIIString(writer, p,
+                                              buf + sizeof(buf) - p) < 0)
+            return -1;
+        return 1;
     }
     if (PyInt_Check(iobj))
         res = formatint(iobj, arg);
@@ -14788,8 +14988,17 @@ PyUnicode_Format(PyObject *format, PyObject *args)
                 ctx.writer.overallocate = 0;
             }
 
-            if (_PyUnicodeWriter_WriteSubstring(&ctx.writer, ctx.fmtstr,
-                                                nonfmtpos, ctx.fmtpos) < 0)
+            /* Tauthon: fast path for a single character between the arguments,
+               as in u'<%s>' or u'%s=%s' */
+            if (ctx.fmtpos - nonfmtpos == 1) {
+                if (_PyUnicodeWriter_WriteCharInline(&ctx.writer,
+                        PyUnicode_READ(ctx.fmtkind, ctx.fmtdata,
+                                       nonfmtpos)) < 0)
+                    goto onError;
+            }
+            else if (_PyUnicodeWriter_WriteSubstring(&ctx.writer, ctx.fmtstr,
+                                                     nonfmtpos,
+                                                     ctx.fmtpos) < 0)
                 goto onError;
         }
         else {
@@ -14867,12 +15076,16 @@ static Py_ssize_t
 unicode_buffer_getcharbuf(PyObject *self, Py_ssize_t index, const void **ptr)
 {
     PyObject *str;
+    Py_ssize_t size;
 
     if (index != 0) {
         PyErr_SetString(PyExc_SystemError,
                         "accessing non-existent unicode segment");
         return -1;
     }
+    *ptr = _PyUnicode_AsDefaultEncodedASCII(self, &size);
+    if (*ptr != NULL)
+        return size;
     str = _PyUnicode_AsDefaultEncodedString(self, NULL);
     if (str == NULL)
         return -1;

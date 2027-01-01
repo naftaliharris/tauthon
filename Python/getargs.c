@@ -859,13 +859,19 @@ convertsimple(PyObject *arg, const char **p_format, va_list *p_va, int flags,
             }
 #ifdef Py_USING_UNICODE
             else if (PyUnicode_Check(arg)) {
-                uarg = UNICODE_DEFAULT_ENCODING(arg);
-                if (uarg == NULL)
-                    return converterr(CONV_UNICODE,
-                                      arg, msgbuf, bufsize);
-                PyBuffer_FillInfo(p, arg,
-                                  PyString_AS_STRING(uarg), PyString_GET_SIZE(uarg),
-                                  1, 0);
+                Py_ssize_t len;
+                const char *ascii = _PyUnicode_AsDefaultEncodedASCII(arg, &len);
+                if (ascii != NULL)
+                    PyBuffer_FillInfo(p, arg, (void *)ascii, len, 1, 0);
+                else {
+                    uarg = UNICODE_DEFAULT_ENCODING(arg);
+                    if (uarg == NULL)
+                        return converterr(CONV_UNICODE,
+                                          arg, msgbuf, bufsize);
+                    PyBuffer_FillInfo(p, arg,
+                                      PyString_AS_STRING(uarg), PyString_GET_SIZE(uarg),
+                                      1, 0);
+                }
             }
 #endif
             else { /* any buffer-like object */
@@ -889,12 +895,20 @@ convertsimple(PyObject *arg, const char **p_format, va_list *p_va, int flags,
             }
 #ifdef Py_USING_UNICODE
             else if (PyUnicode_Check(arg)) {
-                uarg = UNICODE_DEFAULT_ENCODING(arg);
-                if (uarg == NULL)
-                    return converterr(CONV_UNICODE,
-                                      arg, msgbuf, bufsize);
-                *p = PyString_AS_STRING(uarg);
-                STORE_SIZE(PyString_GET_SIZE(uarg));
+                Py_ssize_t len;
+                const char *ascii = _PyUnicode_AsDefaultEncodedASCII(arg, &len);
+                if (ascii != NULL) {
+                    *p = (void *)ascii;
+                    STORE_SIZE(len);
+                }
+                else {
+                    uarg = UNICODE_DEFAULT_ENCODING(arg);
+                    if (uarg == NULL)
+                        return converterr(CONV_UNICODE,
+                                          arg, msgbuf, bufsize);
+                    *p = PyString_AS_STRING(uarg);
+                    STORE_SIZE(PyString_GET_SIZE(uarg));
+                }
             }
 #endif
             else { /* any buffer-like object */
@@ -907,21 +921,30 @@ convertsimple(PyObject *arg, const char **p_format, va_list *p_va, int flags,
             format++;
         } else {
             char **p = va_arg(*p_va, char **);
+            Py_ssize_t len;
 
-            if (PyString_Check(arg))
+            if (PyString_Check(arg)) {
                 *p = PyString_AS_STRING(arg);
+                len = PyString_GET_SIZE(arg);
+            }
 #ifdef Py_USING_UNICODE
             else if (PyUnicode_Check(arg)) {
-                uarg = UNICODE_DEFAULT_ENCODING(arg);
-                if (uarg == NULL)
-                    return converterr(CONV_UNICODE,
-                                      arg, msgbuf, bufsize);
-                *p = PyString_AS_STRING(uarg);
+                const char *ascii = _PyUnicode_AsDefaultEncodedASCII(arg, &len);
+                if (ascii != NULL)
+                    *p = (char *)ascii;
+                else {
+                    uarg = UNICODE_DEFAULT_ENCODING(arg);
+                    if (uarg == NULL)
+                        return converterr(CONV_UNICODE,
+                                          arg, msgbuf, bufsize);
+                    *p = PyString_AS_STRING(uarg);
+                    len = PyString_GET_SIZE(uarg);
+                }
             }
 #endif
             else
                 return converterr("string", arg, msgbuf, bufsize);
-            if ((Py_ssize_t)strlen(*p) != PyString_Size(arg))
+            if ((Py_ssize_t)strlen(*p) != len)
                 return converterr("string without null bytes",
                                   arg, msgbuf, bufsize);
         }
@@ -941,13 +964,19 @@ convertsimple(PyObject *arg, const char **p_format, va_list *p_va, int flags,
             }
 #ifdef Py_USING_UNICODE
             else if (PyUnicode_Check(arg)) {
-                uarg = UNICODE_DEFAULT_ENCODING(arg);
-                if (uarg == NULL)
-                    return converterr(CONV_UNICODE,
-                                      arg, msgbuf, bufsize);
-                PyBuffer_FillInfo(p, arg,
-                                  PyString_AS_STRING(uarg), PyString_GET_SIZE(uarg),
-                                  1, 0);
+                Py_ssize_t len;
+                const char *ascii = _PyUnicode_AsDefaultEncodedASCII(arg, &len);
+                if (ascii != NULL)
+                    PyBuffer_FillInfo(p, arg, (void *)ascii, len, 1, 0);
+                else {
+                    uarg = UNICODE_DEFAULT_ENCODING(arg);
+                    if (uarg == NULL)
+                        return converterr(CONV_UNICODE,
+                                          arg, msgbuf, bufsize);
+                    PyBuffer_FillInfo(p, arg,
+                                      PyString_AS_STRING(uarg), PyString_GET_SIZE(uarg),
+                                      1, 0);
+                }
             }
 #endif
             else { /* any buffer-like object */
@@ -975,12 +1004,20 @@ convertsimple(PyObject *arg, const char **p_format, va_list *p_va, int flags,
             }
 #ifdef Py_USING_UNICODE
             else if (PyUnicode_Check(arg)) {
-                uarg = UNICODE_DEFAULT_ENCODING(arg);
-                if (uarg == NULL)
-                    return converterr(CONV_UNICODE,
-                                      arg, msgbuf, bufsize);
-                *p = PyString_AS_STRING(uarg);
-                STORE_SIZE(PyString_GET_SIZE(uarg));
+                Py_ssize_t len;
+                const char *ascii = _PyUnicode_AsDefaultEncodedASCII(arg, &len);
+                if (ascii != NULL) {
+                    *p = (void *)ascii;
+                    STORE_SIZE(len);
+                }
+                else {
+                    uarg = UNICODE_DEFAULT_ENCODING(arg);
+                    if (uarg == NULL)
+                        return converterr(CONV_UNICODE,
+                                          arg, msgbuf, bufsize);
+                    *p = PyString_AS_STRING(uarg);
+                    STORE_SIZE(PyString_GET_SIZE(uarg));
+                }
             }
 #endif
             else { /* any buffer-like object */
@@ -993,18 +1030,27 @@ convertsimple(PyObject *arg, const char **p_format, va_list *p_va, int flags,
             format++;
         } else {
             char **p = va_arg(*p_va, char **);
+            Py_ssize_t len = 0;
 
             if (arg == Py_None)
                 *p = 0;
-            else if (PyString_Check(arg))
+            else if (PyString_Check(arg)) {
                 *p = PyString_AS_STRING(arg);
+                len = PyString_GET_SIZE(arg);
+            }
 #ifdef Py_USING_UNICODE
             else if (PyUnicode_Check(arg)) {
-                uarg = UNICODE_DEFAULT_ENCODING(arg);
-                if (uarg == NULL)
-                    return converterr(CONV_UNICODE,
-                                      arg, msgbuf, bufsize);
-                *p = PyString_AS_STRING(uarg);
+                const char *ascii = _PyUnicode_AsDefaultEncodedASCII(arg, &len);
+                if (ascii != NULL)
+                    *p = (char *)ascii;
+                else {
+                    uarg = UNICODE_DEFAULT_ENCODING(arg);
+                    if (uarg == NULL)
+                        return converterr(CONV_UNICODE,
+                                          arg, msgbuf, bufsize);
+                    *p = PyString_AS_STRING(uarg);
+                    len = PyString_GET_SIZE(uarg);
+                }
             }
 #endif
             else
@@ -1013,15 +1059,11 @@ convertsimple(PyObject *arg, const char **p_format, va_list *p_va, int flags,
             if (*format == '#') {
                 FETCH_SIZE;
                 assert(0); /* XXX redundant with if-case */
-                if (arg == Py_None) {
-                    STORE_SIZE(0);
-                } else {
-                    STORE_SIZE(PyString_Size(arg));
-                }
+                STORE_SIZE(len);
                 format++;
             }
             else if (*p != NULL &&
-                     (Py_ssize_t)strlen(*p) != PyString_Size(arg))
+                     (Py_ssize_t)strlen(*p) != len)
                 return converterr(
                     "string without null bytes or None",
                     arg, msgbuf, bufsize);

@@ -472,6 +472,10 @@ PyAPI_FUNC(int) _PyUnicode_EnterABI27(void);
 PyAPI_FUNC(PyObject *) _PyUnicode_Create(Py_ssize_t size, Py_UCS4 maxchar);
 PyAPI_FUNC(PyObject *) _PyUnicode_Finish(PyObject *unicode);
 
+/* Tauthon: nonzero if the caller may change the characters of unicode in
+   place.  The kind and the largest character must stay the same. */
+PyAPI_FUNC(int) _PyUnicode_Modifiable(PyObject *unicode);
+
 #if Py_UNICODE_SIZE == 2
 #define _PyUnicode_LENSWAP(op) (((PyASCIIObject *)(op))->state.lenswap)
 #else
@@ -1290,11 +1294,17 @@ PyAPI_FUNC(int) PyUnicode_SetDefaultEncoding(
 
 /* Python 2: return a borrowed reference to the unicode object encoded as a str
    in the default encoding, which is cached with the object.  errors must be
-   NULL.  The "s" format of PyArg_Parse*() uses this. */
+   NULL.  The "s" format of PyArg_Parse*() uses this if
+   _PyUnicode_AsDefaultEncodedASCII() returns NULL. */
 #ifndef Py_LIMITED_API
 PyAPI_FUNC(PyObject *) _PyUnicode_AsDefaultEncodedString(
     PyObject *unicode,
     const char *errors);
+
+/* Python 2: return the default-encoded bytes of an ASCII string without making
+   a str, or NULL without an exception if they differ from its characters */
+PyAPI_FUNC(const char *) _PyUnicode_AsDefaultEncodedASCII(
+    PyObject *unicode, Py_ssize_t *size);
 #endif
 
 /* --- Generic Codecs ----------------------------------------------------- */

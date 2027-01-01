@@ -1,0 +1,3 @@
+Fix crashes when ``unicode`` is encoded to ASCII, Latin-1 or a Windows code
+page and an error handler returns a position at or before the start of the
+characters that can't be encoded.

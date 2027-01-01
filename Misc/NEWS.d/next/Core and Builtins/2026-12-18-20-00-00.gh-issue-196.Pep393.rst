@@ -4,6 +4,9 @@ widest character.  The characters of most strings need half the memory of a
 UCS2 build of Python 2.7 and a quarter of a UCS4 build.  Every build supports
 all of Unicode, and :data:`sys.maxunicode` is ``0x10FFFF``.  On builds with a
 16-bit ``Py_UNICODE`` (``--enable-unicode=ucs2``), a character above U+FFFF is
-now one character, not a surrogate pair.  The ``split()``, ``rsplit()``,
-``splitlines()`` and ``expandtabs()`` methods of ``unicode`` take the keyword
-arguments of Python 3.
+now one character, not a surrogate pair.  Comparing, searching and joining an
+ASCII ``str`` with a ``unicode`` string, and passing an ASCII ``unicode``
+string where C code takes a ``str`` (``"s"``, ``"z"``, ``"t#"`` and
+:c:func:`PyString_AsString`), no longer make a temporary object.  The
+``split()``, ``rsplit()``, ``splitlines()`` and ``expandtabs()`` methods of
+``unicode`` take the keyword arguments of Python 3.

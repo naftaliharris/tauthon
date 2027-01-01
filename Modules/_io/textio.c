@@ -343,36 +343,26 @@ _PyIncrementalNewlineDecoder_decode(PyObject *myself,
             return output;
 
         /* If, up to now, newlines are consistently \n, do a quick check
-           for the \r *byte* with the libc's optimized memchr.
+           for a \r.  Tauthon: look for the character, not the byte,
+           which 2- and 4-byte strings also have in U+300D, U+200D etc.
            */
         if (seennl == SEEN_LF || seennl == 0) {
-            only_lf = (memchr(in_str, '\r', kind * len) == NULL);
+            Py_ssize_t cr = PyUnicode_FindChar(output, '\r', 0, len, 1);
+            if (cr == -2)
+                goto error;
+            only_lf = (cr == -1);
         }
 
         if (only_lf) {
             /* If not already seen, quick scan for a possible "\n" character.
                (there's nothing else to be done, even when in translation mode)
             */
-            if (seennl == 0 &&
-                memchr(in_str, '\n', kind * len) != NULL) {
-                if (kind == PyUnicode_1BYTE_KIND)
+            if (seennl == 0) {
+                Py_ssize_t lf = PyUnicode_FindChar(output, '\n', 0, len, 1);
+                if (lf == -2)
+                    goto error;
+                if (lf >= 0)
                     seennl |= SEEN_LF;
-                else {
-                    Py_ssize_t i = 0;
-                    for (;;) {
-                        Py_UCS4 c;
-                        /* Fast loop for non-control characters */
-                        while (PyUnicode_READ(kind, in_str, i) > '\n')
-                            i++;
-                        c = PyUnicode_READ(kind, in_str, i++);
-                        if (c == '\n') {
-                            seennl |= SEEN_LF;
-                            break;
-                        }
-                        if (i >= len)
-                            break;
-                    }
-                }
             }
             /* Finished: we have scanned for newlines, and none of them
                need translating */
@@ -407,29 +397,33 @@ _PyIncrementalNewlineDecoder_decode(PyObject *myself,
             ;
         }
         else {
-            void *translated;
-            int kind = PyUnicode_KIND(output);
-            void *in_str = PyUnicode_DATA(output);
+            PyObject *translated;
+            void *out_str;
+            int in_place = _PyUnicode_Modifiable(output);
             Py_ssize_t in, out;
-            /* XXX: Previous in-place translation here is disabled as
-               resizing is not possible anymore */
-            /* We could try to optimize this so that we only do a copy
-               when there is something to translate. On the other hand,
-               we already know there is a \r byte, so chances are high
-               that something needs to be done. */
-            translated = PyMem_Malloc(kind * len);
-            if (translated == NULL) {
-                PyErr_NoMemory();
-                goto error;
+            /* Python 2: like 2.7, translate in place if nobody else has a
+               reference to the decoded string, otherwise into a new string.
+               Dropping \r changes neither the kind nor the largest
+               character. */
+            if (in_place) {
+                translated = output;
+                Py_INCREF(translated);
             }
+            else {
+                translated = _PyUnicode_Create(len,
+                                               PyUnicode_MAX_CHAR_VALUE(output));
+                if (translated == NULL)
+                    goto error;
+            }
+            out_str = PyUnicode_DATA(translated);
             in = out = 0;
             for (;;) {
                 Py_UCS4 c;
                 /* Fast loop for non-control characters */
                 while ((c = PyUnicode_READ(kind, in_str, in++)) > '\r')
-                    PyUnicode_WRITE(kind, translated, out++, c);
+                    PyUnicode_WRITE(kind, out_str, out++, c);
                 if (c == '\n') {
-                    PyUnicode_WRITE(kind, translated, out++, c);
+                    PyUnicode_WRITE(kind, out_str, out++, c);
                     seennl |= SEEN_LF;
                     continue;
                 }
@@ -440,17 +434,18 @@ _PyIncrementalNewlineDecoder_decode(PyObject *myself,
                     }
                     else
                         seennl |= SEEN_CR;
-                    PyUnicode_WRITE(kind, translated, out++, '\n');
+                    PyUnicode_WRITE(kind, out_str, out++, '\n');
                     continue;
                 }
                 if (in > len)
                     break;
-                PyUnicode_WRITE(kind, translated, out++, c);
+                PyUnicode_WRITE(kind, out_str, out++, c);
             }
             Py_DECREF(output);
-            output = PyUnicode_FromKindAndData(kind, translated, out);
-            PyMem_Free(translated);
-            if (!output)
+            output = translated;
+            if (out < len && PyUnicode_Resize(&output, out) < 0)
+                goto error;
+            if (!in_place && (output = _PyUnicode_Finish(output)) == NULL)
                 return NULL;
         }
         self->seennl |= seennl;

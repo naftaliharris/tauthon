@@ -673,6 +673,38 @@ class String_TestCase(unittest.TestCase):
                              str(buffer(u'abc\xe9')))
         self.assertIsNone(getargs_z_hash(None))
 
+    def test_default_encoding(self):
+        # unicode arguments are converted with the default encoding, even if
+        # that changes ASCII.  -S keeps sys.setdefaultencoding().
+        from test.support import script_helper
+        code = r'''if 1:
+            import sys
+            from _testcapi import (getargs_s, getargs_s_hash, getargs_s_star,
+                                   getargs_t_hash,
+                                   getargs_z, getargs_z_hash, getargs_z_star)
+            def raises(exc, func, arg):
+                try:
+                    func(arg)
+                except exc:
+                    return True
+                return False
+            assert getargs_s(u'ab') == 'ab'
+            assert raises(UnicodeEncodeError, getargs_s, u'\xe9')
+            sys.setdefaultencoding('utf-16-le')
+            assert raises(TypeError, getargs_s, u'ab')
+            assert raises(TypeError, getargs_z, u'ab')
+            for func in (getargs_s_hash, getargs_s_star, getargs_t_hash,
+                         getargs_z_hash, getargs_z_star):
+                assert func(u'ab') == 'a\0b\0', func
+            sys.setdefaultencoding('utf-8')
+            for func in (getargs_s, getargs_s_hash, getargs_s_star,
+                         getargs_t_hash,
+                         getargs_z, getargs_z_hash, getargs_z_star):
+                assert func(u'ab') == 'ab', func
+                assert func(u'\xe9x') == '\xc3\xa9x', func
+            '''
+        script_helper.assert_python_ok('-S', '-c', code)
+
 
 @test_support.requires_unicode
 class Unicode_TestCase(unittest.TestCase):
