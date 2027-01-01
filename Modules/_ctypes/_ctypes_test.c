@@ -1,3 +1,6 @@
+/* cffi defines this, Tauthon has to ignore it */
+#define Py_LIMITED_API
+
 #include <Python.h>
 
 /*
