@@ -1,0 +1,5 @@
+The XML parsers accept documents in the HZ encoding as long as they are ASCII,
+as in Python 3.3 to 3.11.  The CJK codecs of CPython 3.4 resynchronize after an
+invalid byte, so the table that :mod:`pyexpat` builds for HZ has 256
+characters.  Text in GB2312 raises :exc:`~xml.etree.ElementTree.ParseError`
+instead of :exc:`ValueError`.

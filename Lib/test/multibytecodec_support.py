@@ -256,6 +256,23 @@ class TestBase:
 
                 self.assertEqual(ostream.getvalue(), self.tstring[0])
 
+    def test_null_terminator(self):
+        # see gh-101828
+        text = u"\u30d5\u30eb\u30fc\u30c4"
+        try:
+            text.encode(self.encoding)
+        except UnicodeEncodeError:
+            text = u"Python is cool"
+        encode_w_null = (text + u"\0").encode(self.encoding)
+        encode_plus_null = text.encode(self.encoding) + u"\0".encode(self.encoding)
+        self.assertTrue(encode_w_null.endswith(b'\x00'))
+        self.assertEqual(encode_w_null, encode_plus_null)
+
+        encode_w_null_2 = (text + u"\0" + text + u"\0").encode(self.encoding)
+        encode_plus_null_2 = encode_plus_null + encode_plus_null
+        self.assertEqual(encode_w_null_2.count(b'\x00'), 2)
+        self.assertEqual(encode_w_null_2, encode_plus_null_2)
+
 class TestBase_Mapping(unittest.TestCase):
     pass_enctest = []
     pass_dectest = []

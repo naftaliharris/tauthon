@@ -4,7 +4,7 @@
 
 from test import test_support
 from test.test_support import TESTFN
-import unittest, StringIO, codecs, sys, os
+import unittest, StringIO, codecs, sys, os, io
 import _multibytecodec
 
 ALL_CJKENCODINGS = [
@@ -36,6 +36,22 @@ class Test_MultibyteCodec(unittest.TestCase):
         for enc in ALL_CJKENCODINGS:
             self.assertEqual('abcd'.encode(enc), 'abcd')
 
+    def test_hz_tilde_at_buffer_boundary(self):
+        text = u'a' + u'\u4e2da' * 6 + u'~'
+        self.assertEqual(text.encode('hz').decode('hz'), text)
+
+    def test_nonbmp_pair_modifier(self):
+        cases = [('big5hkscs', u'\u00ca', u'\u0304')]
+        cases.extend((encoding, u'\u304b', u'\u309a') for encoding in (
+            'euc_jis_2004', 'euc_jisx0213', 'shift_jis_2004', 'shift_jisx0213',
+            'iso2022_jp_2004', 'iso2022_jp_3'))
+        for encoding, base, modifier in cases:
+            pair = base + modifier
+            self.assertEqual(pair.encode(encoding).decode(encoding), pair,
+                             encoding)
+            nonbmp = base + unichr(0x10000 + ord(modifier))
+            self.assertRaises(UnicodeEncodeError, nonbmp.encode, encoding)
+
     def test_errorcallback_longindex(self):
         dec = codecs.getdecoder('euc-kr')
         myreplace  = lambda exc: (u'', sys.maxint+1)
@@ -64,6 +80,13 @@ class Test_MultibyteCodec(unittest.TestCase):
 
 
 class Test_IncrementalEncoder(unittest.TestCase):
+
+    def test_iso2022_kr_reset(self):
+        encoder = codecs.getincrementalencoder('iso2022_kr')()
+        encoder.encode(u'\uac00')
+        encoder.reset()
+        self.assertEqual(encoder.encode(u'\uac00', final=True),
+                         u'\uac00'.encode('iso2022_kr'))
 
     def test_stateless(self):
         # cp949 encoder isn't stateful at all.
@@ -116,6 +139,20 @@ class Test_IncrementalEncoder(unittest.TestCase):
 
 class Test_IncrementalDecoder(unittest.TestCase):
 
+    def test_iso2022_split_escape(self):
+        raw = b'\x1b$0000000B'
+        decoder = codecs.getincrementaldecoder('iso2022_jp')('replace')
+        decoded = (decoder.decode(raw[:-1]) +
+                   decoder.decode(raw[-1:], final=True))
+        self.assertEqual(decoded, raw.decode('iso2022_jp', 'replace'))
+
+    def test_iso2022_reset(self):
+        decoder = codecs.getincrementaldecoder('iso2022_jp')()
+        decoder.decode(b'\x1b%')
+        decoder.reset()
+        with self.assertRaises(UnicodeDecodeError):
+            decoder.decode(b'\xff', final=True)
+
     def test_dbcs(self):
         # cp949 decoder is simple with only 1 or 2 bytes sequences.
         decoder = codecs.getincrementaldecoder('cp949')()
@@ -149,6 +186,15 @@ class Test_IncrementalDecoder(unittest.TestCase):
         self.assertEqual(decoder.decode(ESC + '$'), u'')
         self.assertRaises(UnicodeDecodeError, decoder.decode, '', True)
         self.assertEqual(decoder.decode('B@$'), u'\u4e16')
+
+    def test_hz_keep_buffer(self):
+        # A trailing '~' shouldn't read past the end of the input.
+        decoder = codecs.getincrementaldecoder('hz')()
+        self.assertEqual(decoder.decode(b'~'), u'')
+        self.assertRaises(UnicodeDecodeError, decoder.decode, b'', True)
+        self.assertEqual(decoder.decode(b'~'), u'~')
+        self.assertEqual(decoder.decode(b'~'), u'')
+        self.assertEqual(decoder.decode(b'\n', True), u'')
 
 class Test_StreamReader(unittest.TestCase):
     def test_bug1728403(self):
@@ -244,7 +290,8 @@ class TestStateful(unittest.TestCase):
     text = u'\u4E16\u4E16'
     encoding = 'iso-2022-jp'
     expected = b'\x1b$B@$@$'
-    expected_reset = b'\x1b$B@$@$\x1b(B'
+    reset = b'\x1b(B'
+    expected_reset = expected + reset
 
     def test_encode(self):
         self.assertEqual(self.text.encode(self.encoding), self.expected_reset)
@@ -264,11 +311,82 @@ class TestStateful(unittest.TestCase):
             for index, char in enumerate(self.text))
         self.assertEqual(output, self.expected_reset)
 
+    def test_streamwriter_reset(self):
+        stream = io.BytesIO()
+        writer = codecs.getwriter(self.encoding)(stream)
+        writer.reset()
+        self.assertEqual(stream.getvalue(), b'')
+        writer.write(self.text)
+        self.assertEqual(stream.getvalue(), self.expected)
+        writer.reset()
+        self.assertEqual(stream.getvalue(), self.expected_reset)
+        writer.reset()
+        self.assertEqual(stream.getvalue(), self.expected_reset)
+        writer.write(self.text)
+        writer.reset()
+        self.assertEqual(stream.getvalue(), self.expected_reset * 2)
+
+    def test_streamwriter_seek0(self):
+        # The reset sequence is written before the stream is rewound.
+        info = codecs.lookup(self.encoding)
+        for wrap in (
+            info.streamwriter,
+            lambda stream: codecs.StreamReaderWriter(
+                stream, info.streamreader, info.streamwriter),
+        ):
+            stream = io.BytesIO()
+            writer = wrap(stream)
+            writer.write(self.text)
+            writer.seek(0)
+            self.assertEqual(stream.tell(), 0)
+            self.assertEqual(stream.getvalue(), self.expected_reset)
+            writer.write(self.text)
+            self.assertEqual(stream.getvalue(), self.expected_reset)
+
+    def test_incrementalencoder_error(self):
+        # The output of a failed encode() is lost, so the shift state
+        # must not be changed.
+        encoder = codecs.getincrementalencoder(self.encoding)()
+        for final in False, True:
+            self.assertRaises(UnicodeEncodeError, encoder.encode,
+                              self.text + u'\U0001f600', final)
+        self.assertEqual(encoder.encode(self.text), self.expected)
+        for final in False, True:
+            self.assertRaises(UnicodeEncodeError, encoder.encode,
+                              u'a\U0001f600', final)
+        self.assertEqual(encoder.encode(u'a'), self.reset + b'a')
+
+    def test_streamwriter_error(self):
+        stream = io.BytesIO()
+        writer = codecs.getwriter(self.encoding)(stream)
+        self.assertRaises(UnicodeEncodeError, writer.write,
+                          self.text + u'\U0001f600')
+        self.assertEqual(stream.getvalue(), b'')
+        writer.write(self.text)
+        self.assertEqual(stream.getvalue(), self.expected)
+
+    def test_textiowrapper_error(self):
+        raw = io.BytesIO()
+        with io.TextIOWrapper(raw, encoding=self.encoding) as f:
+            self.assertRaises(UnicodeEncodeError, f.write,
+                              self.text + u'\U0001f600')
+            f.write(self.text)
+            f.flush()
+            self.assertEqual(raw.getvalue(), self.expected)
+
+class TestISO2022KRStateful(TestStateful):
+    text = u'\uac00\uac00'
+    encoding = 'iso-2022-kr'
+    expected = b'\x1b$)C\x0e0!0!'
+    reset = b'\x0f'
+    expected_reset = expected + reset
+
 class TestHZStateful(TestStateful):
     text = u'\u804a\u804a'
     encoding = 'hz'
     expected = b'~{ADAD'
-    expected_reset = b'~{ADAD~}'
+    reset = b'~}'
+    expected_reset = expected + reset
 
 def test_main():
     test_support.run_unittest(__name__)
