@@ -508,6 +508,7 @@ unicode_alloc(size_t size)
     (void)PyObject_INIT(op, &PyUnicode_Type);
     _PyUnicode_STATE(op).listed = 0;
     _PyUnicode_STATE(op).lenswap = 0;
+    _PyUnicode_STATE(op).pep393 = 0;
     if (listed)
         unicode_list_add(op);
     return op;
@@ -572,6 +573,7 @@ static int unicode_abi27 = 0;
 static PyObject *unicode_widen(PyObject *unicode);
 static int unicode_give_view(PyObject *unicode, void *unused);
 static void unicode_drop_view(PyObject *unicode);
+static int unicode27_resize(PyObject **p_unicode, Py_ssize_t length);
 
 /* Every constructor ends here: the new string is complete.  Steals the
    reference.  If the switch to Python 2.7 ABI mode happened while the string
@@ -1116,6 +1118,8 @@ resize_compact(PyObject *unicode, Py_ssize_t length)
                                         PyUnicode_IS_ASCII(unicode));
         if (new_unicode == NULL)
             return NULL;
+        _PyUnicode_STATE(new_unicode).pep393 =
+            _PyUnicode_STATE(unicode).pep393;
         _PyUnicode_FastCopyCharacters(new_unicode, 0, unicode, 0,
                                       Py_MIN(length,
                                              PyUnicode_GET_LENGTH(unicode)));
@@ -1221,6 +1225,7 @@ resize_copy(PyObject *unicode, Py_ssize_t length)
         if (copy == NULL)
             return NULL;
 
+        _PyUnicode_STATE(copy).pep393 = _PyUnicode_STATE(unicode).pep393;
         copy_length = Py_MIN(length, PyUnicode_GET_LENGTH(unicode));
         _PyUnicode_FastCopyCharacters(copy, 0, unicode, 0, copy_length);
         return copy;
@@ -1541,6 +1546,8 @@ _PyUnicode_Create(Py_ssize_t size, Py_UCS4 maxchar)
 PyObject *
 PyUnicode_New(Py_ssize_t size, Py_UCS4 maxchar)
 {
+    PyObject *unicode;
+
     if (unicode_abi27 && size > 0) {
         PyErr_SetString(PyExc_RuntimeError,
                         "PyUnicode_New() cannot make strings while compiled "
@@ -1548,7 +1555,10 @@ PyUnicode_New(Py_ssize_t size, Py_UCS4 maxchar)
                         "PyUnicode_FromKindAndData()");
         return NULL;
     }
-    return _PyUnicode_Create(size, maxchar);
+    unicode = _PyUnicode_Create(size, maxchar);
+    if (unicode != NULL && size > 0)
+        _PyUnicode_STATE(unicode).pep393 = 1;
+    return unicode;
 }
 
 PyObject *
@@ -2098,6 +2108,16 @@ unicode_resize(PyObject **p_unicode, Py_ssize_t length)
 }
 
 int
+_PyUnicode_Resize(PyObject **p_unicode, Py_ssize_t length)
+{
+    if (unicode_resize(p_unicode, length) < 0)
+        return -1;
+    if (unicode_abi27 && PyUnicode_IS_READY(*p_unicode))
+        return unicode_give_view(*p_unicode, NULL);
+    return 0;
+}
+
+int
 PyUnicode_Resize(PyObject **p_unicode, Py_ssize_t length)
 {
     PyObject *unicode;
@@ -2111,22 +2131,19 @@ PyUnicode_Resize(PyObject **p_unicode, Py_ssize_t length)
         PyErr_BadInternalCall();
         return -1;
     }
-    /* Tauthon: in Python 2.7 ABI mode a ready string can't grow, for the same
-       reason that PyUnicode_New() fails: the caller would write the new
-       characters without saying when the string is complete.  A string that
-       shrinks is complete and gets its Py_UNICODE representation. */
-    if (unicode_abi27 && PyUnicode_IS_READY(unicode)) {
-        if (length > PyUnicode_GET_LENGTH(unicode)) {
-            PyErr_SetString(PyExc_RuntimeError,
-                            "PyUnicode_Resize() cannot enlarge strings while "
-                            "compiled extensions for Python 2.7 are loaded");
-            return -1;
-        }
-        if (unicode_resize(p_unicode, length) < 0)
-            return -1;
-        return unicode_give_view(*p_unicode, NULL);
+    /* Tauthon: only code for PEP 393 calls PyUnicode_New() */
+    if (!_PyUnicode_STATE(unicode).pep393)
+        return unicode27_resize(p_unicode, length);
+    /* In Python 2.7 ABI mode such a string can't grow, just as
+       PyUnicode_New() can't make one: nothing tells when the caller has
+       written the new characters. */
+    if (unicode_abi27 && length > PyUnicode_GET_LENGTH(unicode)) {
+        PyErr_SetString(PyExc_RuntimeError,
+                        "PyUnicode_Resize() cannot enlarge strings while "
+                        "compiled extensions for Python 2.7 are loaded");
+        return -1;
     }
-    return unicode_resize(p_unicode, length);
+    return _PyUnicode_Resize(p_unicode, length);
 }
 
 /* Copy an ASCII or latin1 char* string into a Python Unicode string.
@@ -15347,6 +15364,7 @@ unicode_subtype_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
     _PyUnicode_STATE(self).sidedata = 0;
     _PyUnicode_STATE(self).listed = 0;
     _PyUnicode_STATE(self).lenswap = 0;
+    _PyUnicode_STATE(self).pep393 = 0;
     _PyUnicode_WSTR(self) = NULL;
 
     /* Tauthon: listed unless the collector tracks it */
@@ -16063,24 +16081,30 @@ UNICODE27(PyObject *, TranslateCharmap,
           (const Py_UNICODE *data, Py_ssize_t length, PyObject *table,
            const char *errors),
           (data, length, table, errors))
-/* Python 2.7 code writes the characters that a string gained to its Py_UNICODE
-   representation.  If that is separate from the characters, make a copy that
-   is filled in but not ready.  Python 2.7 copies a shared string here too. */
-PyAPI_FUNC(int) ABI27(Resize)(PyObject **p_unicode, Py_ssize_t length);
-int
-ABI27(Resize)(PyObject **p_unicode, Py_ssize_t length)
+/* Resize a string for Python 2.7 code, which counts Py_UNICODE units and
+   writes the new ones through PyUnicode_AS_UNICODE().  Unless the characters
+   are that buffer already, the string becomes a copy that is not ready, so
+   that they are read from there. */
+static int
+unicode27_resize(PyObject **p_unicode, Py_ssize_t length)
 {
-    PyObject *unicode = p_unicode != NULL ? *p_unicode : NULL;
-    PyObject *copy;
-    Py_UNICODE *w;
+    PyObject *unicode = *p_unicode, *copy;
     Py_ssize_t n;
+    Py_UNICODE *w;
 
-    if (unicode == NULL || !PyUnicode_Check(unicode) || length < 0)
-        return PyUnicode_Resize(p_unicode, length);
-    if (length == 0 || !PyUnicode_IS_READY(unicode) ||
-        (PyUnicode_KIND(unicode) == Py_UNICODE_SIZE &&
-         _PyUnicode_WSTR(unicode) == PyUnicode_DATA(unicode)))
+    if (length == 0 || !PyUnicode_IS_READY(unicode))
         return unicode_resize(p_unicode, length);
+    if (PyUnicode_KIND(unicode) == Py_UNICODE_SIZE &&
+        _PyUnicode_WSTR(unicode) == PyUnicode_DATA(unicode)
+#if Py_UNICODE_SIZE == 2
+        /* the new units can be surrogate pairs */
+        && length <= PyUnicode_GET_LENGTH(unicode)
+#endif
+        ) {
+        /* what remains may fit a smaller kind */
+        unicode_mixed_widths = 1;
+        return unicode_resize(p_unicode, length);
+    }
     w = PyUnicode_AsUnicodeAndSize(unicode, &n);
     if (w == NULL)
         return -1;
@@ -16090,6 +16114,17 @@ ABI27(Resize)(PyObject **p_unicode, Py_ssize_t length)
     Py_DECREF(unicode);
     *p_unicode = copy;
     return 0;
+}
+
+PyAPI_FUNC(int) ABI27(Resize)(PyObject **p_unicode, Py_ssize_t length);
+int
+ABI27(Resize)(PyObject **p_unicode, Py_ssize_t length)
+{
+    PyObject *unicode = p_unicode != NULL ? *p_unicode : NULL;
+
+    if (unicode == NULL || !PyUnicode_Check(unicode) || length < 0)
+        return PyUnicode_Resize(p_unicode, length);
+    return unicode27_resize(p_unicode, length);
 }
 _UNICODE27(PyObject *, AsDefaultEncodedString,
            (PyObject *a0, const char *a1),

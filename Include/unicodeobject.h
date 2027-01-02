@@ -385,9 +385,13 @@ typedef struct {
            Python 2.7 read it.  Its length in code points is in wstr_length of
            the extras. */
         unsigned int lenswap:1;
+        /* Tauthon: made by PyUnicode_New(), which Python 2.7 lacks, so its
+           caller writes the characters with PyUnicode_WRITE(), even after
+           PyUnicode_Resize(). */
+        unsigned int pep393:1;
         /* Padding to ensure that PyUnicode_DATA() is always aligned to
            4 bytes (see issue #19537 on m68k). */
-        unsigned int :20;
+        unsigned int :19;
     } state;
 } PyASCIIObject;
 
@@ -466,6 +470,10 @@ PyAPI_FUNC(PyObject *) _PyUnicode_Finish(PyObject *unicode);
 /* Tauthon: nonzero if the caller may change the characters of unicode in
    place.  The kind and the largest character must stay the same. */
 PyAPI_FUNC(int) _PyUnicode_Modifiable(PyObject *unicode);
+
+/* Tauthon: PyUnicode_Resize() for Tauthon's own code.  length counts code
+   points, and the string keeps its kind. */
+PyAPI_FUNC(int) _PyUnicode_Resize(PyObject **p_unicode, Py_ssize_t length);
 
 #if Py_UNICODE_SIZE == 2
 #define _PyUnicode_LENSWAP(op) (((PyASCIIObject *)(op))->state.lenswap)
@@ -906,6 +914,12 @@ PyAPI_FUNC(Py_UNICODE) PyUnicode_GetMax(void);
 
    Try to resize the string in place (which is usually faster than allocating
    a new string and copy characters), or create a new string.
+
+   Tauthon: a string made by PyUnicode_New() with a size above 0 is resized as
+   in CPython 3.  It keeps its kind, and new characters are written with
+   PyUnicode_WRITE().  Any other string is resized as in Python 2.7: length
+   counts Py_UNICODE units, and new ones are written through
+   PyUnicode_AS_UNICODE().
 
    Error handling is implemented as follows: an exception is set, -1
    is returned and *unicode left untouched.

@@ -443,7 +443,7 @@ _PyIncrementalNewlineDecoder_decode(PyObject *myself,
             }
             Py_DECREF(output);
             output = translated;
-            if (out < len && PyUnicode_Resize(&output, out) < 0)
+            if (out < len && _PyUnicode_Resize(&output, out) < 0)
                 goto error;
             if (!in_place && (output = _PyUnicode_Finish(output)) == NULL)
                 return NULL;

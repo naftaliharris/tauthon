@@ -2807,6 +2807,38 @@ get_versions(PyObject *self)
 
 
 #ifdef Py_USING_UNICODE
+/* Enlarge a string made by PyUnicode_New(), as code for PEP 393 does */
+static PyObject *
+unicode_resize_new(PyObject *self, PyObject *args)
+{
+    PyObject *parts[2], *s;
+    Py_ssize_t i, n;
+    Py_UCS4 maxchar;
+    int part, kind;
+
+    if (!PyArg_ParseTuple(args, "UU", &parts[0], &parts[1]) ||
+        PyUnicode_READY(parts[0]) < 0 || PyUnicode_READY(parts[1]) < 0)
+        return NULL;
+    maxchar = Py_MAX(PyUnicode_MAX_CHAR_VALUE(parts[0]),
+                     PyUnicode_MAX_CHAR_VALUE(parts[1]));
+    s = PyUnicode_New(PyUnicode_GET_LENGTH(parts[0]), maxchar);
+    if (s == NULL)
+        return NULL;
+    kind = PyUnicode_KIND(s);
+    for (part = 0, n = 0; part < 2; part++) {
+        Py_ssize_t length = PyUnicode_GET_LENGTH(parts[part]);
+        if (part == 1 && PyUnicode_Resize(&s, n + length) < 0) {
+            Py_DECREF(s);
+            return NULL;
+        }
+        for (i = 0; i < length; i++)
+            PyUnicode_WRITE(kind, PyUnicode_DATA(s), n + i,
+                            PyUnicode_READ_CHAR(parts[part], i));
+        n += length;
+    }
+    return s;
+}
+
 /* Use PyUnicode_AS_UNICODE() and PyUnicode_GET_SIZE() like Python 2 code that
    has defined PEP 393 names itself for Python versions before 3.3, as lxml
    does */
@@ -2826,6 +2858,29 @@ unicode_as_unicode_py2(PyObject *self, PyObject *arg)
     }
     return PyUnicode_FromUnicode(PyUnicode_AS_UNICODE(arg),
                                  PyUnicode_GET_SIZE(arg));
+}
+
+/* PyUnicode_Resize() as code written for Python 2 uses it: keep the first n
+   units of head and append tail */
+static PyObject *
+unicode_resize_py2(PyObject *self, PyObject *args)
+{
+    PyObject *head, *tail, *s;
+    Py_ssize_t n, k;
+
+    if (!PyArg_ParseTuple(args, "UnU", &head, &n, &tail))
+        return NULL;
+    k = PyUnicode_GET_SIZE(tail);
+    s = PyUnicode_FromUnicode(PyUnicode_AS_UNICODE(head),
+                              PyUnicode_GET_SIZE(head));
+    if (s == NULL)
+        return NULL;
+    if (PyUnicode_Resize(&s, n + k) < 0) {
+        Py_DECREF(s);
+        return NULL;
+    }
+    Py_UNICODE_COPY(PyUnicode_AS_UNICODE(s) + n, PyUnicode_AS_UNICODE(tail), k);
+    return s;
 }
 #endif
 
@@ -2923,6 +2978,8 @@ static PyMethodDef TestMethods[] = {
     {"unicode_findchar",        unicode_findchar,                METH_VARARGS},
     {"unicode_encodedecimal",   unicode_encodedecimal,           METH_VARARGS},
     {"unicode_as_unicode_py2",  unicode_as_unicode_py2,          METH_O},
+    {"unicode_resize_py2",      unicode_resize_py2,              METH_VARARGS},
+    {"unicode_resize_new",      unicode_resize_new,              METH_VARARGS},
 #endif
 #ifdef WITH_THREAD
     {"_test_thread_state",  test_thread_state,                   METH_VARARGS},

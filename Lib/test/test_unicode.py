@@ -2278,11 +2278,13 @@ class CAPITest(unittest.TestCase):
             write = pythonapi.PyUnicode_WriteChar
             write.argtypes = (c_void_p, c_ssize_t, c_uint)
             # large strings from PyUnicode_New() have the Python 2.7 layout
+            made = []
             for n in (10, 2000):
                 u = new(n, 127)
                 for i in range(n):
                     write(id(u), i, 0x61)
                 assert u == u'a' * n
+                made.append(u)
             resize = pythonapi.PyUnicode_Resize
             resize.argtypes = (POINTER(c_void_p), c_ssize_t)
             incref = pythonapi.Py_IncRef
@@ -2300,6 +2302,10 @@ class CAPITest(unittest.TestCase):
                 r = cast(p, py_object).value
                 decref(p.value)
                 return r
+            for u in made:
+                r = resized(u, len(u) + 1)
+                write(id(r), len(u), 0x61)
+                assert r == u'a' * (len(u) + 1)
             class Lazy(object):
                 def __unicode__(self):
                     _testcapi.unicode_enter_abi27()
@@ -2319,7 +2325,9 @@ class CAPITest(unittest.TestCase):
             p = u'+' + unichr(0x10000)
             assert p.zfill(5) == u'+000' + unichr(0x10000)
             assert (unichr(0x1f600) + u'abc').upper() == unichr(0x1f600) + u'ABC'
-            for s in (p, big, astral, unichr(0xe9) * 3):
+            from test.test_unicode import check_resize_py2
+            check_resize_py2()
+            for s in made:
                 assert resized(s, 2) == s[:2]
                 try:
                     resized(s, 5000)
@@ -2671,6 +2679,44 @@ class CAPITest(unittest.TestCase):
             for n in (1, 10, 1000, 100000):
                 for s in (c * n, u'x' + c * n, U(c * n)):
                     self.assertEqual(unicode_as_unicode_py2(s), s)
+
+    @test_support.cpython_only
+    def test_resize(self):
+        check_resize_py2()
+        # Tauthon: a string made by PyUnicode_New() is resized as in CPython 3
+        from _testcapi import unicode_resize_new
+        chars = (u'a', unichr(0xe9), unichr(0x20ac), unichr(0x1f600))
+        for head in [c * n for c in chars for n in (1, 10, 2000)]:
+            for tail in [c * n for c in chars for n in (0, 1, 2000)]:
+                s = unicode_resize_new(head, tail)
+                self.assertEqual(s, head + tail)
+                self.assertEqual(hash(s), hash(head + tail))
+
+def check_resize_py2():
+    # Tauthon: code for Python 2.7 counts Py_UNICODE units and writes the new
+    # ones through PyUnicode_AS_UNICODE().  Also run in Python 2.7 ABI mode.
+    import array
+    from _testcapi import unicode_resize_py2
+    def check(head, n, tail, expected):
+        s = unicode_resize_py2(head, n, tail)
+        assert len(s) == len(expected), (head, n, tail)
+        assert s == expected and s in {expected}, (head, n, tail)
+        assert s.encode('utf-8') == expected.encode('utf-8')
+    chars = (u'a', unichr(0xe9), unichr(0x20ac), unichr(0x1f600))
+    for c in chars:
+        width = 1
+        if c == chars[3] and array.array('u').itemsize == 2:
+            width = 2
+        for n in (0, 1, 2, 10, 2000):
+            head = u'x' + c * n
+            for tail in [t * k for t in chars for k in (0, 1, 2000)]:
+                check(head, 1 + n * width, tail, head + tail)
+            check(head, 0, u'', u'')
+            for k in {0, min(n, 1), n // 2, n}:
+                check(head, 1 + k * width, u'', head[:1 + k])
+            if width == 2 and n:
+                # half a pair stays a surrogate
+                check(head, n * width, u'', head[:n] + unichr(0xd83d))
 
 def test_main():
     test_support.run_unittest(__name__)
