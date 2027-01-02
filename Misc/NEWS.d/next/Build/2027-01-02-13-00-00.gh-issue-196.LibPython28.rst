@@ -1,0 +1,2 @@
+``make install`` adds ``libpython2.8`` as a link to Tauthon's library.  uWSGI
+needs this name to build its Python plugin with a shared Tauthon.
