@@ -5303,7 +5303,11 @@ _PyUnicode_AsUTF8String(PyObject *unicode, const char *errors)
     if (PyUnicode_READY(unicode) == -1)
         return NULL;
 
-    if (PyUnicode_UTF8(unicode))
+    /* Tauthon: the cached form joins surrogate pairs, which "surrogatepass"
+       must not do (see the UTF-8 encoder) */
+    if (PyUnicode_UTF8(unicode) &&
+        (PyUnicode_KIND(unicode) == PyUnicode_1BYTE_KIND ||
+         errors == NULL || strcmp(errors, "surrogatepass") != 0))
         return PyBytes_FromStringAndSize(PyUnicode_UTF8(unicode),
                                          PyUnicode_UTF8_LENGTH(unicode));
 

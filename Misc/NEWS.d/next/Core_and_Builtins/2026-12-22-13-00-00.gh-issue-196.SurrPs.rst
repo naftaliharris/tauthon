@@ -1,0 +1,5 @@
+A surrogate pair such as ``u'\ud83d\ude00'`` stays two code points in
+``.pyc`` files, marshal data and pickles (protocol 1 and up).  Before, it
+came back as the one character it stands for, so a module could behave
+differently once it was compiled.  The error handler ``'surrogatepass'``
+of Python 3 is new and keeps such a pair apart in ``utf-8``.

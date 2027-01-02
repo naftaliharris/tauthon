@@ -667,6 +667,37 @@ class UTF8Test(ReadTest):
             ]
         )
 
+    def test_surrogatepass(self):
+        # A surrogate pair stays two code points, as in Python 3.  By default
+        # it is still encoded as one character, as in Python 2.
+        pair = u'\ud83d\ude00'
+        self.assertEqual(pair.encode('utf-8', 'surrogatepass'),
+                         '\xed\xa0\xbd\xed\xb8\x80')
+        self.assertEqual(pair.encode('utf-8'), '\xf0\x9f\x98\x80')
+        self.assertEqual(u'\U0001f600'.encode('utf-8', 'surrogatepass'),
+                         '\xf0\x9f\x98\x80')
+        self.assertEqual(u'a\udc80'.encode('utf-8', 'surrogatepass'),
+                         'a\xed\xb2\x80')
+        self.assertEqual('\xed\xa0\xbd\xed\xb8\x80'.decode('utf-8'), pair)
+
+    def test_surrogatepass_handler(self):
+        handler = codecs.lookup_error('surrogatepass')
+        exc = UnicodeEncodeError('utf-16-le', u'a\ud800b', 1, 2, 'x')
+        self.assertEqual(handler(exc), ('\x00\xd8', 2))
+        exc = UnicodeEncodeError('utf-8', u'a\ud800b', 1, 2, 'x')
+        self.assertEqual(handler(exc), ('\xed\xa0\x80', 2))
+        exc = UnicodeDecodeError('utf-32-be', '\x00\x00\xdc\x80', 0, 4, 'x')
+        self.assertEqual(handler(exc), (u'\udc80', 4))
+        # not a surrogate, so the original error is raised
+        exc = UnicodeEncodeError('utf-8', u'a\xe9b', 1, 2, 'x')
+        self.assertRaises(UnicodeEncodeError, handler, exc)
+        # not a UTF codec: the original error (Issue #13916)
+        for enc in ('ascii', 'latin-1', 'cp1252'):
+            self.assertRaises(UnicodeEncodeError,
+                              u'[\udcff]'.encode, enc, 'surrogatepass')
+        self.assertRaises(UnicodeDecodeError,
+                          '[\x81]'.decode, 'cp1252', 'surrogatepass')
+
 class UTF7Test(ReadTest):
     encoding = "utf-7"
 

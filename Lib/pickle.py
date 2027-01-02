@@ -497,7 +497,8 @@ class Pickler:
 
     def save_unicode(self, obj, pack=struct.pack):
         if self.bin:
-            encoding = obj.encode('utf-8')
+            # a surrogate pair stays two code points, as in Python 3
+            encoding = obj.encode('utf-8', 'surrogatepass')
             n = len(encoding)
             self.write(BINUNICODE + pack("<i", n) + encoding)
         else:

@@ -844,6 +844,25 @@ What's new in Tauthon
 
     *More info: [PEP 393](https://www.python.org/dev/peps/pep-0393/)*
 
+* ### "surrogatepass" Error Handler
+
+    ```python
+    >>> pair = u'\ud83d\ude00'
+    >>> len(pair)
+    2
+    >>> pair.encode('utf-8', 'surrogatepass')
+    '\xed\xa0\xbd\xed\xb8\x80'
+    >>> len(pair.encode('utf-8'))
+    4
+    ```
+
+    This is the error handler from Python 3. With UTF-8 it keeps a
+    surrogate pair as two code points, while the codec of Python 2 joins
+    it into one character. marshal and pickle use it, so a surrogate pair
+    in the source stays one in `.pyc` files and pickles.
+
+    *More info: [API Docs](https://docs.python.org/3/library/codecs.html#error-handlers)*
+
 * ### module/function aliases and wrappers matching Python3's module renaming and reorganization
 
     ```python

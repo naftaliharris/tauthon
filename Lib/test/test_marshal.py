@@ -121,6 +121,31 @@ class StringTestCase(unittest.TestCase):
             self.assertEqual(type(s), type(new))
         os.unlink(test_support.TESTFN)
 
+    def test_unicode_surrogate_pair(self):
+        # a surrogate pair stays two code points, as in the source
+        pair = u'\ud83d\ude00'
+        new = marshal.loads(marshal.dumps(pair))
+        self.assertEqual(new, pair)
+        self.assertEqual(len(new), 2)
+        code = compile("x = u'\\ud83d\\ude00'", 'm', 'exec')
+        ns = {}
+        exec marshal.loads(marshal.dumps(code)) in ns
+        self.assertEqual(len(ns['x']), 2)
+        # even if the string has a cached UTF-8 form, which joins the pair
+        try:
+            import ctypes
+        except ImportError:
+            pass
+        else:
+            cached = pair + u'x'
+            ctypes.pythonapi.PyUnicode_AsUTF8AndSize.restype = ctypes.c_char_p
+            ctypes.pythonapi.PyUnicode_AsUTF8AndSize(ctypes.py_object(cached),
+                                                     None)
+            self.assertEqual(len(marshal.loads(marshal.dumps(cached))), 3)
+        # data from Python 2.7, where the pair is one character, still loads
+        self.assertEqual(marshal.loads('u\x04\x00\x00\x00\xf0\x9f\x98\x80'),
+                         u'\U0001f600')
+
     def test_string(self):
         for s in ["", "Andrè Previn", "abc", " "*10000]:
             new = marshal.loads(marshal.dumps(s))

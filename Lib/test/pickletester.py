@@ -1057,6 +1057,14 @@ class AbstractPickleTests(unittest.TestCase):
                     u2 = self.loads(p)
                     self.assertEqual(u2, u)
 
+        def test_unicode_surrogate_pair(self):
+            # a surrogate pair stays two code points
+            pair = u'\ud83d\ude00'
+            for proto in protocols:
+                u2 = self.loads(self.dumps(pair, proto))
+                self.assertEqual(u2, pair)
+                self.assertEqual(len(u2), 2)
+
         def test_unicode_high_plane(self):
             t = u'\U00012345'
             for proto in protocols:

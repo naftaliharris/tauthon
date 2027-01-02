@@ -272,6 +272,11 @@ STRINGLIB(utf8_encoder)(PyObject *unicode,
     const Py_ssize_t max_char_size = 4;
     char stackbuf[MAX_SHORT_UNICHARS * 4];
 #endif
+#if STRINGLIB_SIZEOF_CHAR > 1
+    /* "surrogatepass" keeps a surrogate pair as two code points, as in CPython
+       3.  marshal and pickle use it. */
+    const int join_pairs = errors == NULL || strcmp(errors, "surrogatepass");
+#endif
 
     assert(size >= 0);
 
@@ -317,9 +322,9 @@ STRINGLIB(utf8_encoder)(PyObject *unicode,
 #if STRINGLIB_SIZEOF_CHAR > 1
         else if (Py_UNICODE_IS_SURROGATE(ch)) {
             /* Python 2: encode a surrogate pair as the character it stands for
-               and a lone surrogate as is (CPython 3 calls the error handler
-               instead) */
-            if (Py_UNICODE_IS_HIGH_SURROGATE(ch) && i < size &&
+               (unless "surrogatepass") and a lone surrogate as is (CPython 3
+               calls the error handler instead) */
+            if (join_pairs && Py_UNICODE_IS_HIGH_SURROGATE(ch) && i < size &&
                 Py_UNICODE_IS_LOW_SURROGATE(data[i])) {
                 ch = Py_UNICODE_JOIN_SURROGATES(ch, data[i]);
                 i++;
